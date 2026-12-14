@@ -34,3 +34,4 @@ All decisions are detailed in [`decisions.md`](file:///C:/Users/HP/.gemini/antig
 - **[DEC-001]** through **[DEC-018]**: Core architecture, offline prayer/Qibla, multi-reciter Quran, typography customizer, synchronized audio, Cache Storage API offline audio, cross-surah flow, and opening Bismillah recitation.
 - **[DEC-019]**: 3-Phase Architectural, Worship Habit & Quran Mushaf/Hifdh Upgrade (2026-10-16).
 - **[DEC-020]**: Phases 4-6 Mobile-First Native Shell, Offline App-Shell PWA, Persistent Audio Dock, Color-Coded Tajweed & Data Sovereignty (2026-12-14).
+- **[DEC-021]**: Security Hardening, Capacitor 8.5 iOS UIScene Fix & Dependency Remediation (2026-12-14).

@@ -550,3 +550,26 @@ Implemented all 3 phases from the competitive & architectural audit (`noor_audit
 - **Tags:** #mobile-first #pwa #offline #audio #tajweed #bottom-sheets #accessibility #privacy
 
 See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for the full ADR covering Phases 4, 5, and 6 (mobile-native viewport/touch baseline, self-hosted `next/font/google` Arabic & UI fonts, offline Service Worker + maskable PWA icons, Screen Wake Lock, persistent `MiniAudioPlayer`, `ReaderSettingsSheet`, Color-Coded Tajweed & `IndexedDB` caching, one-handed Adhkar Focus Deck & Eyes-Free OLED Tasbih, `OnboardingSheet`, `WorshipHeatmap`, Serene Daylight Auto-Sun theme, JSON Backup/Restore, and OpenStreetMap `NearbyMasjidsSheet`).
+
+---
+
+### [DEC-021] Security Hardening, Capacitor 8.5 iOS UIScene Fix & Dependency Remediation
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #security #capacitor #ios #android #supply-chain #pwa
+
+See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for the full ADR covering the `next@16.5.1` upgrade, devDependency cleanup, iOS `Info.plist` UIScene and location description fixes, Android notification channel/cancel/ID hardening, Capacitor SW guard, bounded JSON backup import, Overpass timeout/coordinate validation, `noopener,noreferrer` share fallback, Tajweed recursion guard, and Android absolute compass heading.
+
+
+---
+
+### [DEC-021] Structured Country-to-City Directory (68 Countries / 290+ Offline Cities) & OpenStreetMap Town Fallback
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #location #offline #ux #mobile-first #prayer-times
+
+See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for full ADR details covering [`src/data/cities.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/cities.ts), [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx), [`src/components/OnboardingSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/OnboardingSheet.tsx), and [`src/hooks/usePrayerTimes.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/hooks/usePrayerTimes.ts).

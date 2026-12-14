@@ -601,3 +601,52 @@ Real-hardware mobile auditing showed that Noor still carried desktop-web tells o
 - [`src/components/ReaderSettingsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/ReaderSettingsSheet.tsx)
 - [`src/components/WorshipHeatmap.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/WorshipHeatmap.tsx)
 - [`src/components/NearbyMasjidsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/NearbyMasjidsSheet.tsx)
+
+---
+
+### [DEC-021] Security Hardening, Capacitor 8.5 iOS UIScene Fix & Dependency Remediation
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #security #capacitor #ios #android #supply-chain #pwa
+
+#### Context
+A combined `supply-chain-risk-auditor`, `sharp-edges`, and `capacitor-app-upgrades` (8.5 UIScene) audit identified:
+1. `next@16.4.0` carried 10 advisories; `@capacitor/cli`, `@tailwindcss/postcss`, and `postcss` were listed in runtime `dependencies` instead of `devDependencies`, exposing 5 transitive advisories (`cross-spawn`, `glob`, `minimatch`, `tar`, `uuid`) in the production tree.
+2. `ios/App/App/Info.plist` retained `<key>UISceneStoryboardFile</key><string>Main</string>` alongside a programmatic `SceneDelegate.swift` (causing a duplicate unused `CAPBridgeViewController` on launch) and omitted `NSLocationWhenInUseUsageDescription`.
+3. `src/utils/notifications.ts` did not create the Android `prayer_athan_channel` notification channel (silently dropping alerts on Android 8+), left native alarms scheduled when toggled off, used collision-prone modulo IDs, and referenced root `/favicon.ico` (breaking GitHub Pages subpaths).
+4. `src/components/PwaManager.tsx` registered a web Service Worker even inside Capacitor native shells and reloaded immediately without waiting for `controllerchange`.
+5. `src/utils/offlineDb.ts` lacked size/count/prefix bounds on JSON backup import; `src/components/NearbyMasjidsSheet.tsx` lacked coordinate validation and `AbortController` timeout/cleanup; `src/components/CardStudio.tsx` opened WhatsApp without `noopener,noreferrer` and cleared `isExporting` before `canvas.toBlob` resolved; `src/utils/tajweed.tsx` had no recursion depth cap; `src/components/QiblaCompass.tsx` listened only to relative `deviceorientation` on Android.
+
+#### Decision
+- Upgraded `next` and `eslint-config-next` to `16.5.1`, moved `@capacitor/cli`, `@tailwindcss/postcss`, and `postcss` to `devDependencies`, and ran `npm audit fix` (0 production vulnerabilities via `npm audit --omit=dev`).
+- Removed `UISceneStoryboardFile` and added `NSLocationWhenInUseUsageDescription` in `ios/App/App/Info.plist`.
+- Hardened `notifications.ts`, `PwaManager.tsx`, `offlineDb.ts`, `NearbyMasjidsSheet.tsx`, `CardStudio.tsx`, `tajweed.tsx`, and `QiblaCompass.tsx`.
+
+#### Verification
+- `npx tsc --noEmit`, `npm run build` (Next.js 16.5.1 static export), `npx cap sync` (Android & iOS), and `npm audit --omit=dev` (0 vulnerabilities).
+
+
+---
+
+### [DEC-021] Structured Country-to-City Directory (68 Countries / 290+ Offline Cities) & OpenStreetMap Town Fallback
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #location #offline #ux #mobile-first #prayer-times
+
+#### Context & Problem Statement
+Previously, `src/data/cities.ts` contained a flat list of 25 cities worldwide (with most countries represented by 0 or 1 city). Users needed to browse by **Country** first and pick from multiple **Cities within each Country**, while automatically matching regional prayer calculation standards.
+
+#### Decision
+1. **Hierarchical Offline `COUNTRY_DIRECTORY` ([`src/data/cities.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/cities.ts)):**
+   - Structured **68 countries** across **6 world regions** (*Middle East & Gulf*, *Africa*, *South & Central Asia*, *Southeast & East Asia*, *Europe*, *Americas & Oceania*) covering **290+ built-in offline cities** (including 19 cities across Nigeria, 10 in Saudi Arabia, 10 in India, 13 in the USA, 9 in the UK, 8 in Egypt, 8 in Pakistan, 8 in Indonesia, etc.).
+   - Attached `recommendedMethod` and `recommendedMadhab` metadata per country, plus `findNearestOfflineCity()` for 0ms offline GPS naming and `searchWorldwideCityOnline()` via OpenStreetMap Nominatim for small towns not in the offline catalog.
+2. **Mobile-First Country Accordion & Region Rail ([`SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx) & [`OnboardingSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/OnboardingSheet.tsx)):**
+   - Added horizontal region filter pills, expandable country accordions with 2-column city grids (pre-expanding the active country at the top), unified instant search across both country and city names, an auto-match prayer authority toggle, and a 1-tap worldwide map fallback button.
+
+#### Consequences & Trade-offs
+- **Positive:** 100% offline access to 290+ cities across 68 countries (~14 KB minified bundle footprint) with zero API keys, paired with unlimited worldwide town search when online.
+- **Negative / Risks:** OpenStreetMap Nominatim rate-limits heavy automated polling; mitigated by triggering online lookup only on explicit user button tap when an offline match isn't sufficient.
