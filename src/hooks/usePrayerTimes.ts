@@ -19,7 +19,7 @@ import {
   PrayerOffsets,
   HighLatitudeRuleKey,
 } from "@/types";
-import { DEFAULT_CITIES } from "@/data/cities";
+import { DEFAULT_CITIES, findNearestOfflineCity, getCountryMeta } from "@/data/cities";
 import { formatHijriDate } from "@/utils/hijri";
 
 export const DEFAULT_PRAYER_OFFSETS: PrayerOffsets = {
@@ -275,15 +275,46 @@ export function usePrayerTimes() {
     setLocationError(null);
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const nearest = findNearestOfflineCity(lat, lon, 55);
+
+        let resolvedCity = nearest?.city || "GPS Coordinates";
+        let resolvedCountry = nearest?.country || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+
+        if (!nearest && typeof navigator !== "undefined" && navigator.onLine) {
+          try {
+            const res = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=en&lat=${lat}&lon=${lon}`
+            );
+            if (res.ok) {
+              const data = await res.json();
+              const addr = data?.address || {};
+              resolvedCity =
+                addr.city || addr.town || addr.village || addr.county || addr.state || resolvedCity;
+              resolvedCountry = addr.country || resolvedCountry;
+            }
+          } catch {
+            // Keep offline GPS coordinates fallback
+          }
+        }
+
         const newLoc: LocationCoords = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          city: "Current Location",
-          country: "GPS",
+          latitude: lat,
+          longitude: lon,
+          city: resolvedCity,
+          country: resolvedCountry,
         };
         setLocation(newLoc);
         localStorage.setItem("noor_location", JSON.stringify(newLoc));
+
+        const countryMeta = getCountryMeta(resolvedCountry);
+        if (countryMeta && !localStorage.getItem("noor_method")) {
+          setMethodKey(countryMeta.recommendedMethod);
+          localStorage.setItem("noor_method", countryMeta.recommendedMethod);
+        }
+
         setIsDetectingLocation(false);
       },
       (err) => {

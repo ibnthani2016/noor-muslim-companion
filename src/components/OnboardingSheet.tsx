@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { CalculationMethodKey, LocationCoords, MadhabKey } from "@/types";
-import { WORLD_CITIES } from "@/data/cities";
+import { COUNTRY_DIRECTORY, WORLD_REGIONS } from "@/data/cities";
 import { MapPin, Navigation, Compass, ShieldCheck, Check, ChevronRight } from "lucide-react";
 
 interface OnboardingSheetProps {
@@ -14,21 +14,6 @@ interface OnboardingSheetProps {
   onChangeMethod: (method: CalculationMethodKey) => void;
   madhab: MadhabKey;
   onChangeMadhab: (madhab: MadhabKey) => void;
-}
-
-function recommendAuthorityForCountry(country: string): CalculationMethodKey {
-  const c = country.toLowerCase();
-  if (c.includes("saudi")) return "UmmAlQura";
-  if (c.includes("united states") || c.includes("usa") || c.includes("canada")) return "ISNA";
-  if (c.includes("pakistan") || c.includes("india") || c.includes("bangladesh")) return "Karachi";
-  if (c.includes("egypt") || c.includes("nigeria") || c.includes("morocco") || c.includes("kenya"))
-    return "Egyptian";
-  if (c.includes("emirates") || c.includes("uae")) return "Dubai";
-  if (c.includes("qatar")) return "Qatar";
-  if (c.includes("kuwait")) return "Kuwait";
-  if (c.includes("singapore") || c.includes("malaysia") || c.includes("indonesia"))
-    return "Singapore";
-  return "MuslimWorldLeague";
 }
 
 export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
@@ -43,11 +28,15 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
+  const [selectedCountry, setSelectedCountry] = useState<string>(
+    location.country && COUNTRY_DIRECTORY.some((c) => c.country === location.country)
+      ? location.country
+      : "Nigeria"
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const completed = localStorage.getItem("noor_onboarding_v1_done");
-    // Skip onboarding for existing users who already configured location or prayer logs
     const hasExistingData =
       Boolean(localStorage.getItem("noor_location")) ||
       Boolean(localStorage.getItem("noor_salah_tracker"));
@@ -67,7 +56,26 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
     setIsOpen(false);
   };
 
-  const quickCities = WORLD_CITIES.slice(0, 8);
+  const activeCountryObj =
+    COUNTRY_DIRECTORY.find((c) => c.country === selectedCountry) || COUNTRY_DIRECTORY[0];
+
+  const handleCountryPick = (countryName: string) => {
+    setSelectedCountry(countryName);
+    const meta = COUNTRY_DIRECTORY.find((c) => c.country === countryName);
+    if (meta && meta.cities.length > 0) {
+      const firstCity = meta.cities[0];
+      onSelectCity({
+        city: firstCity.city,
+        country: meta.country,
+        latitude: firstCity.latitude,
+        longitude: firstCity.longitude,
+      });
+      onChangeMethod(meta.recommendedMethod);
+      if (meta.recommendedMadhab) {
+        onChangeMadhab(meta.recommendedMadhab);
+      }
+    }
+  };
 
   return (
     <div
@@ -76,25 +84,23 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
       aria-label="Welcome to Noor Setup"
       className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
     >
-      <div className="w-full sm:max-w-md bg-slate-900 border-t sm:border border-emerald-500/30 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xl safe-area-pb">
-        <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto sm:hidden" />
+      <div className="w-full sm:max-w-md bg-slate-900 border-t sm:border border-emerald-500/30 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl safe-area-pb max-h-[88dvh] flex flex-col">
+        <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto sm:hidden shrink-0" />
 
         {step === 1 ? (
           <>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <h2 className="text-lg font-bold text-white">Welcome to Noor (نُور)</h2>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Accurate offline prayer times, Qibla, Mushaf & Tajweed Quran, and daily Adhkar with
-                zero ads or external tracking. Set your city first:
+                Accurate offline prayer times, Qibla, Mushaf & Tajweed Quran, and daily Adhkar.
+                Choose your country and city:
               </p>
             </div>
 
             <button
-              onClick={() => {
-                onRefreshLocation();
-              }}
+              onClick={onRefreshLocation}
               disabled={isLocating}
-              className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-700/25 active:scale-[0.98] transition"
+              className="w-full py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-700/25 active:scale-[0.98] transition shrink-0"
             >
               <Navigation className={`w-4 h-4 ${isLocating ? "animate-spin" : ""}`} />
               <span>
@@ -104,19 +110,54 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
               </span>
             </button>
 
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-400">Or choose a major city:</p>
+            {/* Country Selector Grouped by World Region */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300 block">
+                1. Select Country ({COUNTRY_DIRECTORY.length} Countries)
+              </label>
+              <select
+                value={activeCountryObj.country}
+                onChange={(e) => handleCountryPick(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+              >
+                {WORLD_REGIONS.map((region) => (
+                  <optgroup key={region} label={region}>
+                    {COUNTRY_DIRECTORY.filter((c) => c.region === region).map((c) => (
+                      <option key={c.country} value={c.country}>
+                        {c.country} ({c.cities.length}{" "}
+                        {c.cities.length === 1 ? "city" : "cities"})
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+
+            {/* Cities in Selected Country */}
+            <div className="space-y-1.5 flex-1 min-h-0 flex flex-col">
+              <label className="text-xs font-semibold text-slate-300 block">
+                2. Select City in {activeCountryObj.country}
+              </label>
               <div className="grid grid-cols-2 gap-2 max-h-44 sheet-scroll pr-1">
-                {quickCities.map((c) => {
-                  const active = c.city === location.city;
+                {activeCountryObj.cities.map((c) => {
+                  const active =
+                    c.city === location.city && activeCountryObj.country === location.country;
                   return (
                     <button
-                      key={`${c.city}-${c.country}`}
+                      key={`${c.city}-${activeCountryObj.country}`}
                       onClick={() => {
-                        onSelectCity(c);
-                        onChangeMethod(recommendAuthorityForCountry(c.country));
+                        onSelectCity({
+                          city: c.city,
+                          country: activeCountryObj.country,
+                          latitude: c.latitude,
+                          longitude: c.longitude,
+                        });
+                        onChangeMethod(activeCountryObj.recommendedMethod);
+                        if (activeCountryObj.recommendedMadhab) {
+                          onChangeMadhab(activeCountryObj.recommendedMadhab);
+                        }
                       }}
-                      className={`p-2.5 rounded-xl border text-left text-xs flex items-center justify-between transition ${
+                      className={`p-2.5 rounded-xl border text-left text-xs flex items-center justify-between transition active:scale-95 ${
                         active
                           ? "bg-emerald-950/60 border-emerald-400 text-emerald-300 font-semibold"
                           : "bg-slate-950/60 border-slate-800 text-slate-300"
@@ -133,7 +174,7 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center justify-between pt-1 shrink-0">
               <button
                 onClick={finishOnboarding}
                 className="text-xs text-slate-400 hover:text-white px-2 py-2"
@@ -155,7 +196,10 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
               <h2 className="text-lg font-bold text-white">Prayer Authority & Privacy</h2>
               <p className="text-xs text-slate-300 leading-relaxed">
                 Confirm your Asr jurisprudence and regional calculation standard for{" "}
-                <strong className="text-emerald-300">{location.city}</strong>.
+                <strong className="text-emerald-300">
+                  {location.city}, {location.country}
+                </strong>
+                .
               </p>
             </div>
 
@@ -202,6 +246,8 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
                 <option value="ISNA">ISNA (North America)</option>
                 <option value="Karachi">Karachi (South Asia)</option>
                 <option value="Dubai">Dubai / UAE</option>
+                <option value="Qatar">Qatar Ministry of Awqaf</option>
+                <option value="Kuwait">Kuwait Ministry of Awqaf</option>
                 <option value="Singapore">MUIS (Singapore / SE Asia)</option>
               </select>
             </div>
