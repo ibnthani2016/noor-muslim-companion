@@ -10,16 +10,17 @@ A modern, privacy-first, offline-capable Islamic daily companion web & mobile ap
 - **Pillars-Style Daily Salah Habit Tracker**: Log prayers (`On Time`, `Jama'ah`, `Late`, `Qaza`), track your daily `X/5` ring and streak, manage a **Qaza Makeup Counter**, and toggle **Pause Streak (Excused)** mode.
 - **Sunnah Times**: Middle of the Night & Last Third of the Night (Tahajjud / Qiyam al-Layl).
 
-### 📖 Holy Quran Reader, Mushaf View & Hifdh Suite
-- **Dual Reading Modes**: Switch seamlessly between **Verse-by-Verse Study Cards** and **Continuous Mushaf Flowing Page View** (`﴿١﴾`).
-- **8 World-Renowned Qaris** with **Bismillah Pre-Recitation**, **Cross-Surah Auto-Advance**, **Background Media Session Lock-Screen Controls**, and **Offline Audio Caching** (Cache API).
-- **100% Offline Surah Text Caching**: Every opened Surah is automatically cached in `localStorage` for instant offline reading.
-- **Hifdh Memorization Suite**:
-  - **Blur / Hide Text Self-Testing Mode** (tap any verse to reveal/hide).
-  - **Single-Verse Repeat Loop** (`1x`, `3x`, `5x`, `10x`, `∞`) with configurable pause delay.
-  - **Ayah-Range Looping (`From Ayah X` → `To Ayah Y`)**.
-- **Expandable Verse Tafsir Drawer**: *Tafsir Al-Muyassar* (Arabic) + Classical English commentary with offline caching.
-- **Multi-Ayah Bookmarks**, **Last-Read Resume Banner**, **Quick-Access Surah Pills**, **Juz 1–30 Filter**, and **Interactive Khatmah Planner**.
+### 📖 Holy Quran Reader, Mushaf View, Tajweed & Hifdh Suite
+- **Dual Reading Modes & Mobile Bottom Sheets**: Switch between **Verse-by-Verse Study Cards** and **Continuous Mushaf Flowing Page View** (`﴿١﴾`) with a slim 1-row mobile header and thumb-zone settings sheet.
+- **Color-Coded Tajweed & Phonetic Transliteration**: Client-side `quran-tajweed` pronunciation rule parser with an interactive rule key, plus optional phonetic transliteration.
+- **Persistent Cross-Tab Mini-Player**: Listen to any of **8 World-Renowned Qaris** uninterrupted while checking Prayer Times, Qibla, or Adhkar via the docked Mini-Player, with **Bismillah Pre-Recitation**, **Cross-Surah Auto-Advance**, **Lock-Screen Media Session Controls**, and **Offline Audio Caching**.
+- **IndexedDB Offline Surah & Tafsir Storage**: Every opened Surah and *Tafsir Al-Muyassar* commentary is cached in `IndexedDB` without hitting browser `localStorage` size caps.
+- **Hifdh Memorization Suite**: **Blur / Hide Text Self-Testing Mode**, **Single-Verse Repeat Loop**, **Ayah-Range Looping**, **Multi-Ayah Bookmarks**, **Daily Ayah Micro-Goal Ring**, and **Interactive Khatmah Planner**.
+
+### 📱 Mobile-First Native Feel, Offline PWA & Data Sovereignty
+- **100% Offline-Bootable PWA**: Scope-aware Service Worker (`sw.js`), maskable `192x192` & `512x512` app icons, Apple standalone Home Screen support, and self-hosted `next/font/google` Arabic & UI fonts.
+- **Native Touch & Screen Wake Lock**: Zero tap-highlight flash, zero iOS input auto-zoom, instant `onPointerDown` One-Handed Adhkar Focus Deck & **Eyes-Free Fullscreen OLED Tasbih**, and automatic **Screen Wake Lock** while reading or praying.
+- **Worship Consistency Heatmap, 4 Themes & Nearby Masjids**: 4-week / 12-week consistency rhythm grid, *Emerald Night*, *OLED Pitch Black*, *Warm Sepia*, and *Serene Daylight* (with optional Sunrise/Maghrib auto-switching), OpenStreetMap **Nearby Masjid Finder**, and **1-Tap JSON Backup & Restore**.
 
 ### 📿 Daily Adhkar & Digital Tasbih
 - **Hisnul Muslim Categories**: Morning (`أذكار الصباح`), Evening (`أذكار المساء`), After Prayer (`أذكار بعد الصلاة`), and Before Sleep (`أذكار النوم`).

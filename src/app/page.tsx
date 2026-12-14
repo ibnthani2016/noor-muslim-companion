@@ -1,13 +1,21 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { usePrayerTimes } from "@/hooks/usePrayerTimes";
+import { useWakeLock } from "@/hooks/useWakeLock";
 import { Navbar } from "@/components/Navbar";
 import { BottomNav, NavTab } from "@/components/BottomNav";
 import { PrayerTimes } from "@/components/PrayerTimes";
-import { SettingsModal } from "@/components/SettingsModal";
-import { AppTheme } from "@/types";
+import { PwaManager } from "@/components/PwaManager";
+import { ToastHost } from "@/components/ToastHost";
+import { MiniAudioPlayer } from "@/components/MiniAudioPlayer";
+import {
+  AppTheme,
+  ThemeScheduleMode,
+  MiniAudioSnapshot,
+  QuranJumpRequest,
+} from "@/types";
 import {
   NotificationSettings,
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -49,15 +57,59 @@ const CardStudio = dynamic(
   () => import("@/components/CardStudio").then((m) => m.CardStudio),
   { loading: () => <TabLoadingSkeleton /> }
 );
+const SettingsModal = dynamic(
+  () => import("@/components/SettingsModal").then((m) => m.SettingsModal),
+  { ssr: false }
+);
+const OnboardingSheet = dynamic(
+  () => import("@/components/OnboardingSheet").then((m) => m.OnboardingSheet),
+  { ssr: false }
+);
 
-const THEME_CYCLE: AppTheme[] = ["emerald-dark", "oled-black", "sepia"];
+const THEME_CYCLE: AppTheme[] = ["emerald-dark", "oled-black", "sepia", "dawn-light"];
+
+const THEME_STATUS_BAR_COLORS: Record<AppTheme, string> = {
+  "emerald-dark": "#0f172a",
+  "oled-black": "#000000",
+  sepia: "#1c1813",
+  "dawn-light": "#f4f7f5",
+};
+
+export interface QuranAudioController {
+  togglePlay: () => void;
+  prevAyah: () => void;
+  nextAyah: () => void;
+  stopAndClose: () => void;
+  expandReader: () => void;
+}
+
+const EMPTY_MINI_SNAPSHOT: MiniAudioSnapshot = {
+  hasSession: false,
+  isPlaying: false,
+  isReaderOpen: false,
+  surahNumber: 1,
+  surahName: "Al-Fatihah",
+  surahArabic: "الفاتحة",
+  activeAyah: 1,
+  totalAyahs: 7,
+  reciterName: "Mishary Rashid Alafasy",
+  progressPercent: 0,
+};
 
 export default function Home() {
   const [isMounted, setIsMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("prayer");
+  const [hasLoadedQuranModule, setHasLoadedQuranModule] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
   const [theme, setTheme] = useState<AppTheme>("emerald-dark");
+  const [themeSchedule, setThemeSchedule] = useState<ThemeScheduleMode>("manual");
+
+  // Persistent Quran Mini-Player Bridge
+  const [miniAudio, setMiniAudio] = useState<MiniAudioSnapshot>(EMPTY_MINI_SNAPSHOT);
+  const quranControllerRef = useRef<QuranAudioController | null>(null);
+  const [quranJumpRequest, setQuranJumpRequest] = useState<QuranJumpRequest | undefined>(undefined);
+
   const [cardStudioAyah, setCardStudioAyah] = useState<
     | {
         arabic: string;
@@ -66,60 +118,6 @@ export default function Home() {
       }
     | undefined
   >(undefined);
-
-  const handleOpenCardStudioForAyah = (ayahData: {
-    arabic: string;
-    english: string;
-    reference: string;
-  }) => {
-    setCardStudioAyah(ayahData);
-    setActiveTab("cards");
-  };
-
-  useEffect(() => {
-    setIsMounted(true);
-    if (typeof window !== "undefined") {
-      const savedAudio = localStorage.getItem("noor_audio_enabled");
-      if (savedAudio !== null) {
-        setIsAudioEnabled(savedAudio === "true");
-      }
-      const savedTheme = localStorage.getItem("noor_app_theme") as AppTheme | null;
-      if (savedTheme && THEME_CYCLE.includes(savedTheme)) {
-        setTheme(savedTheme);
-        document.documentElement.setAttribute("data-theme", savedTheme);
-      }
-    }
-  }, []);
-
-  const handleChangeTheme = (nextTheme: AppTheme) => {
-    setTheme(nextTheme);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("noor_app_theme", nextTheme);
-      document.documentElement.setAttribute("data-theme", nextTheme);
-    }
-  };
-
-  const handleCycleTheme = () => {
-    const nextIdx = (THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length;
-    handleChangeTheme(THEME_CYCLE[nextIdx]);
-  };
-
-  const handleToggleAudio = () => {
-    const next = !isAudioEnabled;
-    setIsAudioEnabled(next);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("noor_audio_enabled", String(next));
-    }
-  };
-
-  // Notification preferences
-  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_notification_settings");
-      return saved ? JSON.parse(saved) : DEFAULT_NOTIFICATION_SETTINGS;
-    }
-    return DEFAULT_NOTIFICATION_SETTINGS;
-  });
 
   const {
     location,
@@ -144,7 +142,130 @@ export default function Home() {
     isLocating,
   } = usePrayerTimes();
 
-  // Schedule notifications when prayers or settings update
+  // Compute effective theme when Auto Sunrise/Maghrib mode is enabled
+  const effectiveTheme = useMemo<AppTheme>(() => {
+    if (themeSchedule !== "auto-sun" || prayers.length === 0) {
+      return theme;
+    }
+    const sunrise = prayers.find((p) => p.id === "sunrise")?.time;
+    const maghrib = prayers.find((p) => p.id === "maghrib")?.time;
+    if (!sunrise || !maghrib) return theme;
+
+    const nowMs = Date.now();
+    const isDaytime = nowMs >= sunrise.getTime() && nowMs < maghrib.getTime();
+    if (isDaytime) return "dawn-light";
+    return theme === "dawn-light" ? "emerald-dark" : theme;
+  }, [theme, themeSchedule, prayers]);
+
+  useEffect(() => {
+    setIsMounted(true);
+    if (typeof window !== "undefined") {
+      const savedAudio = localStorage.getItem("noor_audio_enabled");
+      if (savedAudio !== null) {
+        setIsAudioEnabled(savedAudio === "true");
+      }
+      const savedTheme = localStorage.getItem("noor_app_theme") as AppTheme | null;
+      if (savedTheme && THEME_CYCLE.includes(savedTheme)) {
+        setTheme(savedTheme);
+      }
+      const savedSched = localStorage.getItem("noor_theme_schedule") as ThemeScheduleMode | null;
+      if (savedSched === "auto-sun" || savedSched === "manual") {
+        setThemeSchedule(savedSched);
+      }
+    }
+  }, []);
+
+  // Sync data-theme attribute and mobile browser status bar <meta name="theme-color">
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-theme", effectiveTheme);
+
+    const hex = THEME_STATUS_BAR_COLORS[effectiveTheme] || "#0f172a";
+    const metaTags = document.querySelectorAll('meta[name="theme-color"]');
+    if (metaTags.length > 0) {
+      metaTags.forEach((tag) => tag.setAttribute("content", hex));
+    } else {
+      const meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.content = hex;
+      document.head.appendChild(meta);
+    }
+  }, [effectiveTheme]);
+
+  // Mount QuranReader lazily on first visit or quick-resume jump, then keep alive for persistent background audio
+  useEffect(() => {
+    if (activeTab === "quran" || quranJumpRequest) {
+      setHasLoadedQuranModule(true);
+    }
+  }, [activeTab, quranJumpRequest]);
+
+  // Screen Wake Lock: keep phone screen awake during Quran reading/audio, Adhkar, or Qibla alignment
+  const shouldKeepScreenAwake =
+    miniAudio.isPlaying ||
+    activeTab === "quran" ||
+    activeTab === "adhkar" ||
+    activeTab === "qibla";
+
+  const {
+    isSupported: wakeLockSupported,
+    isWakeLocked,
+    wakeLockEnabled,
+    toggleWakeLockPreference,
+  } = useWakeLock(shouldKeepScreenAwake);
+
+  const handleOpenCardStudioForAyah = (ayahData: {
+    arabic: string;
+    english: string;
+    reference: string;
+  }) => {
+    setCardStudioAyah(ayahData);
+    setActiveTab("cards");
+  };
+
+  const handleQuickJumpToQuran = (surah: number, ayah: number = 1, autoPlay: boolean = false) => {
+    setHasLoadedQuranModule(true);
+    setQuranJumpRequest({ surah, ayah, autoPlay, nonce: Date.now() });
+    setActiveTab("quran");
+  };
+
+  const handleChangeTheme = (nextTheme: AppTheme) => {
+    setTheme(nextTheme);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_app_theme", nextTheme);
+    }
+  };
+
+  const handleChangeThemeSchedule = (mode: ThemeScheduleMode) => {
+    setThemeSchedule(mode);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_theme_schedule", mode);
+    }
+  };
+
+  const handleCycleTheme = () => {
+    if (themeSchedule === "auto-sun") {
+      handleChangeThemeSchedule("manual");
+    }
+    const nextIdx = (THEME_CYCLE.indexOf(effectiveTheme) + 1) % THEME_CYCLE.length;
+    handleChangeTheme(THEME_CYCLE[nextIdx]);
+  };
+
+  const handleToggleAudio = () => {
+    const next = !isAudioEnabled;
+    setIsAudioEnabled(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_audio_enabled", String(next));
+    }
+  };
+
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("noor_notification_settings");
+      return saved ? JSON.parse(saved) : DEFAULT_NOTIFICATION_SETTINGS;
+    }
+    return DEFAULT_NOTIFICATION_SETTINGS;
+  });
+
   useEffect(() => {
     if (prayers.length > 0) {
       schedulePrayerNotifications(prayers, notificationSettings, location.city, isAudioEnabled);
@@ -158,23 +279,26 @@ export default function Home() {
     }
   };
 
+  const showMiniPlayer =
+    miniAudio.hasSession && (activeTab !== "quran" || !miniAudio.isReaderOpen);
+
   if (!isMounted) {
     return (
-      <div className="min-h-screen flex flex-col bg-slate-950 text-white">
-        <header className="sticky top-0 z-40 bg-slate-900/80 backdrop-blur-md border-b border-emerald-900/30 px-4 py-3">
+      <div className="min-h-dvh flex flex-col bg-slate-950 text-white">
+        <header className="sticky top-0 z-40 bg-slate-900/85 backdrop-blur-md border-b border-emerald-900/30 px-4 pb-2.5 safe-area-pt">
           <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-xl font-serif">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg font-serif">
                 ن
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h1 className="font-bold text-lg text-white tracking-tight">Noor</h1>
-                  <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
+                  <h1 className="font-bold text-base text-white tracking-tight">Noor</h1>
+                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
                     نُور
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 font-medium">Daily Islamic Companion</p>
+                <p className="text-[11px] text-slate-400 font-medium">Daily Islamic Companion</p>
               </div>
             </div>
           </div>
@@ -191,7 +315,7 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-950 text-white">
+    <div className="min-h-dvh flex flex-col bg-slate-950 text-white">
       {/* Top App Header */}
       <Navbar
         location={location}
@@ -199,15 +323,26 @@ export default function Home() {
         hijriString={hijriDateString}
         isAudioEnabled={isAudioEnabled}
         onToggleAudio={handleToggleAudio}
-        theme={theme}
+        theme={effectiveTheme}
         onCycleTheme={handleCycleTheme}
+        wakeLockSupported={wakeLockSupported}
+        wakeLockActive={isWakeLocked}
+        wakeLockEnabled={wakeLockEnabled}
+        onToggleWakeLock={toggleWakeLockPreference}
       />
 
       {/* Responsive Navigation Tabs (Desktop pills & mobile bottom bar) */}
       <BottomNav activeTab={activeTab} onChangeTab={setActiveTab} />
 
+      {/* Offline Indicator & Mobile Home-Screen Install Helper */}
+      <PwaManager />
+
       {/* Main Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-24 md:pb-12">
+      <main
+        className={`flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-4 py-4 sm:py-6 ${
+          showMiniPlayer ? "pb-36 md:pb-24" : "pb-24 md:pb-12"
+        }`}
+      >
         {activeTab === "prayer" && (
           <PrayerTimes
             prayers={prayers}
@@ -219,12 +354,24 @@ export default function Home() {
             isLocating={isLocating}
             sunnahTimes={sunnahTimes}
             onNavigateToQibla={() => setActiveTab("qibla")}
+            onResumeQuran={handleQuickJumpToQuran}
             isAudioEnabled={isAudioEnabled}
             hijriOffset={hijriOffset}
           />
         )}
 
-        {activeTab === "quran" && <QuranReader onOpenCardStudio={handleOpenCardStudioForAyah} />}
+        {/* Keep QuranReader mounted once visited so recitation continues across tabs */}
+        {hasLoadedQuranModule && (
+          <div className={activeTab === "quran" ? "block" : "hidden"}>
+            <QuranReader
+              onOpenCardStudio={handleOpenCardStudioForAyah}
+              isTabActive={activeTab === "quran"}
+              jumpRequest={quranJumpRequest}
+              onAudioSnapshotChange={setMiniAudio}
+              controllerRef={quranControllerRef}
+            />
+          </div>
+        )}
 
         {activeTab === "media" && <MediaHub />}
 
@@ -241,27 +388,61 @@ export default function Home() {
         )}
       </main>
 
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+      {/* Persistent Quran Mini-Player Dock (above mobile BottomNav) */}
+      {showMiniPlayer && (
+        <MiniAudioPlayer
+          snapshot={miniAudio}
+          onTogglePlay={() => quranControllerRef.current?.togglePlay()}
+          onPrev={() => quranControllerRef.current?.prevAyah()}
+          onNext={() => quranControllerRef.current?.nextAyah()}
+          onStop={() => quranControllerRef.current?.stopAndClose()}
+          onExpandReader={() => {
+            setActiveTab("quran");
+            quranControllerRef.current?.expandReader();
+          }}
+        />
+      )}
+
+      {/* Non-Blocking Mobile Toast Host */}
+      <ToastHost hasMiniPlayer={showMiniPlayer} />
+
+      {/* First-Run Mobile Onboarding Bottom Sheet */}
+      <OnboardingSheet
+        location={location}
+        onSelectCity={setLocation}
+        onRefreshLocation={refreshLocation}
+        isLocating={isLocating}
         method={method}
         onChangeMethod={setMethod}
         madhab={madhab}
         onChangeMadhab={setMadhab}
-        location={location}
-        onSelectCity={setLocation}
-        notificationSettings={notificationSettings}
-        onUpdateNotifications={handleUpdateNotifications}
-        prayerOffsets={prayerOffsets}
-        onChangePrayerOffsets={setPrayerOffsets}
-        highLatRule={highLatRule}
-        onChangeHighLatRule={setHighLatRule}
-        hijriOffset={hijriOffset}
-        onChangeHijriOffset={setHijriOffset}
-        theme={theme}
-        onChangeTheme={handleChangeTheme}
       />
+
+      {/* Settings Bottom Sheet / Modal */}
+      {isSettingsOpen && (
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          method={method}
+          onChangeMethod={setMethod}
+          madhab={madhab}
+          onChangeMadhab={setMadhab}
+          location={location}
+          onSelectCity={setLocation}
+          notificationSettings={notificationSettings}
+          onUpdateNotifications={handleUpdateNotifications}
+          prayerOffsets={prayerOffsets}
+          onChangePrayerOffsets={setPrayerOffsets}
+          highLatRule={highLatRule}
+          onChangeHighLatRule={setHighLatRule}
+          hijriOffset={hijriOffset}
+          onChangeHijriOffset={setHijriOffset}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
+          themeSchedule={themeSchedule}
+          onChangeThemeSchedule={handleChangeThemeSchedule}
+        />
+      )}
     </div>
   );
 }

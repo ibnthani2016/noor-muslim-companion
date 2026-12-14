@@ -29,7 +29,7 @@ const PRIMARY_MOBILE_ITEMS: { id: NavTab; label: string; icon: React.ElementType
   { id: "qibla", label: "Qibla", icon: Compass },
 ];
 
-// Secondary discovery & planning tools in the More drawer
+// Secondary discovery & planning tools in the More bottom sheet
 const SECONDARY_ITEMS: { id: NavTab; label: string; arabicLabel: string; desc: string; icon: React.ElementType }[] = [
   { id: "calendar", label: "Hijri Calendar", arabicLabel: "التقويم الهجري", desc: "Monthly grid & Sunnah fasts", icon: Calendar },
   { id: "zakat", label: "Zakat & Fitrana", arabicLabel: "حاسبة الزكاة", desc: "Nisab, wealth & Fitrana", icon: Calculator },
@@ -64,10 +64,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
 
   return (
     <>
-      {/* Mobile Ergonomic Bottom Bar (4 Core Daily Worship Tabs + More Drawer) */}
+      {/* Mobile Ergonomic Bottom Bar (4 Core Daily Worship Tabs + More Sheet) */}
       <nav
         aria-label="Primary Mobile Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-white/[0.08] px-3 py-1.5 md:hidden safe-area-pb shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-white/[0.08] px-2 pt-1 md:hidden safe-area-pb shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
       >
         <div className="grid grid-cols-5 items-center">
           {PRIMARY_MOBILE_ITEMS.map((item) => {
@@ -80,13 +80,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                   setIsMoreSheetOpen(false);
                   onChangeTab(item.id);
                 }}
-                className={`flex flex-col items-center justify-center py-1 min-h-[44px] transition-all active:scale-95 duration-150 ${
+                className={`flex flex-col items-center justify-center py-1 min-h-[48px] transition-all active:scale-95 duration-150 ${
                   isActive ? "text-emerald-400 font-semibold" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <div
-                  className={`p-1.5 rounded-xl transition-all duration-200 ${
-                    isActive ? "bg-emerald-500/20 shadow-sm shadow-emerald-500/30 scale-105" : ""
+                  className={`px-2.5 py-1 rounded-xl transition-all duration-200 ${
+                    isActive ? "bg-emerald-500/20 shadow-sm shadow-emerald-500/30" : ""
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -100,16 +100,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
           <button
             onClick={() => setIsMoreSheetOpen(!isMoreSheetOpen)}
             aria-expanded={isMoreSheetOpen}
-            className={`flex flex-col items-center justify-center py-1 min-h-[44px] transition-all active:scale-95 duration-150 ${
+            className={`flex flex-col items-center justify-center py-1 min-h-[48px] transition-all active:scale-95 duration-150 ${
               isMoreActive || isMoreSheetOpen
                 ? "text-emerald-400 font-semibold"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <div
-              className={`p-1.5 rounded-xl transition-all duration-200 ${
+              className={`px-2.5 py-1 rounded-xl transition-all duration-200 ${
                 isMoreActive || isMoreSheetOpen
-                  ? "bg-emerald-500/20 shadow-sm shadow-emerald-500/30 scale-105"
+                  ? "bg-emerald-500/20 shadow-sm shadow-emerald-500/30"
                   : ""
               }`}
             >
@@ -120,28 +120,27 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
         </div>
       </nav>
 
-      {/* Mobile Slide-Up "More" Sheet */}
+      {/* Mobile Slide-Up "More" Bottom Sheet */}
       {isMoreSheetOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="More Islamic Tools and Utilities"
           onClick={() => setIsMoreSheetOpen(false)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end md:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end md:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-slate-900 border-t border-white/[0.1] rounded-t-3xl p-5 space-y-4 shadow-2xl safe-area-pb animate-in slide-in-from-bottom duration-300"
+            className="bg-slate-900 border-t border-white/[0.1] rounded-t-3xl px-5 pt-3 pb-6 space-y-4 shadow-2xl safe-area-pb sheet-scroll max-h-[82dvh]"
           >
+            <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto" />
+
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <h4 className="text-sm font-bold text-white tracking-tight">More Tools & Media</h4>
-              </div>
+              <h4 className="text-sm font-bold text-white tracking-tight">More Tools & Media</h4>
               <button
                 onClick={() => setIsMoreSheetOpen(false)}
                 aria-label="Close More Menu"
-                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white active:scale-95 transition"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -173,7 +172,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
 
                     <div>
                       <h5 className="text-xs font-bold text-white tracking-tight truncate">{item.label}</h5>
-                      <p className="text-[10px] text-slate-400 line-clamp-1">{item.desc}</p>
+                      <p className="text-[11px] text-slate-400 line-clamp-1">{item.desc}</p>
                     </div>
                   </button>
                 );

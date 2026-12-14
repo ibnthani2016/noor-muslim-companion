@@ -1,4 +1,5 @@
 import { SurahMeta, SurahDetail, AyahItem, ArabicFontOption, ArabicScriptType } from "@/types";
+import { idbGet, idbSet } from "@/utils/offlineDb";
 
 export const SURAH_LIST: SurahMeta[] = [
   { number: 1, name: "الفاتحة", transliteration: "Al-Fatihah", translation: "The Opening", totalAyahs: 7, type: "Meccan", juz: 1 },
@@ -334,6 +335,12 @@ export const ARABIC_SCRIPTS: { id: ArabicScriptType; name: string; arabicName: s
     description: "Classical Quranic orthography with Tajweed diacritics & dagger alifs",
   },
   {
+    id: "quran-tajweed",
+    name: "Color-Coded Tajweed",
+    arabicName: "التجويد الملون",
+    description: "Interactive color-coded pronunciation rules (Qalaqah, Madd, Ghunnah, Ikhfa)",
+  },
+  {
     id: "quran-simple",
     name: "Simple Clean Script",
     arabicName: "الرسم الإملائي البسيط",
@@ -349,18 +356,40 @@ export function toArabicIndicDigits(num: number): string {
     .join("");
 }
 
+function markSurahCachedIndex(key: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem("noor_cached_surahs_idx");
+    const map: Record<string, boolean> = raw ? JSON.parse(raw) : {};
+    map[key] = true;
+    localStorage.setItem("noor_cached_surahs_idx", JSON.stringify(map));
+  } catch {
+    // Ignore
+  }
+}
+
 export function isSurahTextCached(
   surahNumber: number,
   scriptType: ArabicScriptType = "quran-uthmani",
   translationId = "en.sahih"
 ): boolean {
-  if (OFFLINE_SURAHS[surahNumber]) return true;
+  if (OFFLINE_SURAHS[surahNumber] && scriptType !== "quran-tajweed") return true;
   if (typeof window === "undefined") return false;
-  const cacheKey = `noor_surah_text_v1_${surahNumber}_${scriptType}_${translationId}`;
-  return Boolean(localStorage.getItem(cacheKey));
+  const v2Key = `noor_surah_text_v2_${surahNumber}_${scriptType}_${translationId}`;
+  const v1Key = `noor_surah_text_v1_${surahNumber}_${scriptType}_${translationId}`;
+  try {
+    const idxRaw = localStorage.getItem("noor_cached_surahs_idx");
+    if (idxRaw) {
+      const map = JSON.parse(idxRaw);
+      if (map[v2Key] || map[v1Key]) return true;
+    }
+  } catch {
+    // Ignore
+  }
+  return Boolean(localStorage.getItem(v1Key));
 }
 
-// Fetch or fallback surah details with selected translation, reciter, and script type (persists in localStorage for 100% offline text)
+// Fetch or fallback surah details with selected translation, reciter, transliteration, and script type (persists in IndexedDB for 100% offline reading)
 export async function fetchSurahDetail(
   surahNumber: number,
   translationId = "en.sahih",
@@ -368,12 +397,25 @@ export async function fetchSurahDetail(
   scriptType: ArabicScriptType = "quran-uthmani"
 ): Promise<SurahDetail> {
   const meta = SURAH_LIST.find((s) => s.number === surahNumber) || SURAH_LIST[0];
-  const cacheKey = `noor_surah_text_v1_${surahNumber}_${scriptType}_${translationId}`;
+  const v2CacheKey = `noor_surah_text_v2_${surahNumber}_${scriptType}_${translationId}`;
+  const v1CacheKey = `noor_surah_text_v1_${surahNumber}_${scriptType}_${translationId}`;
 
-  // 1. Check localStorage cache first for instant offline access
+  // 1. Check IndexedDB v2 cache first (unlimited capacity, includes transliteration & tajweed)
+  const idbAyahs = await idbGet<AyahItem[]>(v2CacheKey);
+  if (Array.isArray(idbAyahs) && idbAyahs.length === meta.totalAyahs) {
+    return {
+      ...meta,
+      ayahs: idbAyahs.map((a) => ({
+        ...a,
+        audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
+      })),
+    };
+  }
+
+  // 2. Check legacy localStorage v1 cache
   if (typeof window !== "undefined") {
     try {
-      const cachedRaw = localStorage.getItem(cacheKey);
+      const cachedRaw = localStorage.getItem(v1CacheKey);
       if (cachedRaw) {
         const parsedAyahs: AyahItem[] = JSON.parse(cachedRaw);
         if (Array.isArray(parsedAyahs) && parsedAyahs.length === meta.totalAyahs) {
@@ -391,8 +433,12 @@ export async function fetchSurahDetail(
     }
   }
 
-  // 2. If standard English, default uthmani script, and offline bundled exists, return immediately
-  if (translationId === "en.sahih" && scriptType === "quran-uthmani" && OFFLINE_SURAHS[surahNumber]) {
+  // 3. Offline bundled essential Surahs when offline or standard Uthmani + Sahih International without network
+  if (
+    typeof navigator !== "undefined" &&
+    !navigator.onLine &&
+    OFFLINE_SURAHS[surahNumber]
+  ) {
     return {
       ...meta,
       ayahs: OFFLINE_SURAHS[surahNumber].map((a) => ({
@@ -403,45 +449,44 @@ export async function fetchSurahDetail(
   }
 
   try {
-    // 3. Dynamic fetch from open Quran API with selected translation edition and script
+    // 4. Dynamic fetch from open Quran API with selected script, translation, and English transliteration
     const res = await fetch(
-      `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${scriptType},${translationId}`
+      `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${scriptType},${translationId},en.transliteration`
     );
     if (!res.ok) throw new Error("Network response was not ok");
     const json = await res.json();
     const arabicVerses = json.data[0].ayahs;
-    const translatedVerses = json.data[1].ayahs;
+    const translatedVerses = json.data[1]?.ayahs || [];
+    const translitVerses = json.data[2]?.ayahs || [];
 
-    const ayahs: AyahItem[] = arabicVerses.map((v: { number: number; numberInSurah: number; text: string }, index: number) => {
-      const globalNumber = v.number;
-      return {
-        number: globalNumber,
+    const ayahs: AyahItem[] = arabicVerses.map(
+      (v: { number: number; numberInSurah: number; text: string }, index: number) => ({
+        number: v.number,
         numberInSurah: v.numberInSurah,
         textArabic: v.text,
         textEnglish: translatedVerses[index]?.text || "",
+        textTransliteration: translitVerses[index]?.text || "",
         audioUrl: getAyahAudioUrl(surahNumber, v.numberInSurah, reciterId),
-      };
-    });
+      })
+    );
 
-    // Save to localStorage for permanent offline reading
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(cacheKey, JSON.stringify(ayahs));
-      } catch {
-        // Storage quota reached; ignore gracefully
-      }
-    }
+    // Save to IndexedDB (and lightweight index marker) for permanent offline reading
+    await idbSet(v2CacheKey, ayahs);
+    markSurahCachedIndex(v2CacheKey);
 
     return {
       ...meta,
       ayahs,
     };
   } catch (error) {
-    console.warn(`Failed to fetch online surah ${surahNumber}, falling back to offline content or placeholder`, error);
+    console.warn(`Failed to fetch online surah ${surahNumber}, falling back to offline bundle`, error);
     if (OFFLINE_SURAHS[surahNumber]) {
       return {
         ...meta,
-        ayahs: OFFLINE_SURAHS[surahNumber],
+        ayahs: OFFLINE_SURAHS[surahNumber].map((a) => ({
+          ...a,
+          audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
+        })),
       };
     }
     return {
@@ -466,12 +511,16 @@ export async function fetchSurahDetail(
   }
 }
 
-// Fetch concise Arabic & English Tafsir/Exegesis for a specific verse (with offline localStorage caching)
+// Fetch concise Arabic & English Tafsir/Exegesis for a specific verse (with IndexedDB offline caching)
 export async function fetchAyahTafsir(
   surahNumber: number,
   ayahInSurah: number
 ): Promise<{ arabicTafsir: string; englishTafsir: string }> {
   const cacheKey = `noor_tafsir_v1_${surahNumber}_${ayahInSurah}`;
+
+  const idbSaved = await idbGet<{ arabicTafsir: string; englishTafsir: string }>(cacheKey);
+  if (idbSaved) return idbSaved;
+
   if (typeof window !== "undefined") {
     try {
       const saved = localStorage.getItem(cacheKey);
@@ -495,18 +544,13 @@ export async function fetchAyahTafsir(
       "Commentary unavailable offline.";
 
     const payload = { arabicTafsir, englishTafsir };
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(cacheKey, JSON.stringify(payload));
-      } catch {
-        // Ignore quota errors
-      }
-    }
+    await idbSet(cacheKey, payload);
     return payload;
   } catch {
     return {
       arabicTafsir: "يرجى الاتصال بالإنترنت لتحميل التفسير الميسر لهذه الآية وحفظه تلقائياً.",
-      englishTafsir: "Connect to the internet once to load and cache verse commentary (Tafsir Al-Muyassar & Classical Exegesis).",
+      englishTafsir:
+        "Connect to the internet once to load and cache verse commentary (Tafsir Al-Muyassar & Classical Exegesis).",
     };
   }
 }

@@ -538,3 +538,15 @@ Implemented all 3 phases from the competitive & architectural audit (`noor_audit
 1. **Phase 1:** Isolated 1Hz countdown to `PrayerTimes.tsx`, lazy-loaded tabs via `next/dynamic`, promoted `Adhkar` & `Qibla` to the 5-tab mobile bottom bar, restored viewport zoom & text selection, added Pillars-style Daily Salah Habit Tracker + Qaza counter + Excused streak protection, fixed Imsak (-10m) display in `FastingTracker.tsx`, wired `isAudioEnabled` + Web Notification timers, and upgraded `AdhkarTasbih.tsx` with daily `YYYY-MM-DD` auto-reset, streak counter, Before Sleep category, auto-scroll to next Dhikr, and persistent per-preset/lifetime Tasbih counts.
 2. **Phase 2:** Cached all fetched Surah texts in `localStorage` for 100% offline reading, added Mushaf Flowing Page View toggle (`﴿١﴾`), Hifdh Blur Self-Test mode, Ayah-Range Looper, exact `Surah:Ayah` Continue Reading banner, multi-ayah bookmarks, Quick-Access Surah pills, Juz 1–30 filter, 1-tap Copy Ayah, expandable Tafsir Al-Muyassar drawer, interactive Khatmah target days (10/15/30/60d), and Blob URL memory cleanup.
 3. **Phase 3:** Built an interactive 7-column monthly Hijri/Gregorian calendar grid with White Days & Moon-Sighting offset (`-2` to `+2` days), added Multi-Theme Engine (`Emerald Dark`, `OLED Pitch Black`, `Warm Sepia`), Per-Prayer Minute Offsets (`±30m`), and High-Latitude Rules in `SettingsModal.tsx`, upgraded `ZakatCalculator.tsx` with persistence, currency-aware metal prices, and Fitrana/Fidyah calculator, added Figure-8 calibration modal to `QiblaCompass.tsx`, and added Arabic calligraphy selector + auto-fit vertical scaling to `CardStudio.tsx`.
+
+
+---
+
+### [DEC-020] Phases 4-6 Mobile-First Native Shell, Offline App-Shell PWA, Persistent Audio Dock, Color-Coded Tajweed & Data Sovereignty
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #mobile-first #pwa #offline #audio #tajweed #bottom-sheets #accessibility #privacy
+
+See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for the full ADR covering Phases 4, 5, and 6 (mobile-native viewport/touch baseline, self-hosted `next/font/google` Arabic & UI fonts, offline Service Worker + maskable PWA icons, Screen Wake Lock, persistent `MiniAudioPlayer`, `ReaderSettingsSheet`, Color-Coded Tajweed & `IndexedDB` caching, one-handed Adhkar Focus Deck & Eyes-Free OLED Tasbih, `OnboardingSheet`, `WorshipHeatmap`, Serene Daylight Auto-Sun theme, JSON Backup/Restore, and OpenStreetMap `NearbyMasjidsSheet`).

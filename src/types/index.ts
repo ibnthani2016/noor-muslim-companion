@@ -44,6 +44,8 @@ export interface AyahItem {
   numberInSurah: number;
   textArabic: string;
   textEnglish: string;
+  textTajweed?: string;
+  textTransliteration?: string;
   audioUrl?: string;
 }
 
@@ -73,7 +75,7 @@ export interface IslamicEvent {
 }
 
 export type ArabicFontId = "uthmani" | "amiri" | "naskh" | "nastaliq" | "cairo";
-export type ArabicScriptType = "quran-uthmani" | "quran-simple";
+export type ArabicScriptType = "quran-uthmani" | "quran-simple" | "quran-tajweed";
 export type ArabicFontSize = "normal" | "large" | "xl" | "2xl";
 
 export interface ArabicFontOption {
@@ -147,7 +149,8 @@ export interface MediaItem {
 }
 
 // App Theme & Prayer Fine-Tuning Types
-export type AppTheme = "emerald-dark" | "oled-black" | "sepia";
+export type AppTheme = "emerald-dark" | "oled-black" | "sepia" | "dawn-light";
+export type ThemeScheduleMode = "manual" | "auto-sun";
 
 export type HighLatitudeRuleKey = "MiddleOfTheNight" | "SeventhOfTheNight" | "TwilightAngle";
 
@@ -182,5 +185,26 @@ export interface QuranBookmark {
   textPreview?: string;
   timestamp: number;
 }
+
+export interface MiniAudioSnapshot {
+  hasSession: boolean;
+  isPlaying: boolean;
+  isReaderOpen: boolean;
+  surahNumber: number;
+  surahName: string;
+  surahArabic: string;
+  activeAyah: number;
+  totalAyahs: number;
+  reciterName: string;
+  progressPercent: number;
+}
+
+export interface QuranJumpRequest {
+  surah: number;
+  ayah: number;
+  autoPlay?: boolean;
+  nonce: number;
+}
+
 
 

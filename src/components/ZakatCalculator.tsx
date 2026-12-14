@@ -255,7 +255,7 @@ export const ZakatCalculator: React.FC = () => {
                   Number of Household Members
                 </label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={1}
                   value={householdMembers}
                   onChange={(e) => setHouseholdMembers(Math.max(1, parseInt(e.target.value, 10) || 1))}
@@ -268,7 +268,7 @@ export const ZakatCalculator: React.FC = () => {
                   Local Meal / Staple Cost per Person ({currencySymbol.trim()})
                 </label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={1}
                   value={fitranaPerPerson}
                   onChange={(e) => setFitranaPerPerson(Math.max(0, parseFloat(e.target.value) || 0))}
@@ -290,7 +290,7 @@ export const ZakatCalculator: React.FC = () => {
                   Number of Missed Fast Days
                 </label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   min={0}
                   max={30}
                   value={missedFastDays}
@@ -437,7 +437,7 @@ export const ZakatCalculator: React.FC = () => {
                   Gold Price / gram ({currencySymbol.trim()})
                 </label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={goldPricePerGram || ""}
                   onChange={(e) => setGoldPricePerGram(Math.max(0, parseFloat(e.target.value) || 0))}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
@@ -450,7 +450,7 @@ export const ZakatCalculator: React.FC = () => {
                   Silver Price / gram ({currencySymbol.trim()})
                 </label>
                 <input
-                  type="number"
+                  type="number" inputMode="decimal"
                   value={silverPricePerGram || ""}
                   onChange={(e) =>
                     setSilverPricePerGram(Math.max(0, parseFloat(e.target.value) || 0))
@@ -476,7 +476,7 @@ export const ZakatCalculator: React.FC = () => {
                     Cash in Hand & Bank Accounts
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="0.00"
                     value={assets.cash || ""}
                     onChange={(e) => handleInputChange("cash", e.target.value)}
@@ -490,7 +490,7 @@ export const ZakatCalculator: React.FC = () => {
                       Gold Owned (grams)
                     </label>
                     <input
-                      type="number"
+                      type="number" inputMode="decimal"
                       placeholder="e.g. 50"
                       value={assets.goldGrams || ""}
                       onChange={(e) => handleInputChange("goldGrams", e.target.value)}
@@ -502,7 +502,7 @@ export const ZakatCalculator: React.FC = () => {
                       Silver Owned (grams)
                     </label>
                     <input
-                      type="number"
+                      type="number" inputMode="decimal"
                       placeholder="e.g. 200"
                       value={assets.silverGrams || ""}
                       onChange={(e) => handleInputChange("silverGrams", e.target.value)}
@@ -516,7 +516,7 @@ export const ZakatCalculator: React.FC = () => {
                     Stocks, Mutual Funds & Crypto
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="0.00"
                     value={assets.investments || ""}
                     onChange={(e) => handleInputChange("investments", e.target.value)}
@@ -529,7 +529,7 @@ export const ZakatCalculator: React.FC = () => {
                     Trade Merchandise & Business Inventory
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="0.00"
                     value={assets.businessGoods || ""}
                     onChange={(e) => handleInputChange("businessGoods", e.target.value)}
@@ -542,7 +542,7 @@ export const ZakatCalculator: React.FC = () => {
                     Loans Given Out (expected to be repaid)
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="0.00"
                     value={assets.moneyOwedToYou || ""}
                     onChange={(e) => handleInputChange("moneyOwedToYou", e.target.value)}
@@ -565,7 +565,7 @@ export const ZakatCalculator: React.FC = () => {
                     Debts & Immediate Bills Due this Month
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="decimal"
                     placeholder="0.00"
                     value={assets.shortTermDebts || ""}
                     onChange={(e) => handleInputChange("shortTermDebts", e.target.value)}

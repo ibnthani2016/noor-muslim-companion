@@ -303,23 +303,28 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     setIsExporting(true);
 
     try {
-      canvas.toBlob(async (blob) => {
-        if (!blob) return;
-        const file = new File([blob], "noor-ramadan-card.png", { type: "image/png" });
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) return;
+      const file = new File([blob], "noor-ramadan-card.png", { type: "image/png" });
 
-        // Native Web Share with file
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            title: attribution || "Noor Companion Card",
-            text: `${arabicText}\n\n"${englishText}"\n— ${attribution}`,
-            files: [file],
-          });
-        } else {
-          // Fallback to WhatsApp URL
-          const shareText = encodeURIComponent(`${arabicText}\n\n"${englishText}"\n— ${attribution}\n\nCreated with Noor Companion`);
-          window.open(`https://api.whatsapp.com/send?text=${shareText}`, "_blank");
-        }
-      });
+      // Native Web Share with file
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: attribution || "Noor Companion Card",
+          text: `${arabicText}\n\n"${englishText}"\n— ${attribution}`,
+          files: [file],
+        });
+      } else {
+        // Fallback to WhatsApp URL
+        const shareText = encodeURIComponent(
+          `${arabicText}\n\n"${englishText}"\n— ${attribution}\n\nCreated with Noor Companion`
+        );
+        window.open(
+          `https://api.whatsapp.com/send?text=${shareText}`,
+          "_blank",
+          "noopener,noreferrer"
+        );
+      }
     } catch (e) {
       console.warn("Share failed, opened fallback:", e);
     } finally {

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { LocationCoords, AppTheme } from "@/types";
-import { MapPin, Settings, Moon, Sun, BookOpen, Volume2, VolumeX } from "lucide-react";
+import { MapPin, Settings, Moon, Sun, BookOpen, Volume2, VolumeX, Smartphone } from "lucide-react";
 
 interface NavbarProps {
   location: LocationCoords;
@@ -12,12 +12,17 @@ interface NavbarProps {
   onToggleAudio: () => void;
   theme: AppTheme;
   onCycleTheme: () => void;
+  wakeLockSupported?: boolean;
+  wakeLockActive?: boolean;
+  wakeLockEnabled?: boolean;
+  onToggleWakeLock?: () => void;
 }
 
 const THEME_META: Record<AppTheme, { label: string; shortLabel: string; icon: React.ElementType }> = {
-  "emerald-dark": { label: "Emerald Night Theme (Default)", shortLabel: "Emerald", icon: Moon },
+  "emerald-dark": { label: "Emerald Night Theme", shortLabel: "Emerald", icon: Moon },
   "oled-black": { label: "True OLED Pitch-Black Theme", shortLabel: "OLED", icon: Moon },
   sepia: { label: "Warm Mushaf Sepia Theme", shortLabel: "Sepia", icon: BookOpen },
+  "dawn-light": { label: "Serene Daylight Theme", shortLabel: "Daylight", icon: Sun },
 };
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -28,26 +33,30 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleAudio,
   theme,
   onCycleTheme,
+  wakeLockSupported = false,
+  wakeLockActive = false,
+  wakeLockEnabled = true,
+  onToggleWakeLock,
 }) => {
   const currentTheme = THEME_META[theme] || THEME_META["emerald-dark"];
   const ThemeIcon = currentTheme.icon;
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-900/85 backdrop-blur-md border-b border-emerald-900/30 px-4 py-3">
+    <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-xl border-b border-emerald-900/30 px-3.5 sm:px-4 pb-2.5 safe-area-pt">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
         {/* Brand */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-xl shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg sm:text-xl shrink-0">
             <span className="font-serif">ن</span>
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="font-bold text-lg text-white tracking-tight">Noor</h1>
-              <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
+              <h1 className="font-bold text-base sm:text-lg text-white tracking-tight">Noor</h1>
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
                 نُور
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-medium truncate" suppressHydrationWarning>
+            <p className="text-[11px] sm:text-xs text-slate-400 font-medium truncate" suppressHydrationWarning>
               {hijriString}
             </p>
           </div>
@@ -58,24 +67,46 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Location badge */}
           <button
             onClick={onOpenSettings}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-slate-800/80 hover:bg-slate-800 text-xs text-slate-200 hover:text-white border border-slate-700/60 transition shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] rounded-full bg-slate-800/80 hover:bg-slate-800 text-xs text-slate-200 hover:text-white border border-slate-700/60 active:scale-95 transition shadow-sm"
             title="Change City & Calculation Authority"
           >
             <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate max-w-[90px] sm:max-w-[140px] font-medium">{location.city}</span>
+            <span className="truncate max-w-[78px] sm:max-w-[140px] font-medium">{location.city}</span>
           </button>
+
+          {/* Screen Wake Lock Toggle (Keep Screen On while reading/praying) */}
+          {wakeLockSupported && onToggleWakeLock && (
+            <button
+              onClick={onToggleWakeLock}
+              aria-label={wakeLockEnabled ? "Screen kept awake during reading" : "Enable keep screen awake"}
+              title={
+                wakeLockEnabled
+                  ? `Keep Screen Awake: ON${wakeLockActive ? " (Active)" : ""}`
+                  : "Keep Screen Awake: OFF"
+              }
+              className={`hidden xs:flex sm:flex items-center justify-center min-w-[38px] min-h-[38px] p-2 rounded-xl border active:scale-95 transition ${
+                wakeLockEnabled
+                  ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-400"
+                  : "bg-slate-800/60 border-slate-700/50 text-slate-400"
+              }`}
+            >
+              <Smartphone className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Theme Switcher Pill */}
           <button
             onClick={onCycleTheme}
-            className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-xl border text-xs font-medium active:scale-95 transition ${
               theme === "oled-black"
                 ? "bg-black border-emerald-500/50 text-emerald-300"
                 : theme === "sepia"
                 ? "bg-amber-950/60 border-amber-500/50 text-amber-300"
+                : theme === "dawn-light"
+                ? "bg-emerald-700 border-emerald-600 text-white"
                 : "bg-slate-800/60 border-slate-700/50 text-slate-300 hover:text-white"
             }`}
-            title={`Current: ${currentTheme.label} — Click to switch theme`}
+            title={`Current: ${currentTheme.label} (Tap to switch)`}
             aria-label={`Switch visual theme (current: ${currentTheme.shortLabel})`}
           >
             <ThemeIcon className="w-4 h-4 shrink-0" />
@@ -86,12 +117,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={onToggleAudio}
             aria-label={isAudioEnabled ? "Mute Athan Audio" : "Enable Athan Audio"}
-            className={`p-2 rounded-xl border transition ${
+            className={`min-w-[38px] min-h-[38px] p-2 rounded-xl border active:scale-95 transition flex items-center justify-center ${
               isAudioEnabled
                 ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-400"
                 : "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:text-slate-200"
             }`}
-            title={isAudioEnabled ? "Athan Audio On (Click to Mute)" : "Athan Audio Muted (Click to Enable)"}
+            title={isAudioEnabled ? "Athan Audio On (Tap to Mute)" : "Athan Audio Muted (Tap to Enable)"}
           >
             {isAudioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
@@ -100,7 +131,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={onOpenSettings}
             aria-label="Open Settings"
-            className="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 transition"
+            className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"
             title="Settings & Preferences"
           >
             <Settings className="w-4 h-4" />

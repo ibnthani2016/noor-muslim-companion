@@ -25,7 +25,13 @@ import {
   Plus,
   Minus,
   VolumeX,
+  BookOpen,
+  Navigation,
 } from "lucide-react";
+import { SURAH_LIST } from "@/data/quranData";
+import { WorshipHeatmap } from "@/components/WorshipHeatmap";
+import { NearbyMasjidsSheet } from "@/components/NearbyMasjidsSheet";
+import { showToast } from "@/components/ToastHost";
 
 interface PrayerTimesProps {
   prayers: PrayerTimeItem[];
@@ -37,6 +43,7 @@ interface PrayerTimesProps {
   isLocating: boolean;
   sunnahTimes: { midnight: Date | null; lastThird: Date | null; duha?: Date | null };
   onNavigateToQibla: () => void;
+  onResumeQuran?: (surah: number, ayah?: number, autoPlay?: boolean) => void;
   isAudioEnabled?: boolean;
   hijriOffset?: number;
 }
@@ -70,25 +77,25 @@ const STATUS_CONFIG: Record<
   },
   "on-time": {
     label: "On Time",
-    shortLabel: "On Time ✓",
+    shortLabel: "On Time",
     badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
     dotClass: "bg-emerald-400",
   },
   jamaah: {
     label: "In Jama'ah",
-    shortLabel: "Jama'ah ★",
+    shortLabel: "Jama'ah",
     badgeClass: "bg-teal-500/25 text-teal-200 border-teal-400/50",
     dotClass: "bg-teal-300",
   },
   late: {
     label: "Prayed Late",
-    shortLabel: "Late ●",
+    shortLabel: "Late",
     badgeClass: "bg-amber-500/20 text-amber-300 border-amber-500/40",
     dotClass: "bg-amber-400",
   },
   qaza: {
     label: "Missed (Qaza)",
-    shortLabel: "Qaza !",
+    shortLabel: "Qaza",
     badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/40",
     dotClass: "bg-rose-400",
   },
@@ -114,6 +121,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   isLocating,
   sunnahTimes,
   onNavigateToQibla,
+  onResumeQuran,
   isAudioEnabled = true,
   hijriOffset = 0,
 }) => {
@@ -121,6 +129,47 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
   const [heroMode, setHeroMode] = useState<"prayer" | "fasting">("prayer");
   const [liveCountdown, setLiveCountdown] = useState<string>(timeRemaining || "00:00:00");
+  const [isMasjidsOpen, setIsMasjidsOpen] = useState(false);
+
+  // Quranly-Style Daily Ayah Micro-Goal & Instant Resume Card State
+  const [dailyAyahGoal, setDailyAyahGoal] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      return parseInt(localStorage.getItem("noor_daily_ayah_goal") || "10", 10) || 10;
+    }
+    return 10;
+  });
+  const [todayAyahsRead, setTodayAyahsRead] = useState<number>(0);
+  const [lastQuranPos, setLastQuranPos] = useState<{ surah: number; ayah: number }>({
+    surah: 1,
+    ayah: 1,
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const tKey = getTodayKey();
+      const qRaw = localStorage.getItem("noor_daily_quran_ayahs_v1");
+      if (qRaw) {
+        const parsed = JSON.parse(qRaw);
+        setTodayAyahsRead(parsed[tKey] || 0);
+      }
+      const posRaw = localStorage.getItem("noor_last_read_pos");
+      if (posRaw) {
+        setLastQuranPos(JSON.parse(posRaw));
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const handleCycleDailyGoal = () => {
+    const goals = [5, 10, 20, 50];
+    const next = goals[(goals.indexOf(dailyAyahGoal) + 1) % goals.length];
+    setDailyAyahGoal(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_daily_ayah_goal", String(next));
+    }
+  };
 
   // Local 1-second countdown ticker isolated to PrayerTimes
   useEffect(() => {
@@ -294,7 +343,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       audio.onended = () => setIsPlayingAthan(false);
       audio.onerror = () => {
         setIsPlayingAthan(false);
-        alert("Audio stream could not be loaded offline.");
+        showToast("Athan audio stream could not be loaded while offline.", "error");
       };
       audio.play().catch((e) => {
         console.warn("Audio play prevented:", e);
@@ -439,11 +488,75 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                   <Compass className="w-3.5 h-3.5 text-teal-400" />
                   <span>Qibla</span>
                 </button>
+
+                <button
+                  onClick={() => setIsMasjidsOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/[0.08] transition active:scale-95"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Masjids</span>
+                </button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Quranly-Style Daily Quran Micro-Goal & 1-Tap Resume Strip */}
+      {onResumeQuran && (() => {
+        const lastMeta = SURAH_LIST.find((s) => s.number === lastQuranPos.surah) || SURAH_LIST[0];
+        const goalPct = Math.min(100, Math.round((todayAyahsRead / dailyAyahGoal) * 100));
+        return (
+          <div className="rounded-2xl bg-slate-900/75 border border-emerald-500/25 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={handleCycleDailyGoal}
+                title="Tap to change daily Ayah micro-goal (5, 10, 20, or 50 verses)"
+                className="w-12 h-12 rounded-2xl bg-emerald-950/70 border border-emerald-500/35 flex flex-col items-center justify-center shrink-0 active:scale-95 transition"
+              >
+                <span className="text-xs font-mono font-extrabold text-emerald-400 leading-none">
+                  {todayAyahsRead}/{dailyAyahGoal}
+                </span>
+                <span className="text-[9px] text-slate-400 mt-0.5">Ayahs</span>
+              </button>
+
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs sm:text-sm font-bold text-white truncate">
+                    Continue {lastMeta.transliteration} ({lastQuranPos.surah}:{lastQuranPos.ayah})
+                  </span>
+                  <span className="font-arabic text-xs text-emerald-400 shrink-0">
+                    {lastMeta.name}
+                  </span>
+                </div>
+                <div className="w-36 sm:w-48 bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div
+                    className="bg-emerald-400 h-full transition-all duration-300"
+                    style={{ width: `${goalPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+              <button
+                onClick={() => onResumeQuran(lastQuranPos.surah, lastQuranPos.ayah, false)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Read</span>
+              </button>
+              <button
+                onClick={() => onResumeQuran(lastQuranPos.surah, lastQuranPos.ayah, true)}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold flex items-center gap-1 active:scale-95 transition"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Listen</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Prayer Time Cards Grid with Interactive Salah Check-In */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -663,6 +776,9 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
             })}
           </div>
         )}
+
+        {/* 4-Week / 12-Week Worship Consistency Rhythm Heatmap */}
+        <WorshipHeatmap salahHistory={salahHistory} />
       </div>
 
       {/* Sunnah & Calculation Location Footer */}
@@ -736,6 +852,13 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Nearby Masjids Bottom Sheet */}
+      <NearbyMasjidsSheet
+        isOpen={isMasjidsOpen}
+        onClose={() => setIsMasjidsOpen(false)}
+        location={location}
+      />
     </div>
   );
 };

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { SURAH_LIST } from "@/data/quranData";
+import { showToast } from "@/components/ToastHost";
 import {
   BookOpen,
   CheckCircle2,
@@ -64,13 +65,21 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
     }
   };
 
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
   const resetKhatmah = () => {
-    if (confirm("Reset your Khatmah progress to start fresh?")) {
-      setCompletedJuz([]);
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("noor_khatmah_juz");
-      }
+    if (!confirmingReset) {
+      setConfirmingReset(true);
+      showToast("Tap Reset Progress once more to confirm starting fresh.", "info");
+      setTimeout(() => setConfirmingReset(false), 4000);
+      return;
     }
+    setCompletedJuz([]);
+    setConfirmingReset(false);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("noor_khatmah_juz");
+    }
+    showToast("Khatmah progress reset.", "success");
   };
 
   // Find starting surah for each juz
@@ -100,8 +109,15 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="relative w-full max-w-3xl bg-slate-900 border border-emerald-900/60 rounded-3xl overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-3xl bg-slate-900 border-t sm:border border-emerald-900/60 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl max-h-[88dvh] flex flex-col safe-area-pb"
+      >
+        <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto mt-2.5 sm:hidden shrink-0" />
         {/* Header */}
         <div className="p-5 md:p-6 border-b border-slate-800 bg-gradient-to-r from-emerald-950/80 via-slate-900 to-teal-950/70 flex items-center justify-between gap-4">
           <div className="space-y-1">

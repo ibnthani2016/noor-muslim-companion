@@ -1,32 +1,94 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import {
+  Outfit,
+  Geist_Mono,
+  Amiri,
+  Scheherazade_New,
+  Noto_Naskh_Arabic,
+  Noto_Nastaliq_Urdu,
+  Cairo,
+} from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
+const outfitSans = Outfit({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  display: "swap",
+});
+
+const amiriFont = Amiri({
+  variable: "--font-amiri",
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  display: "swap",
+});
+
+const scheherazadeFont = Scheherazade_New({
+  variable: "--font-scheherazade",
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  display: "swap",
+});
+
+const notoNaskhFont = Noto_Naskh_Arabic({
+  variable: "--font-noto-naskh",
+  subsets: ["arabic"],
+  weight: ["400", "600", "700"],
+  display: "swap",
+});
+
+const nastaliqFont = Noto_Nastaliq_Urdu({
+  variable: "--font-nastaliq",
+  subsets: ["arabic"],
+  weight: ["400", "700"],
+  display: "swap",
+});
+
+const cairoFont = Cairo({
+  variable: "--font-cairo",
+  subsets: ["arabic", "latin"],
+  weight: ["400", "600", "700"],
+  display: "swap",
 });
 
 const basePath = process.env.GITHUB_ACTIONS === "true" ? "/noor-muslim-companion" : "";
 
 export const metadata: Metadata = {
   title: "Noor - Muslim Daily Companion",
-  description: "Accurate offline Prayer Times, Qibla Compass, Quran with Audio, Daily Adhkar, and Zakat Calculator.",
+  description:
+    "Offline-first Prayer Times, Qibla Compass, Holy Quran with Mushaf & Tajweed, Daily Adhkar, and Zakat Calculator.",
   manifest: `${basePath}/manifest.json`,
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Noor",
+  },
   icons: {
-    icon: `${basePath}/favicon.ico`,
+    icon: [
+      { url: `${basePath}/icons/icon-192.png`, sizes: "192x192", type: "image/png" },
+      { url: `${basePath}/icons/icon-512.png`, sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: `${basePath}/icons/apple-touch-icon.png`, sizes: "180x180", type: "image/png" }],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#064e3b",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8fafc" },
+    { media: "(prefers-color-scheme: dark)", color: "#020617" },
+  ],
 };
 
 export default function RootLayout({
@@ -34,22 +96,24 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const fontVariables = [
+    outfitSans.variable,
+    geistMono.variable,
+    amiriFont.variable,
+    scheherazadeFont.variable,
+    notoNaskhFont.variable,
+    nastaliqFont.variable,
+    cairoFont.variable,
+  ].join(" ");
+
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
+      className={`${fontVariables} h-full antialiased dark`}
       suppressHydrationWarning
     >
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;700&family=Outfit:wght@400;500;600;700;800&family=Scheherazade+New:wght@400;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
       <body
-        className="min-h-full bg-slate-950 text-white flex flex-col font-sans overflow-x-hidden"
+        className="min-h-dvh bg-slate-950 text-white flex flex-col font-sans overflow-x-hidden select-text"
         suppressHydrationWarning
       >
         {children}

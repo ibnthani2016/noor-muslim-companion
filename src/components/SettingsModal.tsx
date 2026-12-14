@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   CalculationMethodKey,
   MadhabKey,
@@ -8,9 +8,16 @@ import {
   PrayerOffsets,
   HighLatitudeRuleKey,
   AppTheme,
+  ThemeScheduleMode,
 } from "@/types";
 import { WORLD_CITIES } from "@/data/cities";
 import { NotificationSettings, requestNotificationPermissions } from "@/utils/notifications";
+import {
+  exportNoorBackupJson,
+  importNoorBackupJson,
+  requestPersistentStorage,
+} from "@/utils/offlineDb";
+import { showToast } from "@/components/ToastHost";
 import {
   X,
   Check,
@@ -21,10 +28,15 @@ import {
   Palette,
   Moon,
   Sun,
+  BookOpen,
   Sparkles,
   RotateCcw,
   Plus,
   Minus,
+  Download,
+  Upload,
+  ShieldCheck,
+  Share2,
 } from "lucide-react";
 
 interface SettingsModalProps {
@@ -46,6 +58,8 @@ interface SettingsModalProps {
   onChangeHijriOffset: (offset: number) => void;
   theme: AppTheme;
   onChangeTheme: (theme: AppTheme) => void;
+  themeSchedule?: ThemeScheduleMode;
+  onChangeThemeSchedule?: (mode: ThemeScheduleMode) => void;
 }
 
 const METHODS: { key: CalculationMethodKey; name: string; region: string }[] = [
@@ -97,11 +111,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeHijriOffset,
   theme,
   onChangeTheme,
+  themeSchedule = "manual",
+  onChangeThemeSchedule,
 }) => {
   const [citySearch, setCitySearch] = useState("");
   const [activeTab, setActiveTab] = useState<
-    "location" | "calculation" | "adjustments" | "notifications"
+    "location" | "calculation" | "adjustments" | "notifications" | "backup"
   >("location");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -119,9 +136,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleRequestPermission = async () => {
     const granted = await requestNotificationPermissions();
     if (granted) {
-      alert("Notification permissions granted!");
+      showToast("Notification permissions enabled.", "success");
     } else {
-      alert("Notifications are disabled in browser or device system settings.");
+      showToast("Notifications are disabled in browser or OS settings.", "error");
     }
   };
 
@@ -142,86 +159,135 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       maghrib: 0,
       isha: 0,
     });
+    showToast("Reset all mosque minute offsets to 0m.", "info");
+  };
+
+  const handleExportBackup = async (useShareSheet = false) => {
+    try {
+      const jsonStr = exportNoorBackupJson();
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const fileName = `noor-backup-${dateTag}.json`;
+
+      if (useShareSheet && typeof navigator !== "undefined" && navigator.share) {
+        const file = new File([jsonStr], fileName, { type: "application/json" });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: "Noor Worship & Bookmarks Backup",
+            files: [file],
+          });
+          showToast("Backup shared.", "success");
+          return;
+        }
+      }
+
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${fileName}`, "success");
+    } catch {
+      showToast("Backup export cancelled or unsupported.", "info");
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { restoredKeys } = importNoorBackupJson(text);
+      showToast(`Restored ${restoredKeys} saved records. Reloading...`, "success");
+      setTimeout(() => {
+        window.location.reload();
+      }, 900);
+    } catch {
+      showToast("Could not read backup file. Ensure it is a Noor JSON backup.", "error");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleProtectStorage = async () => {
+    const granted = await requestPersistentStorage();
+    if (granted) {
+      showToast("Browser granted durable offline storage protection.", "success");
+    } else {
+      showToast("Add Noor to your Home Screen for full OS storage protection.", "info");
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <Sliders className="w-5 h-5 text-emerald-400" />
-            <h2 className="font-bold text-lg text-white">App Settings & Preferences</h2>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="App Settings and Preferences"
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl w-full sm:max-w-xl max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden safe-area-pb"
+      >
+        {/* Mobile Drag Pill & Header */}
+        <div className="px-5 pt-3 pb-3 border-b border-slate-800 space-y-2 shrink-0">
+          <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto sm:hidden" />
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Sliders className="w-4 h-4 text-emerald-400" />
+              <h2 className="font-bold text-base sm:text-lg text-white">Settings & Preferences</h2>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white active:scale-95 transition"
+              aria-label="Close Settings"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition"
-            aria-label="Close Settings"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
-        {/* Setting Tabs */}
-        <div className="grid grid-cols-4 p-2 bg-slate-950/60 border-b border-slate-800 text-[11px] sm:text-xs font-semibold gap-1">
-          <button
-            onClick={() => setActiveTab("location")}
-            className={`py-2 rounded-xl transition ${
-              activeTab === "location"
-                ? "bg-slate-800 text-emerald-400 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Location
-          </button>
-          <button
-            onClick={() => setActiveTab("calculation")}
-            className={`py-2 rounded-xl transition ${
-              activeTab === "calculation"
-                ? "bg-slate-800 text-emerald-400 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Calculation
-          </button>
-          <button
-            onClick={() => setActiveTab("adjustments")}
-            className={`py-2 rounded-xl transition flex items-center justify-center gap-1 ${
-              activeTab === "adjustments"
-                ? "bg-slate-800 text-emerald-400 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Offsets & Theme</span>
-          </button>
-          <button
-            onClick={() => setActiveTab("notifications")}
-            className={`py-2 rounded-xl transition flex items-center justify-center gap-1 ${
-              activeTab === "notifications"
-                ? "bg-slate-800 text-emerald-400 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>Alarms</span>
-          </button>
+        {/* Horizontal Momentum Setting Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-2 bg-slate-950/60 border-b border-slate-800 text-xs font-semibold shrink-0">
+          {[
+            { id: "location", label: "Location" },
+            { id: "calculation", label: "Calculation" },
+            { id: "adjustments", label: "Theme & Offsets" },
+            { id: "notifications", label: "Alarms" },
+            { id: "backup", label: "Data & Backup" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setActiveTab(t.id as typeof activeTab)}
+              className={`px-3.5 py-2 rounded-xl whitespace-nowrap transition active:scale-95 ${
+                activeTab === t.id
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        {/* Sheet Scroll Body */}
+        <div className="p-5 sheet-scroll space-y-5 flex-1">
           {activeTab === "location" && (
             <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-300 block">
                   Select Worldwide City
                 </label>
                 <input
                   type="text"
+                  enterKeyHint="search"
                   placeholder="Search city or country (e.g., Cairo, Makkah, London)..."
                   value={citySearch}
                   onChange={(e) => setCitySearch(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-2xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -234,6 +300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       key={`${c.city}-${c.country}`}
                       onClick={() => {
                         onSelectCity(c);
+                        showToast(`Location set to ${c.city}, ${c.country}`, "success");
                         onClose();
                       }}
                       className={`w-full flex items-center justify-between p-3 rounded-xl border transition text-left text-xs ${
@@ -259,11 +326,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === "calculation" && (
             <div className="space-y-5">
-              {/* Madhab Selector */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Asr Calculation (Madhab)
-                </label>
+                <h4 className="text-xs font-bold text-slate-200">Asr Calculation (Madhab)</h4>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <button
                     onClick={() => onChangeMadhab("shafi")}
@@ -295,11 +359,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* High Latitude Rule */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  High-Latitude Rule (Above 48°N/S)
-                </label>
+                <h4 className="text-xs font-bold text-slate-200">High-Latitude Rule (Above 48°N/S)</h4>
                 <div className="grid grid-cols-1 gap-1.5 text-xs">
                   {HIGH_LAT_RULES.map((r) => {
                     const isSelected = highLatRule === r.key;
@@ -324,11 +385,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Calculation Method */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Calculation Authority
-                </label>
+                <h4 className="text-xs font-bold text-slate-200">Calculation Authority</h4>
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {METHODS.map((m) => {
                     const isSelected = method === m.key;
@@ -357,18 +415,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === "adjustments" && (
             <div className="space-y-5">
-              {/* Visual Theme Selector */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Palette className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Display Theme</span>
-                </label>
-                <div className="grid grid-cols-3 gap-2 text-xs">
+              {/* 4-Theme Engine + Auto Sunrise/Maghrib Schedule */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Display Theme</span>
+                  </h4>
+                  {onChangeThemeSchedule && (
+                    <button
+                      onClick={() =>
+                        onChangeThemeSchedule(themeSchedule === "auto-sun" ? "manual" : "auto-sun")
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        themeSchedule === "auto-sun"
+                          ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
+                          : "bg-slate-800 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {themeSchedule === "auto-sun" ? "Auto-Sun: ON" : "Auto Sunrise/Maghrib"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   {[
                     {
                       id: "emerald-dark" as AppTheme,
-                      title: "Emerald Dark",
-                      subtitle: "Signature Night",
+                      title: "Emerald Night",
+                      subtitle: "Signature Dark",
                       icon: Sparkles,
                     },
                     {
@@ -380,7 +455,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {
                       id: "sepia" as AppTheme,
                       title: "Warm Sepia",
-                      subtitle: "Paper Mushaf Feel",
+                      subtitle: "Paper Mushaf",
+                      icon: BookOpen,
+                    },
+                    {
+                      id: "dawn-light" as AppTheme,
+                      title: "Daylight",
+                      subtitle: "Outdoor Clarity",
                       icon: Sun,
                     },
                   ].map((item) => {
@@ -389,8 +470,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     return (
                       <button
                         key={item.id}
-                        onClick={() => onChangeTheme(item.id)}
-                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between ${
+                        onClick={() => {
+                          onChangeThemeSchedule?.("manual");
+                          onChangeTheme(item.id);
+                        }}
+                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between active:scale-95 ${
                           active
                             ? "bg-emerald-950/50 border-emerald-500 text-emerald-300"
                             : "bg-slate-950/40 border-slate-800 text-slate-400 hover:text-white"
@@ -408,9 +492,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Per-Prayer Minute Offsets */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Local Mosque Minute Adjustments (±30m)
-                  </label>
+                  <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Local Mosque Minute Adjustments (±30m)</span>
+                  </h4>
                   <button
                     onClick={resetPrayerOffsets}
                     className="flex items-center gap-1 text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold"
@@ -437,10 +522,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="p-2.5 rounded-xl bg-slate-950/50 border border-slate-800 flex items-center justify-between"
                       >
                         <span className="font-semibold text-white">{p.label}</span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           <button
                             onClick={() => adjustPrayerMinute(p.key, -1)}
-                            className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95"
                             aria-label={`Subtract 1 minute from ${p.label}`}
                           >
                             <Minus className="w-3 h-3" />
@@ -454,7 +539,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </span>
                           <button
                             onClick={() => adjustPrayerMinute(p.key, 1)}
-                            className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95"
                             aria-label={`Add 1 minute to ${p.label}`}
                           >
                             <Plus className="w-3 h-3" />
@@ -468,14 +553,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Hijri Moon-Sighting Offset */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Hijri Moon-Sighting Adjustment
-                </label>
-                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/50 border border-slate-800 text-xs">
+                <h4 className="text-xs font-bold text-slate-200">Hijri Moon-Sighting Offset</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950/50 border border-slate-800 text-xs">
                   <div>
                     <div className="font-semibold text-white">Moon-Sighting Day Offset</div>
                     <div className="text-[10px] text-slate-400">
-                      Align Islamic dates with your local moon-sighting committee (-2 to +2 days)
+                      Align dates with your local moon-sighting (-2 to +2 days)
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -483,7 +566,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={off}
                         onClick={() => onChangeHijriOffset(off)}
-                        className={`px-2.5 py-1 rounded-lg font-mono font-bold transition ${
+                        className={`px-2.5 py-1.5 rounded-lg font-mono font-bold transition active:scale-95 ${
                           hijriOffset === off
                             ? "bg-emerald-600 text-white"
                             : "bg-slate-800 text-slate-400 hover:text-white"
@@ -500,23 +583,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === "notifications" && (
             <div className="space-y-5">
-              {/* Permission Banner */}
-              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
                 <div>
                   <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Receive background alerts when it is time to pray.
+                    Allow alerts when prayer windows begin.
                   </p>
                 </div>
                 <button
                   onClick={handleRequestPermission}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
                 >
-                  Enable Permissions
+                  Allow Alerts
                 </button>
               </div>
 
-              {/* Master toggle */}
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/40 border border-slate-800">
                 <div className="flex items-center gap-3">
                   <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
@@ -524,9 +605,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div>
                     <h5 className="font-bold text-sm text-white">Enable All Reminders</h5>
-                    <p className="text-[11px] text-slate-400">
-                      Background sound & push notification alerts
-                    </p>
+                    <p className="text-[11px] text-slate-400">Master alarm switch</p>
                   </div>
                 </div>
 
@@ -538,11 +617,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
-              {/* Prayer Toggles */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Individual Prayer Alarms
-                </label>
+                <h4 className="text-xs font-bold text-slate-200">Individual Prayer Alarms</h4>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   {[
                     { key: "fajr", name: "Fajr (الفجر)" },
@@ -579,11 +655,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Adhkar Reminders */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Daily Supplications Reminders
-                </label>
+                <h4 className="text-xs font-bold text-slate-200">Daily Supplications Reminders</h4>
                 <div className="space-y-2 text-xs">
                   <div
                     onClick={() => toggleNotificationItem("adhkarMorning")}
@@ -595,9 +668,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <div>
                       <div className="font-semibold text-white">Morning Adhkar (أذكار الصباح)</div>
-                      <div className="text-[10px] text-slate-400">
-                        Reminder 30 mins after sunrise for daily protection
-                      </div>
+                      <div className="text-[10px] text-slate-400">30 mins after sunrise</div>
                     </div>
                     <input
                       type="checkbox"
@@ -617,9 +688,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <div>
                       <div className="font-semibold text-white">Evening Adhkar (أذكار المساء)</div>
-                      <div className="text-[10px] text-slate-400">
-                        Reminder 30 mins after Asr for evening fortress
-                      </div>
+                      <div className="text-[10px] text-slate-400">30 mins after Asr</div>
                     </div>
                     <input
                       type="checkbox"
@@ -632,15 +701,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
           )}
+
+          {activeTab === "backup" && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>100% On-Device Data Sovereignty</span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Your Salah streaks, excused days, Quran bookmarks, Khatmah progress, and Zakat
+                  inputs stay private on your device. Export a tiny backup file anytime to move
+                  phones or save to iCloud/Google Drive.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  onClick={() => handleExportBackup(false)}
+                  className="p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-95 transition"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Backup (.json)</span>
+                </button>
+
+                <button
+                  onClick={() => handleExportBackup(true)}
+                  className="p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-2 active:scale-95 transition"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Backup to Cloud</span>
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">Restore from Backup File</div>
+                  <div className="text-[11px] text-slate-400">
+                    Import a previously saved noor-backup.json file
+                  </div>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
+                >
+                  <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Import</span>
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">Durable Browser Storage</div>
+                  <div className="text-[11px] text-slate-400">
+                    Ask browser OS not to auto-clear offline Quran & streaks
+                  </div>
+                </div>
+                <button
+                  onClick={handleProtectStorage}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold shrink-0 active:scale-95 transition"
+                >
+                  Protect
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950/80 flex justify-end">
+        <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-950/80 flex justify-end shrink-0">
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-md transition"
+            className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-md active:scale-95 transition"
           >
-            Save & Close
+            Done
           </button>
         </div>
       </div>

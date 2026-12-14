@@ -25,10 +25,49 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 };
 
 let activeWebTimers: ReturnType<typeof setTimeout>[] = [];
+let androidChannelReady = false;
+
+const PRAYER_NOTIFICATION_IDS: Record<string, number> = {
+  fajr: 70001,
+  dhuhr: 70002,
+  asr: 70003,
+  maghrib: 70004,
+  isha: 70005,
+};
 
 function clearWebTimers() {
   activeWebTimers.forEach((t) => clearTimeout(t));
   activeWebTimers = [];
+}
+
+async function ensureAndroidNotificationChannel() {
+  if (androidChannelReady || Capacitor.getPlatform() !== "android") return;
+  try {
+    await LocalNotifications.createChannel({
+      id: "prayer_athan_channel",
+      name: "Prayer Times & Adhkar",
+      description: "Daily prayer time reminders and Morning/Evening Adhkar notifications.",
+      importance: 4,
+      visibility: 1,
+      sound: "athan.wav",
+      vibration: true,
+    });
+    androidChannelReady = true;
+  } catch (e) {
+    console.warn("Failed to create Android notification channel:", e);
+  }
+}
+
+async function cancelPendingNativeNotifications() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const pending = await LocalNotifications.getPending();
+    if (pending.notifications.length > 0) {
+      await LocalNotifications.cancel({ notifications: pending.notifications });
+    }
+  } catch (e) {
+    console.warn("Failed to cancel pending native notifications:", e);
+  }
 }
 
 export async function requestNotificationPermissions(): Promise<boolean> {
@@ -59,7 +98,10 @@ export async function schedulePrayerNotifications(
   isAudioEnabled: boolean = true
 ) {
   clearWebTimers();
-  if (!settings.enabled) return;
+  if (!settings.enabled) {
+    await cancelPendingNativeNotifications();
+    return;
+  }
 
   const now = new Date();
   const sunriseItem = prayers.find((p) => p.id === "sunrise");
@@ -75,7 +117,7 @@ export async function schedulePrayerNotifications(
 
     const prayerTime = new Date(prayer.time);
     if (prayerTime.getTime() > now.getTime()) {
-      const id = Math.floor(prayerTime.getTime() / 1000) % 100000;
+      const id = PRAYER_NOTIFICATION_IDS[prayer.id] ?? 70099;
       eventsToSchedule.push({
         id,
         title: `Time for ${prayer.name} Prayer • حان الآن موعد أذان ${prayer.arabicName}`,
@@ -116,10 +158,8 @@ export async function schedulePrayerNotifications(
 
   if (Capacitor.isNativePlatform()) {
     try {
-      const pending = await LocalNotifications.getPending();
-      if (pending.notifications.length > 0) {
-        await LocalNotifications.cancel({ notifications: pending.notifications });
-      }
+      await ensureAndroidNotificationChannel();
+      await cancelPendingNativeNotifications();
 
       if (eventsToSchedule.length > 0) {
         await LocalNotifications.schedule({
@@ -156,8 +196,8 @@ export function showWebNotification(title: string, body: string) {
     try {
       new Notification(title, {
         body,
-        icon: "/favicon.ico",
-        badge: "/favicon.ico",
+        icon: "./icons/icon-192.png",
+        badge: "./icons/icon-192.png",
       });
     } catch (e) {
       console.warn("Web notification error:", e);

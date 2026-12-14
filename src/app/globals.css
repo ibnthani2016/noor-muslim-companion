@@ -1,7 +1,37 @@
 @import "tailwindcss";
 
 :root {
-  --font-arabic: 'Amiri', 'Scheherazade New', 'Traditional Arabic', 'Noto Naskh Arabic', serif;
+  --font-arabic: var(--font-amiri), var(--font-scheherazade), var(--font-noto-naskh), serif;
+}
+
+/* Mobile-Native Platform Baseline */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+body {
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Eliminate iOS Safari forced zoom-in on form inputs (<16px) on touch devices */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Remove 300ms click delay and accidental button label selection on rapid taps */
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .font-arabic {
@@ -11,32 +41,32 @@
 }
 
 .font-uthmani {
-  font-family: 'Scheherazade New', 'Amiri', serif;
+  font-family: var(--font-scheherazade), var(--font-amiri), serif;
   direction: rtl;
   text-align: right;
 }
 
 .font-amiri {
-  font-family: 'Amiri', serif;
+  font-family: var(--font-amiri), serif;
   direction: rtl;
   text-align: right;
 }
 
 .font-noto-naskh {
-  font-family: 'Noto Naskh Arabic', sans-serif;
+  font-family: var(--font-noto-naskh), sans-serif;
   direction: rtl;
   text-align: right;
 }
 
 .font-nastaliq {
-  font-family: 'Noto Nastaliq Urdu', serif;
+  font-family: var(--font-nastaliq), serif;
   direction: rtl;
   text-align: right;
   line-height: 2.8;
 }
 
 .font-cairo {
-  font-family: 'Cairo', sans-serif;
+  font-family: var(--font-cairo), sans-serif;
   direction: rtl;
   text-align: right;
 }
@@ -49,7 +79,16 @@
   word-spacing: 2px;
 }
 
-/* Custom scrollbars */
+/* Hide scrollbars on horizontal mobile pill rails while preserving momentum scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom scrollbars for desktop */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -58,11 +97,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.2);
+  background: rgba(16, 185, 129, 0.22);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.42);
 }
 
 @keyframes pulse-subtle {
@@ -74,7 +113,7 @@
   animation: pulse-subtle 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Smooth exponential audio equalizer bars (replaces bounce-easing) */
+/* Smooth exponential audio equalizer bars */
 @keyframes equalizer-wave {
   0%, 100% { transform: scaleY(0.35); opacity: 0.75; }
   50% { transform: scaleY(1); opacity: 1; }
@@ -93,9 +132,18 @@
   animation: equalizer-wave 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.36s infinite;
 }
 
-/* Mobile Safe-Area Bottom Padding */
+/* Mobile Safe-Area Top & Bottom Insets (active with viewport-fit=cover) */
+.safe-area-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
 .safe-area-pb {
-  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+}
+
+.sheet-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Theme Engine: True OLED Pitch Black (#000000) for Night Worship */
@@ -104,15 +152,21 @@
   color: #f8fafc;
 }
 [data-theme="oled-black"] .bg-slate-950,
+[data-theme="oled-black"] .bg-slate-950\/60,
+[data-theme="oled-black"] .bg-slate-950\/70,
 [data-theme="oled-black"] .bg-slate-950\/80,
-[data-theme="oled-black"] .bg-slate-950\/90 {
+[data-theme="oled-black"] .bg-slate-950\/90,
+[data-theme="oled-black"] .bg-slate-950\/95 {
   background-color: #000000 !important;
 }
 [data-theme="oled-black"] .bg-slate-900,
 [data-theme="oled-black"] .bg-slate-900\/60,
 [data-theme="oled-black"] .bg-slate-900\/70,
+[data-theme="oled-black"] .bg-slate-900\/75,
 [data-theme="oled-black"] .bg-slate-900\/80,
-[data-theme="oled-black"] .bg-slate-900\/90 {
+[data-theme="oled-black"] .bg-slate-900\/85,
+[data-theme="oled-black"] .bg-slate-900\/90,
+[data-theme="oled-black"] .bg-slate-900\/95 {
   background-color: #050505 !important;
   border-color: rgba(16, 185, 129, 0.22) !important;
 }
@@ -123,16 +177,84 @@
   color: #f5ebd6;
 }
 [data-theme="sepia"] .bg-slate-950,
+[data-theme="sepia"] .bg-slate-950\/60,
+[data-theme="sepia"] .bg-slate-950\/70,
 [data-theme="sepia"] .bg-slate-950\/80,
-[data-theme="sepia"] .bg-slate-950\/90 {
+[data-theme="sepia"] .bg-slate-950\/90,
+[data-theme="sepia"] .bg-slate-950\/95 {
   background-color: #17130e !important;
 }
 [data-theme="sepia"] .bg-slate-900,
 [data-theme="sepia"] .bg-slate-900\/60,
 [data-theme="sepia"] .bg-slate-900\/70,
+[data-theme="sepia"] .bg-slate-900\/75,
 [data-theme="sepia"] .bg-slate-900\/80,
-[data-theme="sepia"] .bg-slate-900\/90 {
+[data-theme="sepia"] .bg-slate-900\/85,
+[data-theme="sepia"] .bg-slate-900\/90,
+[data-theme="sepia"] .bg-slate-900\/95 {
   background-color: #241e16 !important;
-  border-color: rgba(217, 119, 6, 0.25) !important;
+  border-color: rgba(217, 119, 6, 0.26) !important;
 }
 
+/* Theme Engine: Serene Daylight (High-Contrast Glare-Safe Outdoor Light Mode) */
+[data-theme="dawn-light"] {
+  background-color: #f4f7f5 !important;
+  color: #0f172a !important;
+}
+[data-theme="dawn-light"] .bg-slate-950,
+[data-theme="dawn-light"] .bg-slate-950\/40,
+[data-theme="dawn-light"] .bg-slate-950\/60,
+[data-theme="dawn-light"] .bg-slate-950\/70,
+[data-theme="dawn-light"] .bg-slate-950\/80,
+[data-theme="dawn-light"] .bg-slate-950\/90,
+[data-theme="dawn-light"] .bg-slate-950\/95 {
+  background-color: #f4f7f5 !important;
+  color: #0f172a !important;
+  border-color: rgba(6, 95, 70, 0.14) !important;
+}
+[data-theme="dawn-light"] .bg-slate-900,
+[data-theme="dawn-light"] .bg-slate-900\/50,
+[data-theme="dawn-light"] .bg-slate-900\/60,
+[data-theme="dawn-light"] .bg-slate-900\/70,
+[data-theme="dawn-light"] .bg-slate-900\/75,
+[data-theme="dawn-light"] .bg-slate-900\/80,
+[data-theme="dawn-light"] .bg-slate-900\/85,
+[data-theme="dawn-light"] .bg-slate-900\/90,
+[data-theme="dawn-light"] .bg-slate-900\/95 {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(6, 95, 70, 0.16) !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+}
+[data-theme="dawn-light"] .bg-slate-800,
+[data-theme="dawn-light"] .bg-slate-800\/50,
+[data-theme="dawn-light"] .bg-slate-800\/60,
+[data-theme="dawn-light"] .bg-slate-800\/70,
+[data-theme="dawn-light"] .bg-slate-800\/80,
+[data-theme="dawn-light"] .bg-slate-800\/90 {
+  background-color: #e6efe9 !important;
+  color: #0f172a !important;
+  border-color: rgba(6, 95, 70, 0.18) !important;
+}
+[data-theme="dawn-light"] .text-white,
+[data-theme="dawn-light"] .text-slate-100,
+[data-theme="dawn-light"] .text-slate-200 {
+  color: #0f172a !important;
+}
+[data-theme="dawn-light"] .text-slate-300,
+[data-theme="dawn-light"] .text-slate-400 {
+  color: #334155 !important;
+}
+[data-theme="dawn-light"] .text-emerald-300,
+[data-theme="dawn-light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+[data-theme="dawn-light"] .text-amber-300,
+[data-theme="dawn-light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+[data-theme="dawn-light"] .bg-emerald-600 .text-white,
+[data-theme="dawn-light"] .bg-emerald-600,
+[data-theme="dawn-light"] .from-emerald-600 {
+  color: #ffffff !important;
+}

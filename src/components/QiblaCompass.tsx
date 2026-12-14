@@ -15,7 +15,9 @@ import {
   Smartphone,
   X,
   MapPin,
+  Navigation,
 } from "lucide-react";
+import { NearbyMasjidsSheet } from "@/components/NearbyMasjidsSheet";
 
 interface QiblaCompassProps {
   location: LocationCoords;
@@ -25,6 +27,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   const [deviceHeading, setDeviceHeading] = useState<number>(0);
   const [hasSensor, setHasSensor] = useState<boolean>(false);
   const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
+  const [isMasjidsOpen, setIsMasjidsOpen] = useState<boolean>(false);
   const [permissionState, setPermissionState] = useState<"prompt" | "granted" | "denied">("prompt");
   const [manualOffset, setManualOffset] = useState<number>(0);
   const [useManualMode, setUseManualMode] = useState<boolean>(false);
@@ -80,12 +83,24 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
     const devEvent = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<string>;
     };
+    const attachListeners = () => {
+      const win: Window = window;
+      win.removeEventListener("deviceorientationabsolute", handleOrientation, true);
+      win.removeEventListener("deviceorientation", handleOrientation, true);
+      const hasAbsolute = "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
+      if (hasAbsolute) {
+        win.addEventListener("deviceorientationabsolute", handleOrientation, true);
+      } else {
+        win.addEventListener("deviceorientation", handleOrientation, true);
+      }
+    };
+
     if (typeof window !== "undefined" && typeof devEvent?.requestPermission === "function") {
       try {
         const response = await devEvent.requestPermission();
         if (response === "granted") {
           setPermissionState("granted");
-          window.addEventListener("deviceorientation", handleOrientation, true);
+          attachListeners();
         } else {
           setPermissionState("denied");
         }
@@ -93,8 +108,8 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
         console.error("Error requesting orientation permission:", err);
         setPermissionState("denied");
       }
-    } else {
-      window.addEventListener("deviceorientation", handleOrientation, true);
+    } else if (typeof window !== "undefined") {
+      attachListeners();
       setPermissionState("granted");
     }
   };
@@ -105,12 +120,19 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
     };
     if (typeof window !== "undefined") {
       if (typeof devEvent?.requestPermission !== "function") {
-        window.addEventListener("deviceorientation", handleOrientation, true);
+        const win: Window = window;
+        const hasAbsolute = "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
+        if (hasAbsolute) {
+          win.addEventListener("deviceorientationabsolute", handleOrientation, true);
+        } else {
+          win.addEventListener("deviceorientation", handleOrientation, true);
+        }
       }
     }
 
     return () => {
       if (typeof window !== "undefined") {
+        window.removeEventListener("deviceorientationabsolute", handleOrientation, true);
         window.removeEventListener("deviceorientation", handleOrientation, true);
       }
     };
@@ -202,10 +224,14 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
               className="absolute w-full h-full flex flex-col items-center pointer-events-none"
               style={{ transform: `rotate(${qiblaAngle}deg)` }}
             >
-              {/* Kaaba Marker */}
+              {/* Kaaba Marker (Authored SVG Emblem) */}
               <div className="mt-1 flex flex-col items-center">
-                <div className="w-7 h-7 bg-amber-400 text-slate-950 font-bold rounded-lg flex items-center justify-center shadow-lg shadow-amber-400/40 text-xs border border-amber-200">
-                  🕋
+                <div className="w-7 h-7 bg-slate-950 rounded-lg flex items-center justify-center shadow-lg shadow-amber-400/35 border border-amber-300">
+                  <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+                    <rect x="4" y="5" width="16" height="15" rx="2" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.5" />
+                    <rect x="4" y="8.5" width="16" height="2.6" fill="#fbbf24" />
+                    <rect x="13" y="13" width="3" height="5" rx="0.6" fill="#fbbf24" />
+                  </svg>
                 </div>
                 <span className="text-[9px] font-bold text-amber-300 bg-slate-950/80 px-1 rounded mt-0.5">
                   Qibla
@@ -307,8 +333,8 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
         )}
       </div>
 
-      {/* Geodetic Great-Circle Reference Card */}
-      <div className="rounded-2xl bg-slate-900/40 border border-slate-800/60 p-4 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Geodetic Great-Circle Reference & Nearby Masjids Card */}
+      <div className="rounded-2xl bg-slate-900/60 border border-slate-800 p-4 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="font-semibold text-slate-200 flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-emerald-400" />
@@ -321,12 +347,34 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
             clockwise from True North toward Al-Masjid al-Haram (21.4225°N, 39.8262°E).
           </p>
         </div>
+
+        <button
+          onClick={() => setIsMasjidsOpen(true)}
+          className="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 text-emerald-300 hover:text-white font-bold flex items-center justify-center gap-1.5 shrink-0 active:scale-95 transition"
+        >
+          <Navigation className="w-3.5 h-3.5" />
+          <span>Nearby Masjids</span>
+        </button>
       </div>
 
-      {/* Figure-8 Calibration Modal */}
+      {/* Nearby Masjids OpenStreetMap Bottom Sheet */}
+      <NearbyMasjidsSheet
+        isOpen={isMasjidsOpen}
+        onClose={() => setIsMasjidsOpen(false)}
+        location={location}
+      />
+
+      {/* Figure-8 Calibration Bottom Sheet / Modal */}
       {isCalibrating && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div
+          onClick={() => setIsCalibrating(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl safe-area-pb"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto sm:hidden" />
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-white flex items-center gap-2">
                 <RotateCw className="w-4 h-4 text-amber-400" />
@@ -341,15 +389,16 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
             </div>
 
             <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col items-center text-center space-y-3">
-              <div className="text-4xl font-extrabold text-emerald-400 font-mono">∞</div>
+              <div className="text-4xl font-extrabold text-emerald-400 font-mono">8</div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Wave and tilt your device slowly in a <strong>Figure-8 (∞) motion</strong> 3 to 4 times away from metal tables, laptop magnets, or magnetic phone cases.
+                Wave and tilt your device slowly in a <strong>Figure-8 motion</strong> 3 to 4 times
+                away from metal tables, laptop magnets, or magnetic phone cases.
               </p>
             </div>
 
             <button
               onClick={() => setIsCalibrating(false)}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs active:scale-95 transition"
             >
               Done Calibrating
             </button>

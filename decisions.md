@@ -557,3 +557,47 @@ Following a comprehensive competitive and architectural audit against industry-l
 #### Consequences & Trade-offs
 - **Positive:**Zero idle CPU re-renders, 0 Impeccable UI anti-pattern warnings, complete feature parity with top-tier Islamic apps, and full offline resilience.
 - **Negative:** None.
+
+
+---
+
+### [DEC-020] Phases 4-6 Mobile-First Native Shell, Offline App-Shell PWA, Persistent Audio Dock, Color-Coded Tajweed & Data Sovereignty
+
+- **Date:** 2026-12-14
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #mobile-first #pwa #offline #audio #tajweed #bottom-sheets #accessibility #privacy
+
+#### Context & Problem Statement
+Real-hardware mobile auditing showed that Noor still carried desktop-web tells on phones: `env(safe-area-inset-*)` returned `0px` without `viewport-fit=cover`, `<16px` form inputs forced iOS Safari page zoom, switching tabs unmounted `QuranReader.tsx` and killed active Quran recitation, the live GitHub Pages site lacked a Service Worker and `192x192`/`512x512` icons for offline cold-booting, and `localStorage`'s 5 MB quota constrained full-Quran offline text caching.
+
+#### Decision
+1. **Phase 4 (Mobile-Native Shell, True Offline PWA, Wake Lock & Persistent Mini-Player):**
+   - Enabled `viewportFit: "cover"`, `interactiveWidget: "resizes-content"`, `100dvh`, `.safe-area-pt`/`.safe-area-pb`, `-webkit-tap-highlight-color: transparent`, `touch-action: manipulation`, coarse-pointer `16px` input sizing, and `inputMode="decimal"`.
+   - Self-hosted all UI and Arabic calligraphy fonts via `next/font/google`, generated `192x192`, `512x512` (standard & maskable), and `apple-touch-icon.png` icons, added a basePath-aware Service Worker (`public/sw.js`) + `PwaManager.tsx`, added `useWakeLock.ts`, replaced `alert()`/`confirm()` with `ToastHost.tsx`, and added a persistent `MiniAudioPlayer.tsx` across all tabs.
+2. **Phase 5 (Mobile Bottom Sheets, Color-Coded Tajweed, IndexedDB & One-Handed Adhkar):**
+   - Built a client-side `quran-tajweed` parser and interactive legend (`src/utils/tajweed.tsx`), added phonetic transliteration, migrated Surah text & Tafsir caches to `IndexedDB` (`src/utils/offlineDb.ts`), extracted `ReaderSettingsSheet.tsx`, slimmed the mobile Quran header to 1 row, and upgraded `AdhkarTasbih.tsx` with a horizontal pill rail, Focus Swipe Deck, `onPointerDown` instant touch response, and Fullscreen Eyes-Free OLED Tasbih.
+3. **Phase 6 (Behavioral Habits, Daylight Auto-Sun Theme, Nearby Masjids & JSON Backup):**
+   - Added `OnboardingSheet.tsx`, `WorshipHeatmap.tsx` (4-week / 12-week consistency grid), a Daily Ayah Micro-Goal & 1-tap Resume card on `PrayerTimes.tsx`, a 4th `dawn-light` Serene Daylight theme with optional Sunrise/Maghrib auto-switching, 1-tap JSON Backup/Share & Restore in `SettingsModal.tsx`, and a zero-key OpenStreetMap `NearbyMasjidsSheet.tsx`.
+
+#### Alternatives Considered
+| Alternative | Pros | Cons | Why Selected / Rejected |
+| :--- | :--- | :--- | :--- |
+| **Hybrid `IndexedDB` + Scope-Aware `sw.js` + JSON Backup** | 100% offline cold boot, >100 MB text capacity, works on GitHub Pages subpaths, user-owned portable backup | Requires light custom wrapper (~2.5 KB) | **Selected** |
+| **External Cloud Sync Backend** | Cross-device live sync | Requires user accounts, hosting cost, and breaks privacy-first zero-tracking guarantee | Rejected to keep \$0 hosting & strict privacy |
+
+#### Consequences & Trade-offs
+- **Positive:** Native-grade mobile touch latency, 100% offline cold-bootable Home Screen PWA, uninterrupted cross-tab Quran recitation, color-coded Tajweed learning, and durable user-owned backups.
+- **Negative / Risks:** Browser Service Worker caches require cache-version bumping (`SHELL_CACHE`) when static shell semantics change; mitigated via `updatefound` reload toast in `PwaManager.tsx`.
+
+#### Relevant Files & Components
+- [`src/app/layout.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/layout.tsx)
+- [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css)
+- [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx)
+- [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js)
+- [`src/utils/offlineDb.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/offlineDb.ts)
+- [`src/utils/tajweed.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/tajweed.tsx)
+- [`src/components/MiniAudioPlayer.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MiniAudioPlayer.tsx)
+- [`src/components/ReaderSettingsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/ReaderSettingsSheet.tsx)
+- [`src/components/WorshipHeatmap.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/WorshipHeatmap.tsx)
+- [`src/components/NearbyMasjidsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/NearbyMasjidsSheet.tsx)
