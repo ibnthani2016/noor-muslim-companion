@@ -24,6 +24,7 @@ This document records the architectural, technical, and engineering decisions ma
 - **[DEC-016]** Offline Quran Audio Recitations via Browser Cache Storage API
 - **[DEC-017]** Cross-Surah Continuous Recitation, Per-Ayah Infinite Loop, and Background Lockscreen Audio (Web Media Session API)
 - **[DEC-018]** Opening Bismillah (Ayah 0) Audio Recitation Across All Quranic Surahs
+- **[DEC-022]** Font Preload Diet, Static-HTML LCP Countdown, Modular Quran Reader & Core Unit Test Suite
 
 ---
 
@@ -650,3 +651,34 @@ Previously, `src/data/cities.ts` contained a flat list of 25 cities worldwide (w
 #### Consequences & Trade-offs
 - **Positive:** 100% offline access to 290+ cities across 68 countries (~14 KB minified bundle footprint) with zero API keys, paired with unlimited worldwide town search when online.
 - **Negative / Risks:** OpenStreetMap Nominatim rate-limits heavy automated polling; mitigated by triggering online lookup only on explicit user button tap when an offline match isn't sufficient.
+
+
+---
+
+### [DEC-022] Font Preload Diet, Static-HTML LCP Countdown, Modular Quran Reader & Core Unit Test Suite
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Deciders:** User & Antigravity
+- **Tags:** #performance #accessibility #quran #mobile #testing
+
+#### Context & Problem Statement
+A full Lighthouse 12 and live mobile/desktop browser audit surfaced:
+1. Root layout preloaded 14 font files (879 KiB), and a client-only `!isMounted` spinner blocked the prayer countdown from painting until hydration finished (mobile LCP 12.9 s, TBT 1.63 s, CLS 0.075).
+2. In the Quran reader, mobile viewports (390 px) overflowed horizontally (~729 px) due to uncompressed toolbar/audio controls, Tajweed `font-semibold` and `opacity-55` classes broke Arabic cursive letter joins across `<span>` boundaries, verse 1 duplicated the Opening Bismillah, first desktop `Listen` tap raced background CORS caching, and `QuranReader.tsx` had grown to 111 KB.
+3. Contrast/label gaps existed on 9 px pill buttons, `emerald-600` white-text badges, and onboarding/reader `<select>` controls, and the repo lacked automated unit tests.
+
+#### Decision
+1. **Font Diet & Static-HTML LCP ([`src/app/fonts.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/fonts.ts), [`src/app/layout.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/layout.tsx), [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx)):** Preload only Outfit (400/600/700) and Amiri (400/700); set `preload: false` on optional Quran calligraphy families and attach their CSS variables on demand. Render the real dashboard and prayer countdown shell directly in static HTML with deterministic initial state and lazy-loaded city/fasting/masjid modules.
+2. **Quran Reader Ergonomics & Modularization ([`src/components/quran/`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranToolbar.tsx), [`src/utils/tajweedRules.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/tajweedRules.ts), [`src/data/quranData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/quranData.ts)):** Extracted memoized `QuranToolbar`, `QuranAudioBar`, `QuranMushafView`, and `QuranVerseCard` components with 44 px touch targets and zero mobile overflow; switched all Tajweed rules to color-only classes; added `stripLeadingBismillah` across Uthmani, Simple, and Tajweed scripts; and preserved synchronous user-gesture audio playback.
+3. **Accessibility, Media Fallbacks & Unit Tests ([`tests/noor-core.test.mts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/tests/noor-core.test.mts), [`.github/workflows/deploy.yml`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/.github/workflows/deploy.yml)):** Upgraded pill text sizes (`>=11-12px`), `emerald-700` contrast, `<select>` accessible labels, Media Hub cover fallbacks, `public/robots.txt`, and wired Node's native TypeScript test runner into `npm test` and GitHub Actions CI.
+
+#### Alternatives Considered
+| Alternative | Pros | Cons | Why Rejected |
+| :--- | :--- | :--- | :--- |
+| **Preload all 7 font families** | Zero delay when switching calligraphy | 879 KiB upfront font transfer; 12.9 s mobile LCP | Unacceptable on mobile data networks |
+| **On-demand `preload: false` fonts + static-HTML shell** | Immediate LCP paint; ~650 KiB saved upfront | Brief swap when first selecting an optional Quran font | Selected |
+
+#### Consequences & Trade-offs
+- **Positive:** Massive reduction in initial font and JS boot payload, intact Arabic cursive ligatures in Tajweed Mushaf/Cards views, responsive 390 px Quran reader, and automated CI regression checks without adding third-party test dependencies.
+- **Negative / Risks:** Optional calligraphy fonts (`Scheherazade New`, `Noto Nastaliq`, `Noto Naskh`, `Cairo`) download on first selection in Reader Settings rather than at app boot; `display: "swap"` ensures readable fallback Arabic while the chosen font caches.

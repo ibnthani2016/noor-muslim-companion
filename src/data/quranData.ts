@@ -1,122 +1,9 @@
-import { SurahMeta, SurahDetail, AyahItem, ArabicFontOption, ArabicScriptType } from "@/types";
+import type { SurahMeta, SurahDetail, AyahItem, ArabicFontOption, ArabicScriptType } from "@/types";
 import { idbGet, idbSet } from "@/utils/offlineDb";
+import { SURAH_LIST } from "@/data/surahList";
 
-export const SURAH_LIST: SurahMeta[] = [
-  { number: 1, name: "الفاتحة", transliteration: "Al-Fatihah", translation: "The Opening", totalAyahs: 7, type: "Meccan", juz: 1 },
-  { number: 2, name: "البقرة", transliteration: "Al-Baqarah", translation: "The Cow", totalAyahs: 286, type: "Medinan", juz: 1 },
-  { number: 3, name: "آل عمران", transliteration: "Ali 'Imran", translation: "Family of Imran", totalAyahs: 200, type: "Medinan", juz: 3 },
-  { number: 4, name: "النساء", transliteration: "An-Nisa", translation: "The Women", totalAyahs: 176, type: "Medinan", juz: 4 },
-  { number: 5, name: "المائدة", transliteration: "Al-Ma'idah", translation: "The Table Spread", totalAyahs: 120, type: "Medinan", juz: 6 },
-  { number: 6, name: "الأنعام", transliteration: "Al-An'am", translation: "The Cattle", totalAyahs: 165, type: "Meccan", juz: 7 },
-  { number: 7, name: "الأعراف", transliteration: "Al-A'raf", translation: "The Heights", totalAyahs: 206, type: "Meccan", juz: 8 },
-  { number: 8, name: "الأنفال", transliteration: "Al-Anfal", translation: "The Spoils of War", totalAyahs: 75, type: "Medinan", juz: 9 },
-  { number: 9, name: "التوبة", transliteration: "At-Tawbah", translation: "The Repentance", totalAyahs: 129, type: "Medinan", juz: 10 },
-  { number: 10, name: "يونس", transliteration: "Yunus", translation: "Jonah", totalAyahs: 109, type: "Meccan", juz: 11 },
-  { number: 11, name: "هود", transliteration: "Hud", translation: "Hud", totalAyahs: 123, type: "Meccan", juz: 11 },
-  { number: 12, name: "يوسف", transliteration: "Yusuf", translation: "Joseph", totalAyahs: 111, type: "Meccan", juz: 12 },
-  { number: 13, name: "الرعد", transliteration: "Ar-Ra'd", translation: "The Thunder", totalAyahs: 43, type: "Medinan", juz: 13 },
-  { number: 14, name: "ابراهيم", transliteration: "Ibrahim", translation: "Abraham", totalAyahs: 52, type: "Meccan", juz: 13 },
-  { number: 15, name: "الحجر", transliteration: "Al-Hijr", translation: "The Rocky Tract", totalAyahs: 99, type: "Meccan", juz: 14 },
-  { number: 16, name: "النحل", transliteration: "An-Nahl", translation: "The Bee", totalAyahs: 128, type: "Meccan", juz: 14 },
-  { number: 17, name: "الإسراء", transliteration: "Al-Isra", translation: "The Night Journey", totalAyahs: 111, type: "Meccan", juz: 15 },
-  { number: 18, name: "الكهف", transliteration: "Al-Kahf", translation: "The Cave", totalAyahs: 110, type: "Meccan", juz: 15 },
-  { number: 19, name: "مريم", transliteration: "Maryam", translation: "Mary", totalAyahs: 98, type: "Meccan", juz: 16 },
-  { number: 20, name: "طه", transliteration: "Taha", translation: "Ta-Ha", totalAyahs: 135, type: "Meccan", juz: 16 },
-  { number: 21, name: "الأنبياء", transliteration: "Al-Anbiya", translation: "The Prophets", totalAyahs: 112, type: "Meccan", juz: 17 },
-  { number: 22, name: "الحج", transliteration: "Al-Hajj", translation: "The Pilgrimage", totalAyahs: 78, type: "Medinan", juz: 17 },
-  { number: 23, name: "المؤمنون", transliteration: "Al-Mu'minun", translation: "The Believers", totalAyahs: 118, type: "Meccan", juz: 18 },
-  { number: 24, name: "النور", transliteration: "An-Nur", translation: "The Light", totalAyahs: 64, type: "Medinan", juz: 18 },
-  { number: 25, name: "الفرقان", transliteration: "Al-Furqan", translation: "The Criterion", totalAyahs: 77, type: "Meccan", juz: 18 },
-  { number: 26, name: "الشعراء", transliteration: "Ash-Shu'ara", translation: "The Poets", totalAyahs: 227, type: "Meccan", juz: 19 },
-  { number: 27, name: "النمل", transliteration: "An-Naml", translation: "The Ant", totalAyahs: 93, type: "Meccan", juz: 19 },
-  { number: 28, name: "القصص", transliteration: "Al-Qasas", translation: "The Stories", totalAyahs: 88, type: "Meccan", juz: 20 },
-  { number: 29, name: "العنكبوت", transliteration: "Al-'Ankabut", translation: "The Spider", totalAyahs: 69, type: "Meccan", juz: 20 },
-  { number: 30, name: "الروم", transliteration: "Ar-Rum", translation: "The Romans", totalAyahs: 60, type: "Meccan", juz: 21 },
-  { number: 31, name: "لقمان", transliteration: "Luqman", translation: "Luqman", totalAyahs: 34, type: "Meccan", juz: 21 },
-  { number: 32, name: "السجدة", transliteration: "As-Sajdah", translation: "The Prostration", totalAyahs: 30, type: "Meccan", juz: 21 },
-  { number: 33, name: "الأحزاب", transliteration: "Al-Ahzab", translation: "The Combined Forces", totalAyahs: 73, type: "Medinan", juz: 21 },
-  { number: 34, name: "سبإ", transliteration: "Saba", translation: "Sheba", totalAyahs: 54, type: "Meccan", juz: 22 },
-  { number: 35, name: "فاطر", transliteration: "Fatir", translation: "Originator", totalAyahs: 45, type: "Meccan", juz: 22 },
-  { number: 36, name: "يس", transliteration: "Ya-Sin", translation: "Ya-Sin", totalAyahs: 83, type: "Meccan", juz: 22 },
-  { number: 37, name: "الصافات", transliteration: "As-Saffat", translation: "Those who set the Ranks", totalAyahs: 182, type: "Meccan", juz: 23 },
-  { number: 38, name: "ص", transliteration: "Sad", translation: "The Letter 'Saad'", totalAyahs: 88, type: "Meccan", juz: 23 },
-  { number: 39, name: "الزمر", transliteration: "Az-Zumar", translation: "The Troops", totalAyahs: 75, type: "Meccan", juz: 23 },
-  { number: 40, name: "غافر", transliteration: "Ghafir", translation: "The Forgiver", totalAyahs: 85, type: "Meccan", juz: 24 },
-  { number: 41, name: "فصلت", transliteration: "Fussilat", translation: "Explained in Detail", totalAyahs: 54, type: "Meccan", juz: 24 },
-  { number: 42, name: "الشورى", transliteration: "Ash-Shura", translation: "The Consultation", totalAyahs: 53, type: "Meccan", juz: 25 },
-  { number: 43, name: "الزخرف", transliteration: "Az-Zukhruf", translation: "The Ornaments of Gold", totalAyahs: 89, type: "Meccan", juz: 25 },
-  { number: 44, name: "الدخان", transliteration: "Ad-Dukhan", translation: "The Smoke", totalAyahs: 59, type: "Meccan", juz: 25 },
-  { number: 45, name: "الجاثية", transliteration: "Al-Jathiyah", translation: "The Crouching", totalAyahs: 37, type: "Meccan", juz: 25 },
-  { number: 46, name: "الأحقاف", transliteration: "Al-Ahqaf", translation: "The Wind-Curved Sandhills", totalAyahs: 35, type: "Meccan", juz: 26 },
-  { number: 47, name: "محمد", transliteration: "Muhammad", translation: "Muhammad", totalAyahs: 38, type: "Medinan", juz: 26 },
-  { number: 48, name: "الفتح", transliteration: "Al-Fath", translation: "The Victory", totalAyahs: 29, type: "Medinan", juz: 26 },
-  { number: 49, name: "الحجرات", transliteration: "Al-Hujurat", translation: "The Rooms", totalAyahs: 18, type: "Medinan", juz: 26 },
-  { number: 50, name: "ق", transliteration: "Qaf", translation: "The Letter 'Qaf'", totalAyahs: 45, type: "Meccan", juz: 26 },
-  { number: 51, name: "الذاريات", transliteration: "Adh-Dhariyat", translation: "The Winnowing Winds", totalAyahs: 60, type: "Meccan", juz: 26 },
-  { number: 52, name: "الطور", transliteration: "At-Tur", translation: "The Mount", totalAyahs: 49, type: "Meccan", juz: 27 },
-  { number: 53, name: "النجم", transliteration: "An-Najm", translation: "The Star", totalAyahs: 62, type: "Meccan", juz: 27 },
-  { number: 54, name: "القمر", transliteration: "Al-Qamar", translation: "The Moon", totalAyahs: 55, type: "Meccan", juz: 27 },
-  { number: 55, name: "الرحمن", transliteration: "Ar-Rahman", translation: "The Beneficent", totalAyahs: 78, type: "Medinan", juz: 27 },
-  { number: 56, name: "الواقعة", transliteration: "Al-Waqi'ah", translation: "The Inevitable", totalAyahs: 96, type: "Meccan", juz: 27 },
-  { number: 57, name: "الحديد", transliteration: "Al-Hadid", translation: "The Iron", totalAyahs: 29, type: "Medinan", juz: 27 },
-  { number: 58, name: "المجادلة", transliteration: "Al-Mujadila", translation: "The Pleading Woman", totalAyahs: 22, type: "Medinan", juz: 28 },
-  { number: 59, name: "الحشر", transliteration: "Al-Hashr", translation: "The Exile", totalAyahs: 24, type: "Medinan", juz: 28 },
-  { number: 60, name: "الممتحنة", transliteration: "Al-Mumtahanah", translation: "She that is to be examined", totalAyahs: 13, type: "Medinan", juz: 28 },
-  { number: 61, name: "الصف", transliteration: "As-Saff", translation: "The Ranks", totalAyahs: 14, type: "Medinan", juz: 28 },
-  { number: 62, name: "الجمعة", transliteration: "Al-Jumu'ah", translation: "The Congregation, Friday", totalAyahs: 11, type: "Medinan", juz: 28 },
-  { number: 63, name: "المنافقون", transliteration: "Al-Munafiqun", translation: "The Hypocrites", totalAyahs: 11, type: "Medinan", juz: 28 },
-  { number: 64, name: "التغابن", transliteration: "At-Taghabun", translation: "The Mutual Disillusion", totalAyahs: 18, type: "Medinan", juz: 28 },
-  { number: 65, name: "الطلاق", transliteration: "At-Talaq", translation: "The Divorce", totalAyahs: 12, type: "Medinan", juz: 28 },
-  { number: 66, name: "التحريم", transliteration: "At-Tahrim", translation: "The Prohibition", totalAyahs: 12, type: "Medinan", juz: 28 },
-  { number: 67, name: "الملك", transliteration: "Al-Mulk", translation: "The Sovereignty", totalAyahs: 30, type: "Meccan", juz: 29 },
-  { number: 68, name: "القلم", transliteration: "Al-Qalam", translation: "The Pen", totalAyahs: 52, type: "Meccan", juz: 29 },
-  { number: 69, name: "الحاقة", transliteration: "Al-Haqqah", translation: "The Reality", totalAyahs: 52, type: "Meccan", juz: 29 },
-  { number: 70, name: "المعارج", transliteration: "Al-Ma'arij", translation: "The Ascending Stairways", totalAyahs: 44, type: "Meccan", juz: 29 },
-  { number: 71, name: "نوح", transliteration: "Nuh", translation: "Noah", totalAyahs: 28, type: "Meccan", juz: 29 },
-  { number: 72, name: "الجن", transliteration: "Al-Jinn", translation: "The Jinn", totalAyahs: 28, type: "Meccan", juz: 29 },
-  { number: 73, name: "المزمل", transliteration: "Al-Muzzammil", translation: "The Enshrouded One", totalAyahs: 20, type: "Meccan", juz: 29 },
-  { number: 74, name: "المدثر", transliteration: "Al-Muddaththir", translation: "The Cloaked One", totalAyahs: 56, type: "Meccan", juz: 29 },
-  { number: 75, name: "القيامة", transliteration: "Al-Qiyamah", translation: "The Resurrection", totalAyahs: 40, type: "Meccan", juz: 29 },
-  { number: 76, name: "الإنسان", transliteration: "Al-Insan", translation: "Man", totalAyahs: 31, type: "Medinan", juz: 29 },
-  { number: 77, name: "المرسلات", transliteration: "Al-Mursalat", translation: "The Emissaries", totalAyahs: 50, type: "Meccan", juz: 29 },
-  { number: 78, name: "النبإ", transliteration: "An-Naba", translation: "The Tidings", totalAyahs: 40, type: "Meccan", juz: 30 },
-  { number: 79, name: "النازعات", transliteration: "An-Nazi'at", translation: "Those who drag forth", totalAyahs: 46, type: "Meccan", juz: 30 },
-  { number: 80, name: "عبس", transliteration: "'Abasa", translation: "He Frowned", totalAyahs: 42, type: "Meccan", juz: 30 },
-  { number: 81, name: "التكوير", transliteration: "At-Takwir", translation: "The Overthrowing", totalAyahs: 29, type: "Meccan", juz: 30 },
-  { number: 82, name: "الانفطار", transliteration: "Al-Infitar", translation: "The Cleaving", totalAyahs: 19, type: "Meccan", juz: 30 },
-  { number: 83, name: "المطففين", transliteration: "Al-Mutaffifin", translation: "The Defrauding", totalAyahs: 36, type: "Meccan", juz: 30 },
-  { number: 84, name: "الانشقاق", transliteration: "Al-Inshiqaq", translation: "The Splitting Open", totalAyahs: 25, type: "Meccan", juz: 30 },
-  { number: 85, name: "البروج", transliteration: "Al-Buruj", translation: "The Mansions of the Stars", totalAyahs: 22, type: "Meccan", juz: 30 },
-  { number: 86, name: "الطارق", transliteration: "At-Tariq", translation: "The Morning Star", totalAyahs: 17, type: "Meccan", juz: 30 },
-  { number: 87, name: "الأعلى", transliteration: "Al-A'la", translation: "The Most High", totalAyahs: 19, type: "Meccan", juz: 30 },
-  { number: 88, name: "الغاشية", transliteration: "Al-Ghashiyah", translation: "The Overwhelming", totalAyahs: 26, type: "Meccan", juz: 30 },
-  { number: 89, name: "الفجر", transliteration: "Al-Fajr", translation: "The Dawn", totalAyahs: 30, type: "Meccan", juz: 30 },
-  { number: 90, name: "البلد", transliteration: "Al-Balad", translation: "The City", totalAyahs: 20, type: "Meccan", juz: 30 },
-  { number: 91, name: "الشمس", transliteration: "Ash-Shams", translation: "The Sun", totalAyahs: 15, type: "Meccan", juz: 30 },
-  { number: 92, name: "الليل", transliteration: "Al-Layl", translation: "The Night", totalAyahs: 21, type: "Meccan", juz: 30 },
-  { number: 93, name: "الضحى", transliteration: "Ad-Duhaa", translation: "The Morning Hours", totalAyahs: 11, type: "Meccan", juz: 30 },
-  { number: 94, name: "الشرح", transliteration: "Ash-Sharh", translation: "The Relief", totalAyahs: 8, type: "Meccan", juz: 30 },
-  { number: 95, name: "التين", transliteration: "At-Tin", translation: "The Fig", totalAyahs: 8, type: "Meccan", juz: 30 },
-  { number: 96, name: "العلق", transliteration: "Al-'Alaq", translation: "The Clot", totalAyahs: 19, type: "Meccan", juz: 30 },
-  { number: 97, name: "القدر", transliteration: "Al-Qadr", translation: "The Power", totalAyahs: 5, type: "Meccan", juz: 30 },
-  { number: 98, name: "البينة", transliteration: "Al-Bayyinah", translation: "The Clear Proof", totalAyahs: 8, type: "Medinan", juz: 30 },
-  { number: 99, name: "الزلزلة", transliteration: "Az-Zalzalah", translation: "The Earthquake", totalAyahs: 8, type: "Medinan", juz: 30 },
-  { number: 100, name: "العاديات", transliteration: "Al-'Adiyat", translation: "The Courser", totalAyahs: 11, type: "Meccan", juz: 30 },
-  { number: 101, name: "القارعة", transliteration: "Al-Qari'ah", translation: "The Calamity", totalAyahs: 11, type: "Meccan", juz: 30 },
-  { number: 102, name: "التكاثر", transliteration: "At-Takathur", translation: "The Rivalry in world increase", totalAyahs: 8, type: "Meccan", juz: 30 },
-  { number: 103, name: "العصر", transliteration: "Al-'Asr", translation: "The Declining Day", totalAyahs: 3, type: "Meccan", juz: 30 },
-  { number: 104, name: "الهمزة", transliteration: "Al-Humazah", translation: "The Traducer", totalAyahs: 9, type: "Meccan", juz: 30 },
-  { number: 105, name: "الفيل", transliteration: "Al-Fil", translation: "The Elephant", totalAyahs: 5, type: "Meccan", juz: 30 },
-  { number: 106, name: "قريش", transliteration: "Quraysh", translation: "Quraysh", totalAyahs: 4, type: "Meccan", juz: 30 },
-  { number: 107, name: "الماعون", transliteration: "Al-Ma'un", translation: "The Small Kindness", totalAyahs: 7, type: "Meccan", juz: 30 },
-  { number: 108, name: "الكوثر", transliteration: "Al-Kawthar", translation: "The Abundance", totalAyahs: 3, type: "Meccan", juz: 30 },
-  { number: 109, name: "الكافرون", transliteration: "Al-Kafirun", translation: "The Disbelievers", totalAyahs: 6, type: "Meccan", juz: 30 },
-  { number: 110, name: "النصر", transliteration: "An-Nasr", translation: "The Divine Support", totalAyahs: 3, type: "Medinan", juz: 30 },
-  { number: 111, name: "المسد", transliteration: "Al-Masad", translation: "The Palm Fiber", totalAyahs: 5, type: "Meccan", juz: 30 },
-  { number: 112, name: "الإخلاص", transliteration: "Al-Ikhlas", translation: "The Sincerity", totalAyahs: 4, type: "Meccan", juz: 30 },
-  { number: 113, name: "الفلق", transliteration: "Al-Falaq", translation: "The Daybreak", totalAyahs: 5, type: "Meccan", juz: 30 },
-  { number: 114, name: "الناس", transliteration: "An-Nas", translation: "Mankind", totalAyahs: 6, type: "Meccan", juz: 30 },
-];
+export { SURAH_LIST };
+export type { SurahMeta };
 
 // Offline bundled essential Surahs
 export const OFFLINE_SURAHS: Record<number, AyahItem[]> = {
@@ -338,7 +225,7 @@ export const ARABIC_SCRIPTS: { id: ArabicScriptType; name: string; arabicName: s
     id: "quran-tajweed",
     name: "Color-Coded Tajweed",
     arabicName: "التجويد الملون",
-    description: "Interactive color-coded pronunciation rules (Qalaqah, Madd, Ghunnah, Ikhfa)",
+    description: "Interactive color-coded pronunciation rules (Qalqalah, Madd, Ghunnah, Ikhfa)",
   },
   {
     id: "quran-simple",
@@ -354,6 +241,70 @@ export function toArabicIndicDigits(num: number): string {
     .split("")
     .map((ch) => arabicDigits[parseInt(ch, 10)] ?? ch)
     .join("");
+}
+
+function normalizeArabicWordSkeleton(word: string): string {
+  return word
+    .replace(/\[[a-zA-Z](?::\d+)?\[|\]/g, "")
+    .replace(/[\u0671\u0622\u0623\u0625]/g, "\u0627")
+    .replace(/[\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+    .trim();
+}
+
+/**
+ * Strips the leading Bismillah from verse 1 for Surahs 2-114 (except Surah 1 Al-Fatihah and Surah 9 At-Tawbah)
+ * so it is not duplicated below the dedicated Opening Bismillah card. Preserves Tajweed bracket tags on the verse text.
+ */
+export function stripLeadingBismillah(
+  textArabic: string,
+  surahNumber: number,
+  ayahNumberInSurah: number
+): string {
+  if (!textArabic || surahNumber === 1 || surahNumber === 9 || ayahNumberInSurah !== 1) {
+    return textArabic;
+  }
+  const trimmed = textArabic.trimStart();
+  const wordMatches = Array.from(trimmed.matchAll(/\S+/g));
+  if (wordMatches.length <= 4) {
+    return textArabic;
+  }
+
+  const w0 = normalizeArabicWordSkeleton(wordMatches[0][0]);
+  const w1 = normalizeArabicWordSkeleton(wordMatches[1][0]);
+  const w2 = normalizeArabicWordSkeleton(wordMatches[2][0]);
+  const w3 = normalizeArabicWordSkeleton(wordMatches[3][0]);
+
+  const isBismillahPrefix =
+    w0 === "بسم" &&
+    w1 === "الله" &&
+    (w2 === "الرحمن" || w2 === "الرحمان") &&
+    w3 === "الرحيم";
+
+  if (!isBismillahPrefix) {
+    return textArabic;
+  }
+
+  let cutWordIdx = 4;
+  while (
+    cutWordIdx < wordMatches.length - 1 &&
+    normalizeArabicWordSkeleton(wordMatches[cutWordIdx][0]) === ""
+  ) {
+    cutWordIdx++;
+  }
+  const nextWordIndex = wordMatches[cutWordIdx].index ?? 0;
+  return trimmed.slice(nextWordIndex).trimStart();
+}
+
+function normalizeSurahAyahs(
+  ayahs: AyahItem[],
+  surahNumber: number,
+  reciterId: string
+): AyahItem[] {
+  return ayahs.map((a) => ({
+    ...a,
+    textArabic: stripLeadingBismillah(a.textArabic, surahNumber, a.numberInSurah),
+    audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
+  }));
 }
 
 function markSurahCachedIndex(key: string) {
@@ -405,10 +356,7 @@ export async function fetchSurahDetail(
   if (Array.isArray(idbAyahs) && idbAyahs.length === meta.totalAyahs) {
     return {
       ...meta,
-      ayahs: idbAyahs.map((a) => ({
-        ...a,
-        audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
-      })),
+      ayahs: normalizeSurahAyahs(idbAyahs, surahNumber, reciterId),
     };
   }
 
@@ -421,10 +369,7 @@ export async function fetchSurahDetail(
         if (Array.isArray(parsedAyahs) && parsedAyahs.length === meta.totalAyahs) {
           return {
             ...meta,
-            ayahs: parsedAyahs.map((a) => ({
-              ...a,
-              audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
-            })),
+            ayahs: normalizeSurahAyahs(parsedAyahs, surahNumber, reciterId),
           };
         }
       }
@@ -441,10 +386,7 @@ export async function fetchSurahDetail(
   ) {
     return {
       ...meta,
-      ayahs: OFFLINE_SURAHS[surahNumber].map((a) => ({
-        ...a,
-        audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
-      })),
+      ayahs: normalizeSurahAyahs(OFFLINE_SURAHS[surahNumber], surahNumber, reciterId),
     };
   }
 
@@ -463,7 +405,7 @@ export async function fetchSurahDetail(
       (v: { number: number; numberInSurah: number; text: string }, index: number) => ({
         number: v.number,
         numberInSurah: v.numberInSurah,
-        textArabic: v.text,
+        textArabic: stripLeadingBismillah(v.text, surahNumber, v.numberInSurah),
         textEnglish: translatedVerses[index]?.text || "",
         textTransliteration: translitVerses[index]?.text || "",
         audioUrl: getAyahAudioUrl(surahNumber, v.numberInSurah, reciterId),
@@ -483,10 +425,7 @@ export async function fetchSurahDetail(
     if (OFFLINE_SURAHS[surahNumber]) {
       return {
         ...meta,
-        ayahs: OFFLINE_SURAHS[surahNumber].map((a) => ({
-          ...a,
-          audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
-        })),
+        ayahs: normalizeSurahAyahs(OFFLINE_SURAHS[surahNumber], surahNumber, reciterId),
       };
     }
     return {

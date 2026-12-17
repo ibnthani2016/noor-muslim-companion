@@ -97,10 +97,11 @@ const EMPTY_MINI_SNAPSHOT: MiniAudioSnapshot = {
 };
 
 export default function Home() {
-  const [isMounted, setIsMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("prayer");
   const [hasLoadedQuranModule, setHasLoadedQuranModule] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [showSetupPrompt, setShowSetupPrompt] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
   const [theme, setTheme] = useState<AppTheme>("emerald-dark");
   const [themeSchedule, setThemeSchedule] = useState<ThemeScheduleMode>("manual");
@@ -157,9 +158,13 @@ export default function Home() {
     return theme === "dawn-light" ? "emerald-dark" : theme;
   }, [theme, themeSchedule, prayers]);
 
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
+    DEFAULT_NOTIFICATION_SETTINGS
+  );
+
   useEffect(() => {
-    setIsMounted(true);
-    if (typeof window !== "undefined") {
+    if (typeof window === "undefined") return;
+    try {
       const savedAudio = localStorage.getItem("noor_audio_enabled");
       if (savedAudio !== null) {
         setIsAudioEnabled(savedAudio === "true");
@@ -172,6 +177,22 @@ export default function Home() {
       if (savedSched === "auto-sun" || savedSched === "manual") {
         setThemeSchedule(savedSched);
       }
+      const savedNotif = localStorage.getItem("noor_notification_settings");
+      if (savedNotif) {
+        setNotificationSettings(JSON.parse(savedNotif));
+      }
+
+      const completed = localStorage.getItem("noor_onboarding_v1_done");
+      const hasExistingData =
+        Boolean(localStorage.getItem("noor_location")) ||
+        Boolean(localStorage.getItem("noor_salah_tracker"));
+      if (completed === "true" || hasExistingData) {
+        localStorage.setItem("noor_onboarding_v1_done", "true");
+      } else {
+        setShowSetupPrompt(true);
+      }
+    } catch {
+      // Ignore storage read errors
     }
   }, []);
 
@@ -213,19 +234,26 @@ export default function Home() {
     toggleWakeLockPreference,
   } = useWakeLock(shouldKeepScreenAwake);
 
+  const handleChangeTab = (nextTab: NavTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  };
+
   const handleOpenCardStudioForAyah = (ayahData: {
     arabic: string;
     english: string;
     reference: string;
   }) => {
     setCardStudioAyah(ayahData);
-    setActiveTab("cards");
+    handleChangeTab("cards");
   };
 
   const handleQuickJumpToQuran = (surah: number, ayah: number = 1, autoPlay: boolean = false) => {
     setHasLoadedQuranModule(true);
     setQuranJumpRequest({ surah, ayah, autoPlay, nonce: Date.now() });
-    setActiveTab("quran");
+    handleChangeTab("quran");
   };
 
   const handleChangeTheme = (nextTheme: AppTheme) => {
@@ -258,16 +286,8 @@ export default function Home() {
     }
   };
 
-  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_notification_settings");
-      return saved ? JSON.parse(saved) : DEFAULT_NOTIFICATION_SETTINGS;
-    }
-    return DEFAULT_NOTIFICATION_SETTINGS;
-  });
-
   useEffect(() => {
-    if (prayers.length > 0) {
+    if (prayers.length > 0 && typeof window !== "undefined") {
       schedulePrayerNotifications(prayers, notificationSettings, location.city, isAudioEnabled);
     }
   }, [prayers, notificationSettings, location.city, isAudioEnabled]);
@@ -281,38 +301,6 @@ export default function Home() {
 
   const showMiniPlayer =
     miniAudio.hasSession && (activeTab !== "quran" || !miniAudio.isReaderOpen);
-
-  if (!isMounted) {
-    return (
-      <div className="min-h-dvh flex flex-col bg-slate-950 text-white">
-        <header className="sticky top-0 z-40 bg-slate-900/85 backdrop-blur-md border-b border-emerald-900/30 px-4 pb-2.5 safe-area-pt">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg font-serif">
-                ن
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h1 className="font-bold text-base text-white tracking-tight">Noor</h1>
-                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
-                    نُور
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 font-medium">Daily Islamic Companion</p>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-16 flex flex-col items-center justify-center">
-          <div className="flex flex-col items-center gap-4 text-slate-400">
-            <div className="w-10 h-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-sm font-medium text-slate-300">Loading Noor Companion...</p>
-          </div>
-        </main>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-dvh flex flex-col bg-slate-950 text-white">
@@ -332,7 +320,7 @@ export default function Home() {
       />
 
       {/* Responsive Navigation Tabs (Desktop pills & mobile bottom bar) */}
-      <BottomNav activeTab={activeTab} onChangeTab={setActiveTab} />
+      <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} />
 
       {/* Offline Indicator & Mobile Home-Screen Install Helper */}
       <PwaManager />
@@ -353,7 +341,7 @@ export default function Home() {
             onRefreshLocation={refreshLocation}
             isLocating={isLocating}
             sunnahTimes={sunnahTimes}
-            onNavigateToQibla={() => setActiveTab("qibla")}
+            onNavigateToQibla={() => handleChangeTab("qibla")}
             onResumeQuran={handleQuickJumpToQuran}
             isAudioEnabled={isAudioEnabled}
             hijriOffset={hijriOffset}
@@ -397,7 +385,7 @@ export default function Home() {
           onNext={() => quranControllerRef.current?.nextAyah()}
           onStop={() => quranControllerRef.current?.stopAndClose()}
           onExpandReader={() => {
-            setActiveTab("quran");
+            handleChangeTab("quran");
             quranControllerRef.current?.expandReader();
           }}
         />
@@ -406,17 +394,55 @@ export default function Home() {
       {/* Non-Blocking Mobile Toast Host */}
       <ToastHost hasMiniPlayer={showMiniPlayer} />
 
-      {/* First-Run Mobile Onboarding Bottom Sheet */}
-      <OnboardingSheet
-        location={location}
-        onSelectCity={setLocation}
-        onRefreshLocation={refreshLocation}
-        isLocating={isLocating}
-        method={method}
-        onChangeMethod={setMethod}
-        madhab={madhab}
-        onChangeMadhab={setMadhab}
-      />
+      {/* Non-Blocking First-Visit Location Setup Toast Pill (opens OnboardingSheet on tap, zero CLS) */}
+      {showSetupPrompt && !isOnboardingOpen && (
+        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 sm:left-5 sm:right-auto sm:max-w-sm z-30">
+          <div className="rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-emerald-500/40 px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-2xl">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white truncate">Set your local prayer city</p>
+              <p className="text-[11px] text-slate-300 truncate">Currently showing Makkah defaults</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => {
+                  setShowSetupPrompt(false);
+                  setIsOnboardingOpen(true);
+                }}
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition"
+              >
+                Choose City
+              </button>
+              <button
+                onClick={() => {
+                  setShowSetupPrompt(false);
+                  if (typeof window !== "undefined") {
+                    localStorage.setItem("noor_onboarding_v1_done", "true");
+                  }
+                }}
+                className="min-h-9 px-2 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white"
+              >
+                Skip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* First-Run Mobile Onboarding Bottom Sheet (loaded on demand when user taps Choose City) */}
+      {isOnboardingOpen && (
+        <OnboardingSheet
+          isOpen={isOnboardingOpen}
+          onClose={() => setIsOnboardingOpen(false)}
+          location={location}
+          onSelectCity={setLocation}
+          onRefreshLocation={refreshLocation}
+          isLocating={isLocating}
+          method={method}
+          onChangeMethod={setMethod}
+          madhab={madhab}
+          onChangeMadhab={setMadhab}
+        />
+      )}
 
       {/* Settings Bottom Sheet / Modal */}
       {isSettingsOpen && (

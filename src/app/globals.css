@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --font-arabic: var(--font-amiri), var(--font-scheherazade), var(--font-noto-naskh), serif;
+  --font-arabic: var(--font-amiri), serif;
 }
 
 /* Mobile-Native Platform Baseline */
@@ -244,6 +244,9 @@ a,
 [data-theme="dawn-light"] .text-slate-300,
 [data-theme="dawn-light"] .text-slate-400 {
   color: #334155 !important;
+}
+[data-theme="dawn-light"] .text-slate-500 {
+  color: #64748b !important;
 }
 [data-theme="dawn-light"] .text-emerald-300,
 [data-theme="dawn-light"] .text-emerald-400 {

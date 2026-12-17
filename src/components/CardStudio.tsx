@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { CardTemplate, CardPalette } from "@/types";
+import { ALL_OPTIONAL_ARABIC_VARIABLES } from "@/app/fonts";
 import { DEFAULT_CARD_TEMPLATES } from "@/data/cardTemplates";
 import {
   Palette,
@@ -345,7 +346,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     : DEFAULT_CARD_TEMPLATES.filter((t) => t.category === selectedCategory);
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className={`space-y-6 max-w-6xl mx-auto ${ALL_OPTIONAL_ARABIC_VARIABLES}`}>
       {/* Studio Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950 border border-emerald-800/40 shadow-xl">
         <div className="space-y-1">
@@ -356,7 +357,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
           <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
             Design & Share Ramadan Cards
           </h2>
-          <p className="text-xs text-slate-400 max-w-xl">
+          <p className="text-xs text-slate-300 max-w-xl">
             Create beautiful, high-resolution greeting posters, Quranic Ayah cards, and halal reflections formatted for WhatsApp and Instagram.
           </p>
         </div>
@@ -365,7 +366,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
             onClick={handleDownloadImage}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-xs shadow-lg shadow-emerald-600/25 transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-600 hover:to-teal-600 text-white font-semibold text-xs shadow-lg shadow-emerald-700/25 transition-all"
           >
             <Download className="w-4 h-4" />
             <span>Download PNG</span>

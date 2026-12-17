@@ -160,10 +160,10 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
           <div className="grid grid-cols-3 gap-1.5 bg-slate-950/80 p-1 rounded-2xl border border-slate-800">
             <button
               onClick={() => setTab("display")}
-              className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 min-h-10 py-2 rounded-xl text-xs font-semibold transition ${
                 tab === "display"
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               <Type className="w-3.5 h-3.5" />
@@ -171,10 +171,10 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
             </button>
             <button
               onClick={() => setTab("audio")}
-              className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 min-h-10 py-2 rounded-xl text-xs font-semibold transition ${
                 tab === "audio"
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               <Volume2 className="w-3.5 h-3.5" />
@@ -182,10 +182,10 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
             </button>
             <button
               onClick={() => setTab("hifdh")}
-              className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 min-h-10 py-2 rounded-xl text-xs font-semibold transition ${
                 tab === "hifdh"
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               <GraduationCap className="w-3.5 h-3.5" />
@@ -390,11 +390,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
 
               {/* Translation Selector */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-200">Translation Edition</h4>
+                <label htmlFor="reader-sheet-translation" className="text-xs font-bold text-slate-200 block">
+                  Translation Edition
+                </label>
                 <select
+                  id="reader-sheet-translation"
+                  aria-label="Select Translation Edition"
                   value={selectedTranslationId}
                   onChange={(e) => onChangeTranslation(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-2xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-11 bg-slate-950 border border-slate-800 rounded-2xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                 >
                   {TRANSLATION_EDITIONS.map((ed) => (
                     <option key={ed.id} value={ed.id}>

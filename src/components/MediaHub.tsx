@@ -34,6 +34,8 @@ export const MediaHub: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
   const [isAudioOnlyMode, setIsAudioOnlyMode] = useState(false);
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [loadedThumbs, setLoadedThumbs] = useState<Record<string, boolean>>({});
 
   // Bookmarking favorites in localStorage
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
@@ -123,12 +125,12 @@ export const MediaHub: React.FC = () => {
               onClick={() => setActiveCategory(cat.id)}
               className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all duration-200 active:scale-95 border ${
                 isActive
-                  ? "bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-500 text-white shadow-md shadow-emerald-600/25"
-                  : "bg-slate-900/80 border-white/[0.06] text-slate-400 hover:text-slate-200 hover:border-white/[0.12]"
+                  ? "bg-gradient-to-r from-emerald-700 to-teal-700 border-emerald-500 text-white shadow-md shadow-emerald-700/25"
+                  : "bg-slate-900/80 border-white/[0.06] text-slate-300 hover:text-white hover:border-white/[0.12]"
               }`}
             >
               <span>{cat.label}</span>
-              <span className="font-arabic opacity-70 text-[11px]">{cat.arabicLabel}</span>
+              <span className="font-arabic opacity-80 text-[11px]">{cat.arabicLabel}</span>
             </button>
           );
         })}
@@ -141,22 +143,35 @@ export const MediaHub: React.FC = () => {
           className="group relative cursor-pointer overflow-hidden rounded-3xl bg-slate-900/90 border border-white/[0.08] hover:border-emerald-500/60 transition-all duration-300 shadow-2xl active:scale-[0.99]"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 items-center">
-            {/* Thumbnail with Overlay */}
-            <div className="md:col-span-7 relative h-56 md:h-80 overflow-hidden bg-slate-950">
-              <img
-                src={featuredItem.thumbnailUrl}
-                alt={featuredItem.title}
-                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 opacity-85"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-slate-950 via-slate-950/60 to-transparent" />
+            {/* Thumbnail with Decorative Cover Placeholder & Overlay */}
+            <div className="md:col-span-7 relative h-56 md:h-80 overflow-hidden bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950">
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[radial-gradient(circle_at_30%_30%,rgba(16,185,129,0.22),transparent_65%)]">
+                <Tv className="w-10 h-10 text-emerald-400/40 mb-2" />
+                <span className="text-xs font-semibold text-emerald-300/60 uppercase tracking-widest">
+                  {featuredItem.category}
+                </span>
+              </div>
+              {!failedThumbs[featuredItem.id] && (
+                <img
+                  src={featuredItem.thumbnailUrl}
+                  alt={featuredItem.title}
+                  decoding="async"
+                  onLoad={() => setLoadedThumbs((prev) => ({ ...prev, [featuredItem.id]: true }))}
+                  onError={() => setFailedThumbs((prev) => ({ ...prev, [featuredItem.id]: true }))}
+                  className={`relative z-10 w-full h-full object-cover transition-all duration-700 group-hover:scale-105 ${
+                    loadedThumbs[featuredItem.id] ? "opacity-85" : "opacity-0"
+                  }`}
+                />
+              )}
+              <div className="absolute inset-0 z-20 bg-gradient-to-t md:bg-gradient-to-r from-slate-950 via-slate-950/60 to-transparent" />
 
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/90 text-white flex items-center justify-center shadow-xl shadow-emerald-500/30 group-hover:scale-110 transition-transform">
+              <div className="absolute inset-0 z-20 flex items-center justify-center">
+                <div className="w-16 h-16 rounded-full bg-emerald-700/95 text-white flex items-center justify-center shadow-xl shadow-emerald-700/30 group-hover:scale-110 transition-transform">
                   <Play className="w-7 h-7 fill-white ml-1" />
                 </div>
               </div>
 
-              <span className="absolute bottom-4 left-4 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-mono text-emerald-300 font-semibold flex items-center gap-1.5 border border-white/10">
+              <span className="absolute bottom-4 left-4 z-20 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-mono text-emerald-300 font-semibold flex items-center gap-1.5 border border-white/10">
                 <Clock className="w-3 h-3" />
                 <span>{featuredItem.duration}</span>
               </span>
@@ -211,28 +226,42 @@ export const MediaHub: React.FC = () => {
               className="group cursor-pointer flex flex-col justify-between overflow-hidden rounded-3xl bg-slate-900/90 border border-white/[0.07] hover:border-emerald-500/50 transition-all duration-200 active:scale-[0.98] shadow-lg hover:shadow-emerald-950/20"
             >
               <div>
-                {/* Thumbnail */}
-                <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
-                  <img
-                    src={item.thumbnailUrl}
-                    alt={item.title}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 opacity-85"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent" />
+                {/* Thumbnail with Stylized Placeholder Backdrop */}
+                <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-[radial-gradient(circle_at_70%_25%,rgba(20,184,166,0.22),transparent_65%)]">
+                    <Video className="w-8 h-8 text-emerald-400/45 mb-1.5" />
+                    <span className="text-[11px] font-medium text-emerald-200/70 line-clamp-1 px-4">
+                      {item.speakerOrArtist}
+                    </span>
+                  </div>
+                  {!failedThumbs[item.id] && (
+                    <img
+                      src={item.thumbnailUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      decoding="async"
+                      onLoad={() => setLoadedThumbs((prev) => ({ ...prev, [item.id]: true }))}
+                      onError={() => setFailedThumbs((prev) => ({ ...prev, [item.id]: true }))}
+                      className={`relative z-10 w-full h-full object-cover transition-all duration-500 group-hover:scale-105 ${
+                        loadedThumbs[item.id] ? "opacity-85" : "opacity-0"
+                      }`}
+                    />
+                  )}
+                  <div className="absolute inset-0 z-20 bg-gradient-to-t from-slate-950 via-transparent to-transparent" />
 
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/30 backdrop-blur-xs">
-                    <div className="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/40">
+                  <div className="absolute inset-0 z-20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/30 backdrop-blur-xs">
+                    <div className="w-12 h-12 rounded-full bg-emerald-700 text-white flex items-center justify-center shadow-lg shadow-emerald-700/40">
                       <Play className="w-5 h-5 fill-white ml-0.5" />
                     </div>
                   </div>
 
                   {/* Duration badge */}
-                  <span className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-sm text-[10px] font-mono text-slate-200 font-semibold border border-white/10">
+                  <span className="absolute bottom-3 right-3 z-20 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-sm text-[11px] font-mono text-slate-200 font-semibold border border-white/10">
                     {item.duration}
                   </span>
 
                   {/* Category tag */}
-                  <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[10px] text-emerald-300 font-medium capitalize backdrop-blur-md">
+                  <span className="absolute top-3 left-3 z-20 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[11px] text-emerald-300 font-medium capitalize backdrop-blur-md">
                     {item.category}
                   </span>
                 </div>

@@ -316,7 +316,7 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
                     </span>
                   </div>
                   {cell.holidayName && (
-                    <div className="text-[9px] text-amber-300 font-semibold truncate">
+                    <div className="text-[11px] text-amber-300 font-semibold truncate">
                       {cell.holidayName}
                     </div>
                   )}

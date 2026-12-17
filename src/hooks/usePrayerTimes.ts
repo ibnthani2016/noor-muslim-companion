@@ -19,8 +19,16 @@ import {
   PrayerOffsets,
   HighLatitudeRuleKey,
 } from "@/types";
-import { DEFAULT_CITIES, findNearestOfflineCity, getCountryMeta } from "@/data/cities";
 import { formatHijriDate } from "@/utils/hijri";
+
+const MAKKAH_DEFAULT_LOCATION: LocationCoords = {
+  city: "Makkah",
+  country: "Saudi Arabia",
+  latitude: 21.4225,
+  longitude: 39.8262,
+};
+
+const SSR_REFERENCE_DATE = new Date("2026-01-01T09:00:00Z");
 
 export const DEFAULT_PRAYER_OFFSETS: PrayerOffsets = {
   fajr: 0,
@@ -32,20 +40,23 @@ export const DEFAULT_PRAYER_OFFSETS: PrayerOffsets = {
 };
 
 export function usePrayerTimes() {
-  const [location, setLocation] = useState<LocationCoords>(DEFAULT_CITIES[0]); // Default Makkah
+  const [location, setLocation] = useState<LocationCoords>(MAKKAH_DEFAULT_LOCATION);
   const [methodKey, setMethodKey] = useState<CalculationMethodKey>("UmmAlQura");
   const [madhabKey, setMadhabKey] = useState<MadhabKey>("shafi");
   const [prayerOffsets, setPrayerOffsets] = useState<PrayerOffsets>(DEFAULT_PRAYER_OFFSETS);
   const [highLatRule, setHighLatRule] = useState<HighLatitudeRuleKey>("MiddleOfTheNight");
   const [hijriOffset, setHijriOffset] = useState<number>(0);
 
-  // Tick once every 30 seconds at root level to avoid 1Hz full-app re-render storms
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
+  // Deterministic initial date for zero-CLS static HTML hydration; synced on client mount
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [currentTime, setCurrentTime] = useState<Date>(SSR_REFERENCE_DATE);
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
-  // Load saved preferences from localStorage on mount
+  // Load saved preferences from localStorage and set live device clock on mount
   useEffect(() => {
+    setIsHydrated(true);
+    setCurrentTime(new Date());
     try {
       const savedLoc = localStorage.getItem("noor_location");
       if (savedLoc) setLocation(JSON.parse(savedLoc));
@@ -165,11 +176,14 @@ export function usePrayerTimes() {
     return prayerTimes.currentPrayer();
   }, [prayerTimes]);
 
-  // Format single date to HH:MM AM/PM
-  const formatTime = useCallback((date: Date | null) => {
-    if (!date) return "--:--";
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }, []);
+  // Format single date to HH:MM AM/PM (deterministic placeholder before client hydration)
+  const formatTime = useCallback(
+    (date: Date | null) => {
+      if (!date || !isHydrated) return "--:--";
+      return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    },
+    [isHydrated]
+  );
 
   // Construct structured prayer items
   const prayersList = useMemo<PrayerTimeItem[]>(() => {
@@ -257,12 +271,13 @@ export function usePrayerTimes() {
   }, [nextPrayerTargetTime, currentTime]);
 
   const formattedCountdown = useMemo(() => {
+    if (!isHydrated) return "00:00:00";
     const hrs = Math.floor(countdown / 3600);
     const mins = Math.floor((countdown % 3600) / 60);
     const secs = countdown % 60;
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
-  }, [countdown]);
+  }, [countdown, isHydrated]);
 
   // Detect user GPS location
   const detectLocation = useCallback(() => {
@@ -278,6 +293,7 @@ export function usePrayerTimes() {
       async (pos) => {
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
+        const { findNearestOfflineCity, getCountryMeta } = await import("@/data/cities");
         const nearest = findNearestOfflineCity(lat, lon, 55);
 
         let resolvedCity = nearest?.city || "GPS Coordinates";
@@ -393,7 +409,7 @@ export function usePrayerTimes() {
       middleOfTheNight: formatTime(sunnahTimes.middleOfTheNight),
       lastThirdOfTheNight: formatTime(sunnahTimes.lastThirdOfTheNight),
     },
-    hijriDateString: formatHijriDate(currentTime, hijriOffset),
+    hijriDateString: isHydrated ? formatHijriDate(currentTime, hijriOffset) : "Islamic Hijri Calendar",
     refreshLocation: detectLocation,
     detectLocation,
     isLocating: isDetectingLocation,

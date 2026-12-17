@@ -249,17 +249,17 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
                 >
                   {/* Milestone ribbon badge for Juz 10, 20, 30 */}
                   {juz === 10 && (
-                    <span className="text-[9px] font-semibold text-emerald-300 bg-emerald-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-emerald-500/30">
+                    <span className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-emerald-500/30">
                       🌿 1st Ashra
                     </span>
                   )}
                   {juz === 20 && (
-                    <span className="text-[9px] font-semibold text-teal-300 bg-teal-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-teal-500/30">
+                    <span className="text-[11px] font-semibold text-teal-300 bg-teal-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-teal-500/30">
                       🕊️ 2nd Ashra
                     </span>
                   )}
                   {juz === 30 && (
-                    <span className="text-[9px] font-semibold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-amber-500/30">
+                    <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-amber-500/30">
                       🏆 Khatmah
                     </span>
                   )}

@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CalculationMethodKey, LocationCoords, MadhabKey } from "@/types";
 import { COUNTRY_DIRECTORY, WORLD_REGIONS } from "@/data/cities";
 import { MapPin, Navigation, Compass, ShieldCheck, Check, ChevronRight } from "lucide-react";
 
 interface OnboardingSheetProps {
+  isOpen?: boolean;
+  onClose?: () => void;
   location: LocationCoords;
   onSelectCity: (loc: LocationCoords) => void;
   onRefreshLocation: () => void;
@@ -17,6 +19,8 @@ interface OnboardingSheetProps {
 }
 
 export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
+  isOpen: externalIsOpen = true,
+  onClose,
   location,
   onSelectCity,
   onRefreshLocation,
@@ -26,7 +30,6 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
   madhab,
   onChangeMadhab,
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   const [selectedCountry, setSelectedCountry] = useState<string>(
     location.country && COUNTRY_DIRECTORY.some((c) => c.country === location.country)
@@ -34,26 +37,13 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
       : "Nigeria"
   );
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const completed = localStorage.getItem("noor_onboarding_v1_done");
-    const hasExistingData =
-      Boolean(localStorage.getItem("noor_location")) ||
-      Boolean(localStorage.getItem("noor_salah_tracker"));
-    if (completed === "true" || hasExistingData) {
-      localStorage.setItem("noor_onboarding_v1_done", "true");
-      return;
-    }
-    setIsOpen(true);
-  }, []);
-
-  if (!isOpen) return null;
+  if (!externalIsOpen) return null;
 
   const finishOnboarding = () => {
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_onboarding_v1_done", "true");
     }
-    setIsOpen(false);
+    onClose?.();
   };
 
   const activeCountryObj =
@@ -100,7 +90,7 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
             <button
               onClick={onRefreshLocation}
               disabled={isLocating}
-              className="w-full py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-700/25 active:scale-[0.98] transition shrink-0"
+              className="w-full min-h-11 py-2.5 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-700/25 active:scale-[0.98] transition shrink-0"
             >
               <Navigation className={`w-4 h-4 ${isLocating ? "animate-spin" : ""}`} />
               <span>
@@ -112,13 +102,15 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
 
             {/* Country Selector Grouped by World Region */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 block">
+              <label htmlFor="onboarding-country-select" className="text-xs font-semibold text-slate-300 block">
                 1. Select Country ({COUNTRY_DIRECTORY.length} Countries)
               </label>
               <select
+                id="onboarding-country-select"
+                aria-label="Select Country"
                 value={activeCountryObj.country}
                 onChange={(e) => handleCountryPick(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
               >
                 {WORLD_REGIONS.map((region) => (
                   <optgroup key={region} label={region}>
@@ -177,13 +169,13 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
             <div className="flex items-center justify-between pt-1 shrink-0">
               <button
                 onClick={finishOnboarding}
-                className="text-xs text-slate-400 hover:text-white px-2 py-2"
+                className="min-h-11 text-xs font-semibold text-slate-200 hover:text-white underline underline-offset-4 px-3 py-2"
               >
                 Skip for now
               </button>
               <button
                 onClick={() => setStep(2)}
-                className="px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
+                className="min-h-11 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
               >
                 <span>Next: Prayer Rules</span>
                 <ChevronRight className="w-4 h-4" />
@@ -232,13 +224,15 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 block">
+              <label htmlFor="onboarding-authority-select" className="text-xs font-semibold text-slate-300 block">
                 Regional Authority
               </label>
               <select
+                id="onboarding-authority-select"
+                aria-label="Select Regional Prayer Authority"
                 value={method}
                 onChange={(e) => onChangeMethod(e.target.value as CalculationMethodKey)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                className="w-full min-h-11 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
               >
                 <option value="MuslimWorldLeague">Muslim World League (Global)</option>
                 <option value="UmmAlQura">Umm Al-Qura (Makkah / Saudi Arabia)</option>
@@ -263,13 +257,13 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
             <div className="flex items-center justify-between pt-1">
               <button
                 onClick={() => setStep(1)}
-                className="text-xs text-slate-400 hover:text-white px-2 py-2"
+                className="min-h-11 text-xs font-semibold text-slate-200 hover:text-white px-3 py-2"
               >
                 Back
               </button>
               <button
                 onClick={finishOnboarding}
-                className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 active:scale-95 transition"
+                className="min-h-11 px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 active:scale-95 transition"
               >
                 <Compass className="w-4 h-4" />
                 <span>Start Using Noor</span>

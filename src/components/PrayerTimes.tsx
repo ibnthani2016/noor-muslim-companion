@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { PrayerTimeItem, LocationCoords, SalahStatus, DailySalahRecord } from "@/types";
-import { FastingTracker } from "@/components/FastingTracker";
 import {
   Sun,
   Sunrise,
@@ -17,7 +17,6 @@ import {
   MapPin,
   Utensils,
   ChevronRight,
-  CheckCircle2,
   Flame,
   Users,
   AlertCircle,
@@ -28,10 +27,17 @@ import {
   BookOpen,
   Navigation,
 } from "lucide-react";
-import { SURAH_LIST } from "@/data/quranData";
+import { SURAH_LIST } from "@/data/surahList";
 import { WorshipHeatmap } from "@/components/WorshipHeatmap";
-import { NearbyMasjidsSheet } from "@/components/NearbyMasjidsSheet";
 import { showToast } from "@/components/ToastHost";
+
+const FastingTracker = dynamic(
+  () => import("@/components/FastingTracker").then((m) => m.FastingTracker)
+);
+const NearbyMasjidsSheet = dynamic(
+  () => import("@/components/NearbyMasjidsSheet").then((m) => m.NearbyMasjidsSheet),
+  { ssr: false }
+);
 
 interface PrayerTimesProps {
   prayers: PrayerTimeItem[];
@@ -132,22 +138,27 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   const [isMasjidsOpen, setIsMasjidsOpen] = useState(false);
 
   // Quranly-Style Daily Ayah Micro-Goal & Instant Resume Card State
-  const [dailyAyahGoal, setDailyAyahGoal] = useState<number>(() => {
-    if (typeof window !== "undefined") {
-      return parseInt(localStorage.getItem("noor_daily_ayah_goal") || "10", 10) || 10;
-    }
-    return 10;
-  });
+  const [dailyAyahGoal, setDailyAyahGoal] = useState<number>(10);
   const [todayAyahsRead, setTodayAyahsRead] = useState<number>(0);
   const [lastQuranPos, setLastQuranPos] = useState<{ surah: number; ayah: number }>({
     surah: 1,
     ayah: 1,
   });
 
+  // Daily Salah Habit Tracker State (hydration-safe initialization)
+  const [todayKey, setTodayKey] = useState<string>("2026-01-01");
+  const [salahHistory, setSalahHistory] = useState<Record<string, DailySalahRecord>>({});
+  const [qazaDebt, setQazaDebt] = useState<number>(0);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
       const tKey = getTodayKey();
+      setTodayKey(tKey);
+
+      const savedGoal = parseInt(localStorage.getItem("noor_daily_ayah_goal") || "10", 10);
+      if (savedGoal) setDailyAyahGoal(savedGoal);
+
       const qRaw = localStorage.getItem("noor_daily_quran_ayahs_v1");
       if (qRaw) {
         const parsed = JSON.parse(qRaw);
@@ -156,6 +167,14 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       const posRaw = localStorage.getItem("noor_last_read_pos");
       if (posRaw) {
         setLastQuranPos(JSON.parse(posRaw));
+      }
+      const savedSalah = localStorage.getItem("noor_salah_tracker");
+      if (savedSalah) {
+        setSalahHistory(JSON.parse(savedSalah));
+      }
+      const savedQaza = localStorage.getItem("noor_qaza_debt");
+      if (savedQaza) {
+        setQazaDebt(Math.max(0, parseInt(savedQaza, 10) || 0));
       }
     } catch {
       // Ignore
@@ -200,28 +219,6 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       setIsPlayingAthan(false);
     }
   }, [isAudioEnabled, isPlayingAthan, audioElement]);
-
-  // Daily Salah Habit Tracker State
-  const todayKey = useMemo(() => getTodayKey(), []);
-  const [salahHistory, setSalahHistory] = useState<Record<string, DailySalahRecord>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("noor_salah_tracker");
-        return saved ? JSON.parse(saved) : {};
-      } catch {
-        return {};
-      }
-    }
-    return {};
-  });
-
-  const [qazaDebt, setQazaDebt] = useState<number>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_qaza_debt");
-      return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
-    }
-    return 0;
-  });
 
   const todayRecord: DailySalahRecord = salahHistory[todayKey] || {
     fajr: "unlogged",
@@ -368,10 +365,10 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
         <div className="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-2xl border border-white/[0.08] shadow-inner">
           <button
             onClick={() => setHeroMode("prayer")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 ${
               heroMode === "prayer"
-                ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/25"
-                : "text-slate-400 hover:text-white"
+                ? "bg-gradient-to-r from-emerald-700 to-teal-700 text-white shadow-md shadow-emerald-700/25"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
@@ -379,10 +376,10 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           </button>
           <button
             onClick={() => setHeroMode("fasting")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 ${
               heroMode === "fasting"
-                ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/25"
-                : "text-slate-400 hover:text-white"
+                ? "bg-gradient-to-r from-emerald-700 to-teal-700 text-white shadow-md shadow-emerald-700/25"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <Moon className="w-3.5 h-3.5 text-amber-300" />
@@ -438,11 +435,11 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
             {/* Countdown Display & Quick Action Buttons */}
             <div className="flex flex-col items-start md:items-end gap-3">
               <div className="bg-slate-900/80 backdrop-blur-md border border-white/[0.08] px-5 py-3 rounded-2xl shadow-inner">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400 font-medium">
+                <div className="text-xs uppercase tracking-wider text-slate-300 font-medium">
                   Time Remaining
                 </div>
                 <div
-                  className="text-3xl md:text-4xl font-mono font-bold text-emerald-400 tracking-wider"
+                  className="text-3xl md:text-4xl font-mono tabular-nums font-bold text-emerald-400 tracking-wider"
                   suppressHydrationWarning
                 >
                   {liveCountdown}
@@ -450,14 +447,14 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={toggleAthanAudio}
                   disabled={!isAudioEnabled}
                   title={!isAudioEnabled ? "Unmute audio in the top bar to preview Athan" : "Preview Athan"}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 duration-150 ${
+                  className={`flex items-center gap-2 px-3.5 min-h-10 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 duration-150 ${
                     !isAudioEnabled
-                      ? "bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed"
+                      ? "bg-slate-900/60 border-slate-800 text-slate-400 cursor-not-allowed"
                       : isPlayingAthan
                       ? "bg-rose-500/20 border-rose-500/50 text-rose-300 hover:bg-rose-500/30"
                       : "bg-emerald-600/30 border-emerald-500/40 text-emerald-200 hover:bg-emerald-600/50"
@@ -465,7 +462,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                 >
                   {!isAudioEnabled ? (
                     <>
-                      <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                      <VolumeX className="w-3.5 h-3.5 text-slate-400" />
                       <span>Audio Muted</span>
                     </>
                   ) : isPlayingAthan ? (
@@ -483,7 +480,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
                 <button
                   onClick={onNavigateToQibla}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/[0.08] transition active:scale-95"
+                  className="flex items-center gap-1.5 px-3 min-h-10 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-white/[0.08] transition active:scale-95"
                 >
                   <Compass className="w-3.5 h-3.5 text-teal-400" />
                   <span>Qibla</span>
@@ -491,7 +488,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
                 <button
                   onClick={() => setIsMasjidsOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/[0.08] transition active:scale-95"
+                  className="flex items-center gap-1.5 px-3 min-h-10 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-white/[0.08] transition active:scale-95"
                 >
                   <Navigation className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Masjids</span>
@@ -517,7 +514,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                 <span className="text-xs font-mono font-extrabold text-emerald-400 leading-none">
                   {todayAyahsRead}/{dailyAyahGoal}
                 </span>
-                <span className="text-[9px] text-slate-400 mt-0.5">Ayahs</span>
+                <span className="text-[11px] text-slate-300 mt-0.5">Ayahs</span>
               </button>
 
               <div className="min-w-0 space-y-1">
@@ -541,7 +538,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
             <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
               <button
                 onClick={() => onResumeQuran(lastQuranPos.surah, lastQuranPos.ayah, false)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
+                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Read</span>
@@ -660,7 +657,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
               <span className="text-lg font-extrabold text-emerald-400 font-mono leading-none">
                 {completedTodayCount}/5
               </span>
-              <span className="text-[9px] uppercase tracking-wider text-slate-400 mt-0.5">
+              <span className="text-[11px] uppercase tracking-wider text-slate-300 mt-0.5">
                 Today
               </span>
             </div>
@@ -732,7 +729,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
         {/* Quick 5-Prayer Pill Selector Row */}
         {!todayRecord.excused && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mt-4 pt-4 border-t border-white/[0.06]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 mt-4 pt-4 border-t border-white/[0.06]">
             {OBLIGATORY_IDS.map((id) => {
               const st = todayRecord[id] || "unlogged";
               return (
@@ -742,11 +739,11 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold capitalize text-white">{id}</span>
-                    <span className="text-[10px] font-medium text-slate-400">
+                    <span className="text-xs font-medium text-slate-300">
                       {STATUS_CONFIG[st].label}
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-4 gap-1.5">
                     {(["on-time", "jamaah", "late", "qaza"] as SalahStatus[]).map((option) => {
                       const active = st === option;
                       const labelMap: Record<SalahStatus, string> = {
@@ -760,10 +757,10 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                         <button
                           key={option}
                           onClick={() => setPrayerStatus(id, active ? "unlogged" : option)}
-                          className={`py-1 rounded text-[9px] font-bold transition ${
+                          className={`min-h-8 px-1 py-1 rounded-lg text-xs font-semibold border transition ${
                             active
                               ? STATUS_CONFIG[option].badgeClass
-                              : "bg-slate-900 text-slate-500 hover:text-slate-300"
+                              : "bg-slate-900 border-white/[0.06] text-slate-300 hover:text-white hover:bg-slate-800"
                           }`}
                         >
                           {labelMap[option]}
@@ -793,25 +790,25 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           </div>
           <div className="grid grid-cols-3 gap-2.5 text-sm">
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
-              <span className="text-[11px] text-slate-400 block">Duha (الضحى)</span>
+              <span className="text-xs text-slate-300 block">Duha (الضحى)</span>
               <span className="font-mono font-bold text-amber-300 text-sm sm:text-base">
                 {formatSunnahTime(sunnahTimes.duha)}
               </span>
-              <span className="text-[10px] text-slate-500 block mt-0.5">20m post-Sunrise</span>
+              <span className="text-[11px] text-slate-400 block mt-0.5">20m post-Sunrise</span>
             </div>
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
-              <span className="text-[11px] text-slate-400 block">Midnight (نصف الليل)</span>
+              <span className="text-xs text-slate-300 block">Midnight (نصف الليل)</span>
               <span className="font-mono font-bold text-slate-200 text-sm sm:text-base">
                 {formatSunnahTime(sunnahTimes.midnight)}
               </span>
-              <span className="text-[10px] text-slate-500 block mt-0.5">End of Isha</span>
+              <span className="text-[11px] text-slate-400 block mt-0.5">End of Isha</span>
             </div>
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
-              <span className="text-[11px] text-slate-400 block">Tahajjud (الثلث الأخير)</span>
+              <span className="text-xs text-slate-300 block">Tahajjud (الثلث الأخير)</span>
               <span className="font-mono font-bold text-emerald-400 text-sm sm:text-base">
                 {formatSunnahTime(sunnahTimes.lastThird)}
               </span>
-              <span className="text-[10px] text-slate-500 block mt-0.5">Last 3rd of night</span>
+              <span className="text-[11px] text-slate-400 block mt-0.5">Last 3rd of night</span>
             </div>
           </div>
         </div>
@@ -854,11 +851,13 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       </div>
 
       {/* Nearby Masjids Bottom Sheet */}
-      <NearbyMasjidsSheet
-        isOpen={isMasjidsOpen}
-        onClose={() => setIsMasjidsOpen(false)}
-        location={location}
-      />
+      {isMasjidsOpen && (
+        <NearbyMasjidsSheet
+          isOpen={isMasjidsOpen}
+          onClose={() => setIsMasjidsOpen(false)}
+          location={location}
+        />
+      )}
     </div>
   );
 };

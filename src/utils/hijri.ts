@@ -1,4 +1,4 @@
-import { IslamicEvent } from "@/types";
+import type { IslamicEvent } from "@/types";
 
 export interface HijriDateInfo {
   day: number;

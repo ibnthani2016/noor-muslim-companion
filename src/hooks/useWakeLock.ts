@@ -14,20 +14,19 @@ interface WakeLockSentinelLike {
  * Supported on Android Chrome and iOS 16.4+ / iOS 18.4+ Standalone Home Screen PWAs.
  */
 export function useWakeLock(shouldAcquire: boolean) {
-  const [userEnabled, setUserEnabled] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_wake_lock_enabled");
-      return saved !== null ? saved === "true" : true;
-    }
-    return true;
-  });
-
+  const [userEnabled, setUserEnabled] = useState<boolean>(true);
   const [isWakeLocked, setIsWakeLocked] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
 
   useEffect(() => {
     setIsSupported(typeof navigator !== "undefined" && "wakeLock" in navigator);
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("noor_wake_lock_enabled");
+      if (saved !== null) {
+        setUserEnabled(saved === "true");
+      }
+    }
   }, []);
 
   const acquireLock = useCallback(async () => {

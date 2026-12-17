@@ -1,4 +1,4 @@
-import { CalculationMethodKey, LocationCoords, MadhabKey } from "@/types";
+import type { CalculationMethodKey, LocationCoords, MadhabKey } from "@/types";
 
 export type WorldRegion =
   | "Middle East & Gulf"

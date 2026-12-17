@@ -81,7 +81,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                   onChangeTab(item.id);
                 }}
                 className={`flex flex-col items-center justify-center py-1 min-h-[48px] transition-all active:scale-95 duration-150 ${
-                  isActive ? "text-emerald-400 font-semibold" : "text-slate-400 hover:text-slate-200"
+                  isActive ? "text-emerald-400 font-semibold" : "text-slate-300 hover:text-white"
                 }`}
               >
                 <div
@@ -91,7 +91,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                 >
                   <Icon className="w-4 h-4" />
                 </div>
-                <span className="text-[10px] tracking-tight mt-0.5">{item.label}</span>
+                <span className="text-[11px] tracking-tight mt-0.5">{item.label}</span>
               </button>
             );
           })}
@@ -103,7 +103,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
             className={`flex flex-col items-center justify-center py-1 min-h-[48px] transition-all active:scale-95 duration-150 ${
               isMoreActive || isMoreSheetOpen
                 ? "text-emerald-400 font-semibold"
-                : "text-slate-400 hover:text-slate-200"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <div
@@ -115,7 +115,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
             >
               <Grid className="w-4 h-4" />
             </div>
-            <span className="text-[10px] tracking-tight mt-0.5">More</span>
+            <span className="text-[11px] tracking-tight mt-0.5">More</span>
           </button>
         </div>
       </nav>
@@ -194,8 +194,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                 onClick={() => onChangeTab(item.id)}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all duration-200 active:scale-95 ${
                   isActive
-                    ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/30 font-semibold"
-                    : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                    ? "bg-gradient-to-r from-emerald-700 to-teal-700 text-white shadow-md shadow-emerald-700/30 font-semibold"
+                    : "text-slate-300 hover:text-white hover:bg-slate-800/60"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />

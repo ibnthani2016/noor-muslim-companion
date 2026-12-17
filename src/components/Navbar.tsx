@@ -42,7 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const ThemeIcon = currentTheme.icon;
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-xl border-b border-emerald-900/30 px-3.5 sm:px-4 pb-2.5 safe-area-pt">
+    <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-xl border-b border-emerald-900/40 px-3.5 sm:px-4 pb-2.5 safe-area-pt shadow-md shadow-black/30">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
         {/* Brand */}
         <div className="flex items-center gap-2.5 min-w-0">

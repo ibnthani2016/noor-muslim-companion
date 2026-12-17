@@ -1,0 +1,268 @@
+import { describe, it, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import {
+  Coordinates,
+  CalculationMethod,
+  PrayerTimes,
+  Madhab,
+  HighLatitudeRule,
+} from "adhan";
+import { getHijriDate, formatHijriDate } from "@/utils/hijri";
+import {
+  calculateQiblaDirection,
+  calculateDistanceToKaaba,
+  getDirectionName,
+} from "@/utils/qibla";
+import { calculateZakatSummary } from "@/utils/zakat";
+import {
+  stripLeadingBismillah,
+  toArabicIndicDigits,
+  getAyahAudioUrl,
+  SURAH_LIST,
+} from "@/data/quranData";
+import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
+import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
+import { findNearestOfflineCity } from "@/data/cities";
+
+describe("Astronomical Prayer Times (adhan)", () => {
+  const fixedDate = new Date("2026-03-20T12:00:00Z");
+
+  it("computes strictly chronological prayer times for Makkah, Lagos, and London", () => {
+    const cities = [
+      { name: "Makkah", coords: new Coordinates(21.4225, 39.8262), params: CalculationMethod.UmmAlQura() },
+      { name: "Lagos", coords: new Coordinates(6.5244, 3.3792), params: CalculationMethod.Egyptian() },
+      {
+        name: "London",
+        coords: new Coordinates(51.5074, -0.1278),
+        params: (() => {
+          const p = CalculationMethod.MuslimWorldLeague();
+          p.highLatitudeRule = HighLatitudeRule.SeventhOfTheNight;
+          return p;
+        })(),
+      },
+    ];
+
+    for (const c of cities) {
+      const pt = new PrayerTimes(c.coords, fixedDate, c.params);
+      assert.ok(pt.fajr < pt.sunrise, `${c.name}: Fajr before Sunrise`);
+      assert.ok(pt.sunrise < pt.dhuhr, `${c.name}: Sunrise before Dhuhr`);
+      assert.ok(pt.dhuhr < pt.asr, `${c.name}: Dhuhr before Asr`);
+      assert.ok(pt.asr < pt.maghrib, `${c.name}: Asr before Maghrib`);
+      assert.ok(pt.maghrib < pt.isha, `${c.name}: Maghrib before Isha`);
+    }
+  });
+
+  it("computes Hanafi Asr later than Shafi Asr for the same location and date", () => {
+    const coords = new Coordinates(9.0765, 7.3986); // Abuja
+    const shafiParams = CalculationMethod.Egyptian();
+    shafiParams.madhab = Madhab.Shafi;
+    const hanafiParams = CalculationMethod.Egyptian();
+    hanafiParams.madhab = Madhab.Hanafi;
+
+    const ptShafi = new PrayerTimes(coords, fixedDate, shafiParams);
+    const ptHanafi = new PrayerTimes(coords, fixedDate, hanafiParams);
+    assert.ok(ptHanafi.asr.getTime() > ptShafi.asr.getTime());
+  });
+});
+
+describe("Hijri Calendar & Qibla Geodesy", () => {
+  it("converts Gregorian dates to valid Hijri day/month/year and respects moon-sighting offset", () => {
+    const baseDate = new Date("2026-06-15T12:00:00Z");
+    const h0 = getHijriDate(baseDate, 0);
+    const hPlus1 = getHijriDate(baseDate, 1);
+
+    assert.ok(h0.day >= 1 && h0.day <= 30);
+    assert.ok(h0.month >= 1 && h0.month <= 12);
+    assert.ok(h0.year >= 1447);
+    assert.match(formatHijriDate(baseDate, 0), /AH$/);
+    assert.notEqual(h0.day, hPlus1.day);
+  });
+
+  it("calculates accurate Qibla bearing and distance to Makkah", () => {
+    // Lagos (6.5244, 3.3792) -> ENE (~64 degrees)
+    const lagosBearing = calculateQiblaDirection(6.5244, 3.3792);
+    assert.ok(lagosBearing > 60 && lagosBearing < 68, `Expected ~64 deg, got ${lagosBearing}`);
+    assert.equal(getDirectionName(lagosBearing), "ENE");
+
+    // London (51.5074, -0.1278) -> ESE (~119 degrees)
+    const londonBearing = calculateQiblaDirection(51.5074, -0.1278);
+    assert.ok(londonBearing > 115 && londonBearing < 123, `Expected ~119 deg, got ${londonBearing}`);
+
+    const distKm = calculateDistanceToKaaba(6.5244, 3.3792);
+    assert.ok(distKm > 4200 && distKm < 4700);
+  });
+
+  it("matches nearby coordinates to offline city catalog", () => {
+    const nearKano = findNearestOfflineCity(12.0022, 8.592, 55);
+    assert.ok(nearKano);
+    assert.equal(nearKano.country, "Nigeria");
+  });
+});
+
+describe("Zakat Nisab & Fitrana Maths", () => {
+  it("returns 0 Zakat when net wealth is below Gold Nisab", () => {
+    const summary = calculateZakatSummary({
+      assets: {
+        cash: 5000,
+        goldGrams: 0,
+        silverGrams: 0,
+        investments: 0,
+        businessGoods: 0,
+        moneyOwedToYou: 0,
+        shortTermDebts: 1000,
+      },
+      goldPricePerGram: 88, // Gold Nisab = 85 * 88 = 7480
+      silverPricePerGram: 1.05,
+      nisabStandard: "gold",
+    });
+
+    assert.equal(summary.goldNisabValue, 7480);
+    assert.equal(summary.netZakatableWealth, 4000);
+    assert.equal(summary.isEligible, false);
+    assert.equal(summary.zakatDue, 0);
+  });
+
+  it("computes 2.5% Zakat on net wealth at or above Nisab plus Fitrana and Fidyah", () => {
+    const summary = calculateZakatSummary({
+      assets: {
+        cash: 10000,
+        goldGrams: 20, // 20 * 100 = 2000
+        silverGrams: 0,
+        investments: 3000,
+        businessGoods: 0,
+        moneyOwedToYou: 0,
+        shortTermDebts: 2000,
+      },
+      goldPricePerGram: 100, // Nisab = 8500; Net = 13000
+      silverPricePerGram: 1.2,
+      nisabStandard: "gold",
+      householdMembers: 5,
+      fitranaPerPerson: 12,
+      missedFastDays: 3,
+    });
+
+    assert.equal(summary.netZakatableWealth, 13000);
+    assert.equal(summary.isEligible, true);
+    assert.equal(summary.zakatDue, 325); // 2.5% of 13000
+    assert.equal(summary.totalFitrana, 60);
+    assert.equal(summary.totalFidyah, 36);
+  });
+});
+
+describe("Quran Bismillah Deduplication & Tajweed Integrity", () => {
+  it("contains all 114 Surahs in canonical order", () => {
+    assert.equal(SURAH_LIST.length, 114);
+    assert.equal(SURAH_LIST[0].transliteration, "Al-Fatihah");
+    assert.equal(SURAH_LIST[113].transliteration, "An-Nas");
+  });
+
+  it("strips leading Bismillah from verse 1 of Surahs 2-114 (except 9) across Uthmani, Simple, and Tajweed", () => {
+    const uthmaniKahf =
+      "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ٱلْحَمْدُ لِلَّهِ ٱلَّذِىٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَـٰبَ";
+    assert.equal(
+      stripLeadingBismillah(uthmaniKahf, 18, 1),
+      "ٱلْحَمْدُ لِلَّهِ ٱلَّذِىٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَـٰبَ"
+    );
+
+    const simpleKahf =
+      "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ الْحَمْدُ لِلَّهِ الَّذِي أَنزَلَ";
+    assert.equal(stripLeadingBismillah(simpleKahf, 18, 1), "الْحَمْدُ لِلَّهِ الَّذِي أَنزَلَ");
+
+    const tajweedKahf =
+      "بِسْمِ [h:1[ٱ]للَّهِ [h:2[ٱ][l[ل]رَّحْمَ[n[ـٰ]نِ [h:3[ٱ][l[ل]رَّح[p[ِي]مِ [h:4[ٱ]لْحَمْدُ لِلَّهِ";
+    assert.equal(stripLeadingBismillah(tajweedKahf, 18, 1), "[h:4[ٱ]لْحَمْدُ لِلَّهِ");
+
+    // Must preserve Surah 1 (Al-Fatihah) and Surah 9 (At-Tawbah) and non-first verses (e.g. 27:30)
+    const fatihah1 = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ";
+    assert.equal(stripLeadingBismillah(fatihah1, 1, 1), fatihah1);
+    assert.equal(stripLeadingBismillah(uthmaniKahf, 9, 1), uthmaniKahf);
+    assert.equal(stripLeadingBismillah(uthmaniKahf, 27, 30), uthmaniKahf);
+  });
+
+  it("enforces color-only Tajweed classes so Arabic cursive letter joins never break", () => {
+    assert.equal(TAJWEED_RULES.q.name, "Qalqalah");
+    for (const rule of Object.values(TAJWEED_RULES)) {
+      assert.doesNotMatch(
+        rule.colorClass,
+        /font-(semibold|bold|medium|extrabold)|opacity-/,
+        `Rule ${rule.code} (${rule.name}) must use color-only classes without weight or opacity changes`
+      );
+      assert.match(rule.colorClass, /^text-/);
+    }
+  });
+
+  it("strips nested Tajweed bracket tags and formats Arabic-Indic digits and audio URLs", () => {
+    const tagged = "بِسْمِ [h:1[ٱ]للَّهِ [h:2[ٱ][l[ل]رَّحْمَ[n[ـٰ]نِ";
+    assert.equal(stripTajweedTags(tagged), "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ");
+    assert.equal(toArabicIndicDigits(286), "٢٨٦");
+    assert.equal(getAyahAudioUrl(9, 0, "alafasy"), "");
+    assert.match(getAyahAudioUrl(18, 0, "alafasy"), /\/018000\.mp3$/);
+    assert.match(getAyahAudioUrl(18, 1, "alafasy"), /\/018001\.mp3$/);
+  });
+});
+
+describe("Portable JSON Backup Validation", () => {
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      key(index: number) {
+        return Array.from(store.keys())[index] ?? null;
+      },
+      getItem(k: string) {
+        return store.has(k) ? store.get(k)! : null;
+      },
+      setItem(k: string, v: string) {
+        store.set(k, String(v));
+      },
+      removeItem(k: string) {
+        store.delete(k);
+      },
+      clear() {
+        store.clear();
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      value: { localStorage: mockStorage },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      value: mockStorage,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  it("rejects empty, oversized, or malformed backup payloads", () => {
+    assert.throws(() => importNoorBackupJson(""), /empty or exceeds/);
+    assert.throws(() => importNoorBackupJson("x".repeat(600 * 1024)), /512 KB/);
+    assert.throws(
+      () => importNoorBackupJson(JSON.stringify({ app: "other-app", entries: {} })),
+      /Invalid Noor backup/
+    );
+  });
+
+  it("exports and restores only safe noor_ preference keys while excluding bulky surah caches", () => {
+    store.set("noor_method", "Egyptian");
+    store.set("noor_surah_text_v2_18", "huge-cached-text");
+    store.set("unrelated_token", "secret");
+
+    const exported = exportNoorBackupJson();
+    store.clear();
+
+    const injectedPayload = JSON.parse(exported);
+    injectedPayload.entries.unrelated_key = "ignored";
+    injectedPayload.entries.noor_surah_text_v2_1 = "ignored";
+
+    const result = importNoorBackupJson(JSON.stringify(injectedPayload));
+    assert.equal(result.restoredKeys, 1);
+    assert.equal(store.get("noor_method"), "Egyptian");
+    assert.equal(store.has("unrelated_key"), false);
+    assert.equal(store.has("noor_surah_text_v2_1"), false);
+  });
+});

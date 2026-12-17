@@ -9,16 +9,7 @@ import {
   Users,
   HeartHandshake,
 } from "lucide-react";
-
-interface AssetInputs {
-  cash: number;
-  goldGrams: number;
-  silverGrams: number;
-  investments: number;
-  businessGoods: number;
-  moneyOwedToYou: number;
-  shortTermDebts: number;
-}
+import { calculateZakatSummary, ZakatAssetInputs as AssetInputs } from "@/utils/zakat";
 
 const CURRENCY_PRESETS: Record<
   string,
@@ -118,34 +109,22 @@ export const ZakatCalculator: React.FC = () => {
     }
   };
 
-  // Calculate Nisab Threshold
-  // Gold Nisab = 85 grams of gold
-  // Silver Nisab = 595 grams of silver
-  const goldNisabValue = 85 * goldPricePerGram;
-  const silverNisabValue = 595 * silverPricePerGram;
-  const currentNisabValue = nisabStandard === "gold" ? goldNisabValue : silverNisabValue;
-
-  // Total Zakatable Wealth
-  const goldValue = assets.goldGrams * goldPricePerGram;
-  const silverValue = assets.silverGrams * silverPricePerGram;
-
-  const totalGrossAssets =
-    assets.cash +
-    goldValue +
-    silverValue +
-    assets.investments +
-    assets.businessGoods +
-    assets.moneyOwedToYou;
-
-  const netZakatableWealth = Math.max(0, totalGrossAssets - assets.shortTermDebts);
-
-  // Zakat is 2.5% (or 1/40th) of net wealth if >= Nisab
-  const isEligible = netZakatableWealth >= currentNisabValue && currentNisabValue > 0;
-  const zakatDue = isEligible ? netZakatableWealth * 0.025 : 0;
-
-  // Fitrana & Fidyah calculations
-  const totalFitrana = householdMembers * fitranaPerPerson;
-  const totalFidyah = missedFastDays * fitranaPerPerson;
+  const {
+    currentNisabValue,
+    netZakatableWealth,
+    isEligible,
+    zakatDue,
+    totalFitrana,
+    totalFidyah,
+  } = calculateZakatSummary({
+    assets,
+    goldPricePerGram,
+    silverPricePerGram,
+    nisabStandard,
+    householdMembers,
+    fitranaPerPerson,
+    missedFastDays,
+  });
 
   const handleInputChange = (field: keyof AssetInputs, value: string) => {
     const num = Math.max(0, parseFloat(value) || 0);
@@ -173,8 +152,8 @@ export const ZakatCalculator: React.FC = () => {
             onClick={() => setActiveMode("mal")}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl transition ${
               activeMode === "mal"
-                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20"
-                : "text-slate-400 hover:text-white"
+                ? "bg-emerald-700 text-white shadow-md shadow-emerald-700/20"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <Coins className="w-3.5 h-3.5" />
@@ -184,8 +163,8 @@ export const ZakatCalculator: React.FC = () => {
             onClick={() => setActiveMode("fitr")}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl transition ${
               activeMode === "fitr"
-                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/20"
-                : "text-slate-400 hover:text-white"
+                ? "bg-emerald-700 text-white shadow-md shadow-emerald-700/20"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <HeartHandshake className="w-3.5 h-3.5" />

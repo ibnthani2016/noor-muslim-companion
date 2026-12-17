@@ -1,62 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import {
-  Outfit,
-  Geist_Mono,
-  Amiri,
-  Scheherazade_New,
-  Noto_Naskh_Arabic,
-  Noto_Nastaliq_Urdu,
-  Cairo,
-} from "next/font/google";
+import { outfitSans, amiriFont } from "./fonts";
 import "./globals.css";
-
-const outfitSans = Outfit({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  display: "swap",
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const amiriFont = Amiri({
-  variable: "--font-amiri",
-  subsets: ["arabic", "latin"],
-  weight: ["400", "700"],
-  display: "swap",
-});
-
-const scheherazadeFont = Scheherazade_New({
-  variable: "--font-scheherazade",
-  subsets: ["arabic", "latin"],
-  weight: ["400", "700"],
-  display: "swap",
-});
-
-const notoNaskhFont = Noto_Naskh_Arabic({
-  variable: "--font-noto-naskh",
-  subsets: ["arabic"],
-  weight: ["400", "600", "700"],
-  display: "swap",
-});
-
-const nastaliqFont = Noto_Nastaliq_Urdu({
-  variable: "--font-nastaliq",
-  subsets: ["arabic"],
-  weight: ["400", "700"],
-  display: "swap",
-});
-
-const cairoFont = Cairo({
-  variable: "--font-cairo",
-  subsets: ["arabic", "latin"],
-  weight: ["400", "600", "700"],
-  display: "swap",
-});
 
 const basePath = process.env.GITHUB_ACTIONS === "true" ? "/noor-muslim-companion" : "";
 
@@ -96,20 +40,12 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const fontVariables = [
-    outfitSans.variable,
-    geistMono.variable,
-    amiriFont.variable,
-    scheherazadeFont.variable,
-    notoNaskhFont.variable,
-    nastaliqFont.variable,
-    cairoFont.variable,
-  ].join(" ");
+  const coreFontVariables = `${outfitSans.variable} ${amiriFont.variable}`;
 
   return (
     <html
       lang="en"
-      className={`${fontVariables} h-full antialiased dark`}
+      className={`${coreFontVariables} h-full antialiased dark`}
       suppressHydrationWarning
     >
       <body

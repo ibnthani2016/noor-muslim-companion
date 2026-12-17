@@ -233,7 +233,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
                     <rect x="13" y="13" width="3" height="5" rx="0.6" fill="#fbbf24" />
                   </svg>
                 </div>
-                <span className="text-[9px] font-bold text-amber-300 bg-slate-950/80 px-1 rounded mt-0.5">
+                <span className="text-[11px] font-bold text-amber-300 bg-slate-950/80 px-1.5 rounded mt-0.5">
                   Qibla
                 </span>
               </div>

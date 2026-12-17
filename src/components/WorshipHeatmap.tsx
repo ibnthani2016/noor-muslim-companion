@@ -125,11 +125,11 @@ export const WorshipHeatmap: React.FC<WorshipHeatmapProps> = ({ salahHistory }) 
           </p>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl p-0.5 text-[11px]">
+        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl p-0.5 text-xs">
           <button
             onClick={() => setRangeDays(28)}
             className={`px-2.5 py-1 rounded-lg font-semibold transition ${
-              rangeDays === 28 ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+              rangeDays === 28 ? "bg-emerald-700 text-white" : "text-slate-300 hover:text-white"
             }`}
           >
             4 Weeks
@@ -137,7 +137,7 @@ export const WorshipHeatmap: React.FC<WorshipHeatmapProps> = ({ salahHistory }) 
           <button
             onClick={() => setRangeDays(84)}
             className={`px-2.5 py-1 rounded-lg font-semibold transition ${
-              rangeDays === 84 ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+              rangeDays === 84 ? "bg-emerald-700 text-white" : "text-slate-300 hover:text-white"
             }`}
           >
             12 Weeks
