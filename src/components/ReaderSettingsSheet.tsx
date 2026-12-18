@@ -1,18 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArabicFontId,
   ArabicFontSize,
   ArabicScriptType,
+  AutoScrollPace,
   QuranReadingMode,
 } from "@/types";
 import {
   ARABIC_FONTS,
   ARABIC_SCRIPTS,
+  downloadAllSurahsTextOffline,
+  getCachedTextSurahCount,
   RECITERS,
+  SURAH_LIST,
   TRANSLATION_EDITIONS,
 } from "@/data/quranData";
+import {
+  CachedSurahAudioEntry,
+  clearAllAudioCache,
+  deleteSurahAudio,
+  downloadJuz30Audio,
+  getAudioCacheStorageUsage,
+  getCachedSurahsBreakdown,
+} from "@/utils/audioCache";
+import { showToast } from "@/components/ToastHost";
 import { renderTajweedText } from "@/utils/tajweed";
 import {
   X,
@@ -26,6 +39,11 @@ import {
   Repeat,
   Layers,
   BookOpen,
+  HardDrive,
+  Languages,
+  ScrollText,
+  Clock,
+  Loader2,
 } from "lucide-react";
 
 interface ReaderSettingsSheetProps {
@@ -38,6 +56,10 @@ interface ReaderSettingsSheetProps {
   onChangeReadingMode: (mode: QuranReadingMode) => void;
   showTransliteration: boolean;
   onToggleTransliteration: () => void;
+  isWordByWordEnabled: boolean;
+  onToggleWordByWord: () => void;
+  autoScrollPace: AutoScrollPace;
+  onChangeAutoScrollPace: (pace: AutoScrollPace) => void;
   // Typography & Script (incl. Color-Coded Tajweed)
   selectedFontId: ArabicFontId;
   onChangeFont: (id: ArabicFontId) => void;
@@ -62,6 +84,7 @@ interface ReaderSettingsSheetProps {
   isSurahAudioDownloaded: boolean;
   onDownloadSurahAudio: () => void;
   onDeleteSurahAudio: () => void;
+  onStorageChanged?: () => void;
   // Hifdh Memorization Tools
   isHifdhBlurMode: boolean;
   onToggleHifdhBlur: () => void;
@@ -74,6 +97,8 @@ interface ReaderSettingsSheetProps {
   onStartRangePlayback: () => void;
   hifzRepeatTarget: number;
   onChangeHifzRepeatTarget: (count: number) => void;
+  hifzDelaySeconds: number;
+  onChangeHifzDelaySeconds: (seconds: number) => void;
 }
 
 const FONT_SIZE_META: Record<ArabicFontSize, { label: string; px: string; className: string }> = {
@@ -92,6 +117,10 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onChangeReadingMode,
   showTransliteration,
   onToggleTransliteration,
+  isWordByWordEnabled,
+  onToggleWordByWord,
+  autoScrollPace,
+  onChangeAutoScrollPace,
   selectedFontId,
   onChangeFont,
   selectedScriptType,
@@ -113,6 +142,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   isSurahAudioDownloaded,
   onDownloadSurahAudio,
   onDeleteSurahAudio,
+  onStorageChanged,
   isHifdhBlurMode,
   onToggleHifdhBlur,
   rangeLoopEnabled,
@@ -124,8 +154,148 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onStartRangePlayback,
   hifzRepeatTarget,
   onChangeHifzRepeatTarget,
+  hifzDelaySeconds,
+  onChangeHifzDelaySeconds,
 }) => {
   const [tab, setTab] = useState<"display" | "audio" | "hifdh">("display");
+
+  // Downloads & Storage Manager state
+  const [storageUsage, setStorageUsage] = useState<{ entryCount: number; formattedSize: string }>({
+    entryCount: 0,
+    formattedSize: "0 KB",
+  });
+  const [cachedBreakdown, setCachedBreakdown] = useState<CachedSurahAudioEntry[]>([]);
+  const [cachedTextCount, setCachedTextCount] = useState<number>(6);
+  const [isLoadingStorage, setIsLoadingStorage] = useState<boolean>(false);
+
+  // Batch Juz 30 Audio & All-114 Surahs Text Offline Downloaders
+  const [juz30Progress, setJuz30Progress] = useState<{
+    active: boolean;
+    completed: number;
+    total: number;
+    label: string;
+  }>({ active: false, completed: 0, total: 37, label: "" });
+  const juz30AbortRef = useRef<AbortController | null>(null);
+
+  const [allTextProgress, setAllTextProgress] = useState<{
+    active: boolean;
+    completed: number;
+    total: number;
+    label: string;
+  }>({ active: false, completed: 0, total: 114, label: "" });
+  const allTextAbortRef = useRef<AbortController | null>(null);
+
+  const refreshStorageStats = useCallback(async () => {
+    setIsLoadingStorage(true);
+    try {
+      const [usage, breakdown] = await Promise.all([
+        getAudioCacheStorageUsage(),
+        getCachedSurahsBreakdown(),
+      ]);
+      setStorageUsage(usage);
+      setCachedBreakdown(breakdown);
+      setCachedTextCount(getCachedTextSurahCount(selectedScriptType, selectedTranslationId));
+    } finally {
+      setIsLoadingStorage(false);
+    }
+  }, [selectedScriptType, selectedTranslationId]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== "audio") return;
+    let active = true;
+    Promise.all([getAudioCacheStorageUsage(), getCachedSurahsBreakdown()]).then(
+      ([usage, breakdown]) => {
+        if (!active) return;
+        setStorageUsage(usage);
+        setCachedBreakdown(breakdown);
+        setCachedTextCount(getCachedTextSurahCount(selectedScriptType, selectedTranslationId));
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [isOpen, tab, selectedScriptType, selectedTranslationId, isSurahAudioDownloaded]);
+
+  const handleDownloadJuz30 = async () => {
+    if (juz30Progress.active) return;
+    const controller = new AbortController();
+    juz30AbortRef.current = controller;
+    setJuz30Progress({ active: true, completed: 0, total: 37, label: "Starting Juz 30..." });
+
+    const result = await downloadJuz30Audio(
+      selectedReciterId,
+      (completed, total, surahName) => {
+        setJuz30Progress({ active: true, completed, total, label: surahName });
+      },
+      controller.signal
+    );
+
+    juz30AbortRef.current = null;
+    setJuz30Progress({ active: false, completed: 0, total: 37, label: "" });
+    await refreshStorageStats();
+    onStorageChanged?.();
+
+    if (result.aborted) {
+      showToast(`Juz 30 audio download paused (${result.completedSurahs} Surahs saved).`, "info");
+    } else if (result.completedSurahs > 0) {
+      showToast(
+        `Saved ${result.completedSurahs} Juz 30 Surahs for offline playback.`,
+        result.failedSurahs === 0 ? "success" : "info"
+      );
+    } else {
+      showToast("Could not download Juz 30 audio. Check your connection and try again.", "error");
+    }
+  };
+
+  const handleDownloadAllText = async () => {
+    if (allTextProgress.active) return;
+    const controller = new AbortController();
+    allTextAbortRef.current = controller;
+    setAllTextProgress({ active: true, completed: 0, total: 114, label: "Checking cache..." });
+
+    const result = await downloadAllSurahsTextOffline(
+      selectedScriptType,
+      selectedTranslationId,
+      (completed, total, surahName) => {
+        setAllTextProgress({ active: true, completed, total, label: surahName });
+      },
+      controller.signal
+    );
+
+    allTextAbortRef.current = null;
+    setAllTextProgress({ active: false, completed: 0, total: 114, label: "" });
+    await refreshStorageStats();
+    onStorageChanged?.();
+
+    if (result.aborted) {
+      showToast(
+        `Offline text download paused (${result.downloaded + result.skipped} of 114 Surahs saved).`,
+        "info"
+      );
+    } else if (result.failed === 0) {
+      showToast("All 114 Surahs saved offline in IndexedDB with Madani page markers.", "success");
+    } else {
+      showToast(
+        `Saved ${result.downloaded + result.skipped}/114 Surahs offline (${result.failed} skipped).`,
+        "info"
+      );
+    }
+  };
+
+  const handleDeleteCachedEntry = async (entry: CachedSurahAudioEntry) => {
+    const meta = SURAH_LIST[entry.surahNumber - 1];
+    await deleteSurahAudio(entry.surahNumber, meta?.totalAyahs || 286, entry.reciterId);
+    await refreshStorageStats();
+    onStorageChanged?.();
+    showToast(`Removed offline audio for ${entry.surahName}.`, "info");
+  };
+
+  const handleClearAllAudio = async () => {
+    await clearAllAudioCache();
+    await refreshStorageStats();
+    onStorageChanged?.();
+    showToast("Cleared all cached Quran audio files.", "info");
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -291,7 +461,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               </div>
 
               {/* English Transliteration Toggle */}
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 gap-3">
                 <div>
                   <div className="text-xs font-bold text-white">Phonetic Transliteration</div>
                   <div className="text-[11px] text-slate-400">
@@ -300,7 +470,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
                 <button
                   onClick={onToggleTransliteration}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                  className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
                     showTransliteration
                       ? "bg-emerald-500 text-slate-950"
                       : "bg-slate-800 text-slate-300"
@@ -308,6 +478,65 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 >
                   {showTransliteration ? "ON" : "OFF"}
                 </button>
+              </div>
+
+              {/* Opt-in Word-by-Word Meaning & Tap Audio */}
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Languages className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-bold text-white">Word-by-Word Meaning &amp; Audio</div>
+                    <div className="text-[11px] text-slate-400">
+                      Tap any Arabic word in Card view for its meaning and pronunciation (OFF keeps cursive Tajweed intact)
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={onToggleWordByWord}
+                  aria-label="Toggle Word-by-Word Mode"
+                  className={`min-h-10 px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${
+                    isWordByWordEnabled
+                      ? "bg-teal-500 text-slate-950"
+                      : "bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  {isWordByWordEnabled ? "ON" : "OFF"}
+                </button>
+              </div>
+
+              {/* Hands-Free Silent Reading Auto-Scroll Pace */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <ScrollText className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-white">Hands-Free Reading Auto-Scroll</div>
+                    <div className="text-[11px] text-slate-400">
+                      Gently scroll the Surah while reciting silently; touch anywhere to pause
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: "off", label: "Off" },
+                      { id: "slow", label: "Slow" },
+                      { id: "medium", label: "Medium" },
+                      { id: "fast", label: "Fast" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => onChangeAutoScrollPace(opt.id)}
+                      className={`min-h-10 py-1.5 rounded-xl text-xs font-bold border transition ${
+                        autoScrollPace === opt.id
+                          ? "bg-emerald-600 border-emerald-400 text-white"
+                          : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Font Size Scaling */}
@@ -385,11 +614,16 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                         }`}
                       >
                         <div>
-                          <div className="text-xs font-bold flex items-center gap-2">
+                          <div className="text-xs font-bold flex flex-wrap items-center gap-2">
                             <span>{qari.name}</span>
                             <span className="font-arabic text-emerald-400 font-normal">
                               {qari.arabicName}
                             </span>
+                            {qari.playbackMode === "full-surah" && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                                Full-Surah Live
+                              </span>
+                            )}
                           </div>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
@@ -470,47 +704,194 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
               </div>
 
-              {/* Offline Surah Audio Download */}
-              <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-white">Offline Surah Audio</div>
-                  <div className="text-[11px] text-slate-400">
-                    {hasOpenSurah
-                      ? "Save all verses of this Surah by the selected Qari for offline listening"
-                      : "Open any Surah first to download its verses for offline listening"}
+              {/* Offline Surah Audio Download & Storage Manager */}
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-white">Downloads &amp; Storage Manager</div>
+                      <div className="text-[11px] text-slate-400">
+                        Audio: <strong className="text-emerald-300">{storageUsage.formattedSize}</strong> ({storageUsage.entryCount} tracks) • Text:{" "}
+                        <strong className="text-teal-300">{cachedTextCount}/114 Surahs</strong>
+                      </div>
+                    </div>
+                  </div>
+                  {isLoadingStorage && <Loader2 className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />}
+                </div>
+
+                {/* Current Surah Save / Remove */}
+                <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white">Current Surah Audio</div>
+                    <div className="text-[11px] text-slate-400">
+                      {hasOpenSurah
+                        ? "Save this Surah by the selected Qari for offline playback"
+                        : "Open any Surah first to save its audio offline"}
+                    </div>
+                  </div>
+
+                  {!hasOpenSurah ? (
+                    <span className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold shrink-0">
+                      Open a Surah
+                    </span>
+                  ) : isDownloadingAudio ? (
+                    <span className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
+                      {downloadPercentage}%
+                    </span>
+                  ) : isSurahAudioDownloaded ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Saved
+                      </span>
+                      <button
+                        onClick={onDeleteSurahAudio}
+                        aria-label="Remove downloaded Surah audio"
+                        className="min-h-10 min-w-10 p-2 rounded-xl bg-slate-800 text-rose-300 hover:bg-rose-500/20 transition flex items-center justify-center"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={onDownloadSurahAudio}
+                      className="flex items-center gap-1.5 min-h-10 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Save Offline</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* 1-Tap Bulk Offline Packs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                    <div className="text-xs font-bold text-white">Juz 30 Audio Pack</div>
+                    <p className="text-[11px] text-slate-400">
+                      Surahs 78–114 for the selected Qari (ideal for daily prayers &amp; Hifdh).
+                    </p>
+                    {juz30Progress.active ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-amber-300 font-mono">
+                          <span className="truncate">{juz30Progress.label}</span>
+                          <span>
+                            {juz30Progress.completed}/{juz30Progress.total}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-500 transition-all"
+                            style={{
+                              width: `${Math.round(
+                                (juz30Progress.completed / Math.max(1, juz30Progress.total)) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <button
+                          onClick={() => juz30AbortRef.current?.abort()}
+                          className="w-full min-h-9 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold transition"
+                        >
+                          Cancel Download
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={handleDownloadJuz30}
+                        className="w-full min-h-10 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Juz 30 Audio</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                    <div className="text-xs font-bold text-white">All 114 Surahs Text (~6 MB)</div>
+                    <p className="text-[11px] text-slate-400">
+                      Save full Arabic, translation, transliteration &amp; Madani page markers into IndexedDB.
+                    </p>
+                    {allTextProgress.active ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-teal-300 font-mono">
+                          <span className="truncate">{allTextProgress.label}</span>
+                          <span>
+                            {allTextProgress.completed}/{allTextProgress.total}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-teal-400 transition-all"
+                            style={{
+                              width: `${Math.round(
+                                (allTextProgress.completed / Math.max(1, allTextProgress.total)) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <button
+                          onClick={() => allTextAbortRef.current?.abort()}
+                          className="w-full min-h-9 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold transition"
+                        >
+                          Cancel Download
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={handleDownloadAllText}
+                        className="w-full min-h-10 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {cachedTextCount >= 114
+                            ? "All 114 Surahs Saved"
+                            : "Download All 114 Text"}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {!hasOpenSurah ? (
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold shrink-0">
-                    Open a Surah
-                  </span>
-                ) : isDownloadingAudio ? (
-                  <span className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
-                    {downloadPercentage}%
-                  </span>
-                ) : isSurahAudioDownloaded ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-bold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Saved
-                    </span>
-                    <button
-                      onClick={onDeleteSurahAudio}
-                      aria-label="Remove downloaded Surah audio"
-                      className="p-2 rounded-xl bg-slate-800 text-rose-300 hover:bg-rose-500/20 transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                {/* Per-Surah Cached Audio Breakdown */}
+                {cachedBreakdown.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-200">
+                        Saved Surah Audio ({cachedBreakdown.length})
+                      </span>
+                      <button
+                        onClick={handleClearAllAudio}
+                        className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 transition"
+                      >
+                        Clear All Audio
+                      </button>
+                    </div>
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                      {cachedBreakdown.map((entry) => (
+                        <div
+                          key={entry.key}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">
+                              {entry.surahNumber}. {entry.surahName}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {entry.reciterName} • {entry.trackCount} tracks • {entry.formattedSize}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handleDeleteCachedEntry(entry)}
+                            aria-label={`Delete cached audio for ${entry.surahName}`}
+                            className="min-h-9 min-w-9 p-2 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-300 shrink-0 flex items-center justify-center transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ) : (
-                  <button
-                    onClick={onDownloadSurahAudio}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 active:scale-95 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Save Offline</span>
-                  </button>
                 )}
               </div>
             </>
@@ -556,6 +937,50 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       }`}
                     >
                       {cnt === 99 ? "Infinite" : `${cnt}x`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Hifdh Repeat-Delay Slider (0s to 10s Pause Between Repeats) */}
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <label htmlFor="hifz-delay-slider" className="text-xs font-bold text-white">
+                      Pause Between Repeats
+                    </label>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-bold">
+                    {hifzDelaySeconds === 0 ? "No pause" : `${hifzDelaySeconds}s`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Wait before repeating a looped verse so you can recite it aloud from memory.
+                </p>
+                <input
+                  id="hifz-delay-slider"
+                  type="range"
+                  min={0}
+                  max={10}
+                  step={1}
+                  value={hifzDelaySeconds}
+                  onChange={(e) => onChangeHifzDelaySeconds(parseInt(e.target.value, 10) || 0)}
+                  aria-label="Hifdh repeat delay in seconds"
+                  className="w-full accent-emerald-500 cursor-pointer"
+                />
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[0, 2, 4, 6, 10].map((sec) => (
+                    <button
+                      key={sec}
+                      onClick={() => onChangeHifzDelaySeconds(sec)}
+                      className={`min-h-9 py-1.5 rounded-xl text-xs font-mono font-bold border transition ${
+                        hifzDelaySeconds === sec
+                          ? "bg-emerald-600 border-emerald-400 text-white"
+                          : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {sec}s
                     </button>
                   ))}
                 </div>

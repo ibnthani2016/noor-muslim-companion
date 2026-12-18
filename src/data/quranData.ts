@@ -1,6 +1,21 @@
-import type { SurahMeta, SurahDetail, AyahItem, ArabicFontOption, ArabicScriptType } from "@/types";
-import { idbGet, idbSet } from "@/utils/offlineDb";
+import type {
+  SurahMeta,
+  SurahDetail,
+  AyahItem,
+  ArabicFontOption,
+  ArabicScriptType,
+  QuranSearchHit,
+  QuranVerseWordsMap,
+} from "@/types";
+import { idbGet, idbGetAllByPrefix, idbSet } from "@/utils/offlineDb";
 import { SURAH_LIST, JUZ_DATA, isSurahInJuz } from "@/data/surahList";
+import {
+  containsArabicScript,
+  OFFLINE_AYAH_PAGES,
+  parseQuranComWordsResponse,
+  parseVerseReference,
+  searchOfflineAyahCollection,
+} from "@/utils/quranStudy";
 
 export { SURAH_LIST, JUZ_DATA, isSurahInJuz };
 export type { SurahMeta };
@@ -54,6 +69,7 @@ export interface Reciter {
   name: string;
   arabicName: string;
   everyAyahFolder: string;
+  playbackMode?: "ayah" | "full-surah";
   serverUrl: (surahNumber: number) => string;
 }
 
@@ -70,6 +86,7 @@ export const RECITERS: Reciter[] = [
     name: "Ali Jaber (Studio)",
     arabicName: "علي جابر (استوديو)",
     everyAyahFolder: "Ali_Jaber_64kbps",
+    playbackMode: "ayah",
     serverUrl: (surahNumber) => `https://server11.mp3quran.net/a_jbr/${String(surahNumber).padStart(3, "0")}.mp3`,
   },
   {
@@ -77,6 +94,7 @@ export const RECITERS: Reciter[] = [
     name: "Ali Jaber (Haram Taraweeh)",
     arabicName: "علي جابر (تراويح الحرم)",
     everyAyahFolder: "Ali_Jaber_64kbps",
+    playbackMode: "full-surah",
     serverUrl: (surahNumber) => `https://archive.org/download/ali-jaber_202205/${String(surahNumber).padStart(3, "0")}.mp3`,
   },
   {
@@ -300,10 +318,12 @@ function normalizeSurahAyahs(
   surahNumber: number,
   reciterId: string
 ): AyahItem[] {
+  const fallbackPage = OFFLINE_AYAH_PAGES[surahNumber];
   return ayahs.map((a) => ({
     ...a,
     textArabic: stripLeadingBismillah(a.textArabic, surahNumber, a.numberInSurah),
     audioUrl: getAyahAudioUrl(surahNumber, a.numberInSurah, reciterId),
+    page: typeof a.page === "number" ? a.page : fallbackPage,
   }));
 }
 
@@ -410,13 +430,14 @@ export async function fetchSurahDetail(
     const translitVerses = json.data[2]?.ayahs || [];
 
     const ayahs: AyahItem[] = arabicVerses.map(
-      (v: { number: number; numberInSurah: number; text: string }, index: number) => ({
+      (v: { number: number; numberInSurah: number; text: string; page?: number }, index: number) => ({
         number: v.number,
         numberInSurah: v.numberInSurah,
         textArabic: stripLeadingBismillah(v.text, surahNumber, v.numberInSurah),
         textEnglish: translatedVerses[index]?.text || "",
         textTransliteration: translitVerses[index]?.text || "",
         audioUrl: getAyahAudioUrl(surahNumber, v.numberInSurah, reciterId),
+        page: typeof v.page === "number" ? v.page : OFFLINE_AYAH_PAGES[surahNumber],
       })
     );
 
@@ -507,5 +528,312 @@ export async function fetchAyahTafsir(
       englishTafsir:
         "Connect to the internet once to load and cache verse commentary (Tafsir Al-Muyassar & Classical Exegesis).",
     };
+  }
+}
+
+export function isFullSurahReciter(reciterId: string): boolean {
+  const reciter = RECITERS.find((r) => r.id === reciterId);
+  return reciter?.playbackMode === "full-surah";
+}
+
+/**
+ * Count how many of the 114 Surahs are cached locally for the active script & translation.
+ */
+export function getCachedTextSurahCount(
+  scriptType: ArabicScriptType = "quran-uthmani",
+  translationId = "en.sahih"
+): number {
+  let count = 0;
+  for (let s = 1; s <= 114; s++) {
+    if (isSurahTextCached(s, scriptType, translationId)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Download all 114 Surahs (Arabic + Translation + Transliteration + Madani page markers) into IndexedDB (~6 MB).
+ */
+export async function downloadAllSurahsTextOffline(
+  scriptType: ArabicScriptType = "quran-uthmani",
+  translationId = "en.sahih",
+  onProgress?: (completed: number, total: number, currentSurahName: string) => void,
+  signal?: AbortSignal
+): Promise<{ downloaded: number; skipped: number; failed: number; aborted: boolean }> {
+  let downloaded = 0;
+  let skipped = 0;
+  let failed = 0;
+  let processed = 0;
+  const total = 114;
+  const concurrency = 3;
+
+  for (let start = 1; start <= total; start += concurrency) {
+    if (signal?.aborted) {
+      return { downloaded, skipped, failed, aborted: true };
+    }
+    const batch: number[] = [];
+    for (let s = start; s < start + concurrency && s <= total; s++) {
+      batch.push(s);
+    }
+
+    await Promise.all(
+      batch.map(async (surahNum) => {
+        if (signal?.aborted) return;
+        const meta = SURAH_LIST[surahNum - 1];
+        const v2CacheKey = `noor_surah_text_v2_${surahNum}_${scriptType}_${translationId}`;
+        try {
+          const existing = await idbGet<AyahItem[]>(v2CacheKey);
+          if (
+            Array.isArray(existing) &&
+            existing.length === meta.totalAyahs &&
+            typeof existing[0]?.page === "number"
+          ) {
+            markSurahCachedIndex(v2CacheKey);
+            skipped++;
+            return;
+          }
+
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 9000);
+          const onParentAbort = () => controller.abort();
+          signal?.addEventListener("abort", onParentAbort, { once: true });
+
+          try {
+            const res = await fetch(
+              `https://api.alquran.cloud/v1/surah/${surahNum}/editions/${scriptType},${translationId},en.transliteration`,
+              { signal: controller.signal }
+            );
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            const arabicVerses = json.data?.[0]?.ayahs;
+            const translatedVerses = json.data?.[1]?.ayahs || [];
+            const translitVerses = json.data?.[2]?.ayahs || [];
+            if (!Array.isArray(arabicVerses) || arabicVerses.length === 0) {
+              throw new Error("Empty surah response");
+            }
+            const ayahs: AyahItem[] = arabicVerses.map(
+              (v: { number: number; numberInSurah: number; text: string; page?: number }, idx: number) => ({
+                number: v.number,
+                numberInSurah: v.numberInSurah,
+                textArabic: stripLeadingBismillah(v.text, surahNum, v.numberInSurah),
+                textEnglish: translatedVerses[idx]?.text || "",
+                textTransliteration: translitVerses[idx]?.text || "",
+                audioUrl: getAyahAudioUrl(surahNum, v.numberInSurah, "alafasy"),
+                page: typeof v.page === "number" ? v.page : OFFLINE_AYAH_PAGES[surahNum],
+              })
+            );
+            await idbSet(v2CacheKey, ayahs);
+            markSurahCachedIndex(v2CacheKey);
+            downloaded++;
+          } finally {
+            clearTimeout(timeoutId);
+            signal?.removeEventListener("abort", onParentAbort);
+          }
+        } catch {
+          if (!signal?.aborted) {
+            failed++;
+          }
+        } finally {
+          processed++;
+          onProgress?.(processed, total, meta?.transliteration || `Surah ${surahNum}`);
+        }
+      })
+    );
+  }
+
+  return { downloaded, skipped, failed, aborted: Boolean(signal?.aborted) };
+}
+
+/**
+ * Full-Text Verse Search:
+ * - Always supports instant exact Surah:Ayah jumps (e.g. "2:255")
+ * - Scans all locally cached IndexedDB Surahs + bundled OFFLINE_SURAHS immediately via onLocalResults
+ * - Augments with AlQuran.cloud full-Quran search when online
+ */
+export async function searchQuranVerses(
+  query: string,
+  translationId = "en.sahih",
+  onLocalResults?: (local: {
+    results: QuranSearchHit[];
+    mode: "reference" | "offline";
+    localSurahCount: number;
+  }) => void
+): Promise<{
+  results: QuranSearchHit[];
+  mode: "reference" | "offline" | "hybrid";
+  localSurahCount: number;
+}> {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return { results: [], mode: "offline", localSurahCount: Object.keys(OFFLINE_SURAHS).length };
+  }
+
+  // Gather unique Surah entries from IndexedDB + bundled OFFLINE_SURAHS
+  const surahMap = new Map<number, AyahItem[]>();
+  for (const [surahNumStr, ayahs] of Object.entries(OFFLINE_SURAHS)) {
+    surahMap.set(parseInt(surahNumStr, 10), ayahs);
+  }
+
+  try {
+    const cachedEntries = await idbGetAllByPrefix<AyahItem[]>("noor_surah_text_v2_");
+    for (const entry of cachedEntries) {
+      const m = entry.key.match(/^noor_surah_text_v2_(\d+)_/);
+      if (!m || !Array.isArray(entry.value)) continue;
+      const surahNum = parseInt(m[1], 10);
+      // Prefer the active translation edition if multiple variants exist in IndexedDB
+      if (!surahMap.has(surahNum) || entry.key.endsWith(`_${translationId}`)) {
+        surahMap.set(surahNum, entry.value);
+      }
+    }
+  } catch {
+    // Fallback gracefully to bundled offline surahs
+  }
+
+  const localEntries = Array.from(surahMap.entries()).map(([surahNumber, ayahs]) => ({
+    surahNumber,
+    ayahs,
+  }));
+  const localHits = searchOfflineAyahCollection(trimmed, localEntries, 30);
+
+  const exactRef = parseVerseReference(trimmed);
+  if (exactRef && localHits.length > 0) {
+    const refPayload = {
+      results: localHits,
+      mode: "reference" as const,
+      localSurahCount: localEntries.length,
+    };
+    onLocalResults?.(refPayload);
+    return refPayload;
+  }
+
+  onLocalResults?.({
+    results: localHits,
+    mode: "offline",
+    localSurahCount: localEntries.length,
+  });
+
+  const isOnline = typeof navigator === "undefined" ? false : navigator.onLine;
+  if (!isOnline || trimmed.length < 2) {
+    return {
+      results: localHits,
+      mode: "offline",
+      localSurahCount: localEntries.length,
+    };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const edition = containsArabicScript(trimmed) ? "quran-simple-clean" : translationId;
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://api.alquran.cloud/v1/search/${encodeURIComponent(trimmed)}/all/${edition}`,
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!res.ok) {
+      return { results: localHits, mode: "offline", localSurahCount: localEntries.length };
+    }
+    const json = await res.json();
+    const matches: Array<{
+      surah?: { number?: number; englishName?: string; name?: string };
+      numberInSurah?: number;
+      text?: string;
+    }> = json?.data?.matches || [];
+
+    const seen = new Set(localHits.map((h) => `${h.surahNumber}:${h.ayahNumber}`));
+    const merged: QuranSearchHit[] = [...localHits];
+
+    for (const m of matches) {
+      if (merged.length >= 40) break;
+      const sNum = m.surah?.number;
+      const aNum = m.numberInSurah;
+      if (!sNum || !aNum) continue;
+      const key = `${sNum}:${aNum}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const meta = SURAH_LIST.find((s) => s.number === sNum);
+      merged.push({
+        surahNumber: sNum,
+        surahName: meta?.transliteration || m.surah?.englishName || `Surah ${sNum}`,
+        surahArabic: meta?.name || m.surah?.name || "",
+        ayahNumber: aNum,
+        textArabic: containsArabicScript(trimmed) ? m.text : undefined,
+        textEnglish: containsArabicScript(trimmed)
+          ? `Surah ${meta?.transliteration || sNum} (${sNum}:${aNum})`
+          : m.text || "",
+        source: "online",
+      });
+    }
+
+    return {
+      results: merged,
+      mode: "hybrid",
+      localSurahCount: localEntries.length,
+    };
+  } catch {
+    return {
+      results: localHits,
+      mode: "offline",
+      localSurahCount: localEntries.length,
+    };
+  }
+}
+
+/**
+ * Fetch and permanently cache Quran.com v4 Word-by-Word data for a Surah in IndexedDB.
+ */
+export async function fetchSurahWordByWord(surahNumber: number): Promise<QuranVerseWordsMap> {
+  const cacheKey = `noor_wbw_v1_${surahNumber}`;
+  const cached = await idbGet<QuranVerseWordsMap>(cacheKey);
+  if (cached && Object.keys(cached).length > 0) {
+    return cached;
+  }
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return {};
+  }
+
+  try {
+    const merged: QuranVerseWordsMap = {};
+    let page = 1;
+    let hasMore = true;
+
+    while (hasMore && page <= 3) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://api.quran.com/api/v4/verses/by_chapter/${surahNumber}?language=en&words=true&word_fields=text_uthmani,audio_url&per_page=300&page=${page}`,
+          { signal: controller.signal }
+        );
+      } finally {
+        clearTimeout(timeoutId);
+      }
+      if (!res.ok) throw new Error(`WBW HTTP ${res.status}`);
+      const json = await res.json();
+      Object.assign(merged, parseQuranComWordsResponse(json));
+      const nextPage = json?.pagination?.next_page;
+      if (typeof nextPage === "number" && nextPage > page) {
+        page = nextPage;
+      } else {
+        hasMore = false;
+      }
+    }
+
+    if (Object.keys(merged).length > 0) {
+      await idbSet(cacheKey, merged);
+    }
+    return merged;
+  } catch (err) {
+    console.warn(`[QuranWBW] Unable to fetch word-by-word for Surah ${surahNumber}:`, err);
+    return {};
   }
 }

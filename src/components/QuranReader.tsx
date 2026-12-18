@@ -6,8 +6,12 @@ import {
   ArabicFontId,
   ArabicScriptType,
   ArabicFontSize,
+  AutoScrollPace,
   QuranReadingMode,
   QuranBookmark,
+  QuranSearchHit,
+  QuranVerseNote,
+  QuranVerseWordsMap,
   MiniAudioSnapshot,
   QuranJumpRequest,
 } from "@/types";
@@ -26,12 +30,31 @@ import {
   isSurahInJuz,
   fetchSurahDetail,
   fetchAyahTafsir,
+  fetchSurahWordByWord,
   isSurahTextCached,
+  isFullSurahReciter,
   getAyahAudioUrl,
+  getSurahAudioUrl,
+  searchQuranVerses,
   RECITERS,
   TRANSLATION_EDITIONS,
   ARABIC_FONTS,
 } from "@/data/quranData";
+import {
+  AUTOSCROLL_PACE_KEY,
+  autoScrollPixelsPerSecond,
+  BOOKMARK_FOLDERS_KEY,
+  clampHifzDelay,
+  DEFAULT_BOOKMARK_FOLDERS,
+  getAyahMadaniPage,
+  getNoteKey,
+  HIFZ_DELAY_STORAGE_KEY,
+  normalizeBookmarkFolder,
+  NOTES_STORAGE_KEY,
+  parseVerseReference,
+  upsertVerseNote,
+  WBW_ENABLED_KEY,
+} from "@/utils/quranStudy";
 import {
   getOfflineAudioUrl,
   cacheAudioUrl,
@@ -55,6 +78,9 @@ import {
   Repeat1,
   Trophy,
   Loader2,
+  Folder,
+  Plus,
+  StickyNote,
 } from "lucide-react";
 import { KhatmahTracker } from "@/components/KhatmahTracker";
 
@@ -135,13 +161,78 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     };
   }, [rangeLoopEnabled, rangeStartAyah, rangeEndAyah]);
 
-  // Hifz Single-Verse Looper State (Repeat Count & Delay)
+  // Hifz Single-Verse Looper State (Repeat Count & Persisted Inter-Repeat Delay)
   const [hifzRepeatTarget, setHifzRepeatTarget] = useState<number>(3); // 1, 3, 5, 10, or 99
   const [hifzCurrentLoop, setHifzCurrentLoop] = useState<number>(1);
-  const [hifzDelaySeconds, setHifzDelaySeconds] = useState<number>(1);
+  const [hifzDelaySeconds, setHifzDelaySeconds] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem(HIFZ_DELAY_STORAGE_KEY);
+      if (saved !== null) {
+        return clampHifzDelay(parseInt(saved, 10));
+      }
+    }
+    return 1;
+  });
   const hifzRepeatTargetRef = useRef<number>(3);
   const hifzCurrentLoopRef = useRef<number>(1);
-  const hifzDelaySecondsRef = useRef<number>(1);
+  const hifzDelaySecondsRef = useRef<number>(hifzDelaySeconds);
+
+  // Phase 8: Word-by-Word, Hands-Free Auto-Scroll, Full-Text Verse Search, Bookmark Folders & Private Verse Notes
+  const [isWordByWordEnabled, setIsWordByWordEnabled] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem(WBW_ENABLED_KEY) === "true";
+    }
+    return false;
+  });
+  const [wordByWordMap, setWordByWordMap] = useState<Record<number, QuranVerseWordsMap>>({});
+  const wordAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const [autoScrollPace, setAutoScrollPace] = useState<AutoScrollPace>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem(AUTOSCROLL_PACE_KEY);
+      if (saved === "off" || saved === "slow" || saved === "medium" || saved === "fast") {
+        return saved;
+      }
+    }
+    return "off";
+  });
+  const readerScrollRef = useRef<HTMLDivElement | null>(null);
+  const userScrollPauseUntilRef = useRef<number>(0);
+
+  const [searchMode, setSearchMode] = useState<"surahs" | "verses">("surahs");
+  const [verseSearchResults, setVerseSearchResults] = useState<QuranSearchHit[]>([]);
+  const [verseSearchMeta, setVerseSearchMeta] = useState<{
+    mode: "reference" | "offline" | "hybrid";
+    localSurahCount: number;
+  } | null>(null);
+  const [isSearchingVerses, setIsSearchingVerses] = useState<boolean>(false);
+
+  const [verseNotes, setVerseNotes] = useState<Record<string, QuranVerseNote>>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+    return {};
+  });
+
+  const [customFolders, setCustomFolders] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(BOOKMARK_FOLDERS_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+  const [activeBookmarkFolder, setActiveBookmarkFolder] = useState<string>("All");
+  const [newFolderInput, setNewFolderInput] = useState<string>("");
+  const [storageRefreshTick, setStorageRefreshTick] = useState<number>(0);
 
   useEffect(() => {
     hifzRepeatTargetRef.current = hifzRepeatTarget;
@@ -384,9 +475,211 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   }, [isPlaying]);
 
   const activeReciter = RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0];
+  const isFullSurahMode = isFullSurahReciter(selectedReciterId);
   const activeTranslation =
     TRANSLATION_EDITIONS.find((t) => t.id === selectedTranslationId) || TRANSLATION_EDITIONS[0];
   const activeFont = ARABIC_FONTS.find((f) => f.id === selectedFontId) || ARABIC_FONTS[0];
+  const allBookmarkFolders = Array.from(
+    new Set<string>([...DEFAULT_BOOKMARK_FOLDERS, ...customFolders])
+  );
+
+  const handleChangeHifzDelaySeconds = (seconds: number) => {
+    const clamped = clampHifzDelay(seconds);
+    setHifzDelaySeconds(clamped);
+    hifzDelaySecondsRef.current = clamped;
+    if (typeof window !== "undefined") {
+      localStorage.setItem(HIFZ_DELAY_STORAGE_KEY, String(clamped));
+    }
+  };
+
+  const handleToggleWordByWord = () => {
+    setIsWordByWordEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem(WBW_ENABLED_KEY, String(next));
+      }
+      if (next) {
+        showToast("Word-by-Word enabled. Tap any Arabic word to inspect meaning & audio.", "info");
+      }
+      return next;
+    });
+  };
+
+  const handleChangeAutoScrollPace = (pace: AutoScrollPace) => {
+    setAutoScrollPace(pace);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(AUTOSCROLL_PACE_KEY, pace);
+    }
+  };
+
+  const handleCycleAutoScrollPace = useCallback(() => {
+    const order: AutoScrollPace[] = ["off", "slow", "medium", "fast"];
+    setAutoScrollPace((prev) => {
+      const next = order[(order.indexOf(prev) + 1) % order.length];
+      if (typeof window !== "undefined") {
+        localStorage.setItem(AUTOSCROLL_PACE_KEY, next);
+      }
+      return next;
+    });
+  }, []);
+
+  const handlePlayWordAudio = useCallback((audioUrl: string) => {
+    if (!audioUrl) return;
+    if (!wordAudioRef.current) {
+      wordAudioRef.current = new Audio();
+    }
+    const audio = wordAudioRef.current;
+    audio.pause();
+    audio.src = audioUrl;
+    audio.currentTime = 0;
+    audio.play().catch(() => {
+      showToast("Word pronunciation audio requires an active connection.", "info");
+    });
+  }, []);
+
+  const handleSaveVerseNote = useCallback((ayahNum: number, text: string) => {
+    const cur = surahDetailRef.current;
+    if (!cur) return;
+    setVerseNotes((prev) => {
+      const updated = upsertVerseNote(prev, cur.number, ayahNum, text, cur.transliteration);
+      if (typeof window !== "undefined") {
+        localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(updated));
+      }
+      return updated;
+    });
+    showToast(
+      text.trim()
+        ? `Saved reflection for ${cur.transliteration} ${cur.number}:${ayahNum}`
+        : `Removed reflection for ${cur.number}:${ayahNum}`,
+      "success"
+    );
+  }, []);
+
+  const handleUpdateBookmarkFolder = (surahNum: number, ayahNum: number, folder: string) => {
+    const normalized = normalizeBookmarkFolder(folder);
+    const updated = bookmarks.map((b) =>
+      b.surahNumber === surahNum && b.ayahNumber === ayahNum ? { ...b, folder: normalized } : b
+    );
+    setBookmarks(updated);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_quran_bookmarks", JSON.stringify(updated));
+    }
+  };
+
+  const handleAddCustomFolder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newFolderInput.trim().slice(0, 32);
+    if (!cleaned) return;
+    if (
+      cleaned.toLowerCase() === "all" ||
+      cleaned.toLowerCase() === "notes" ||
+      allBookmarkFolders.some((f) => f.toLowerCase() === cleaned.toLowerCase())
+    ) {
+      setNewFolderInput("");
+      return;
+    }
+    const next = [...customFolders, cleaned];
+    setCustomFolders(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(BOOKMARK_FOLDERS_KEY, JSON.stringify(next));
+    }
+    setActiveBookmarkFolder(cleaned);
+    setNewFolderInput("");
+  };
+
+  // Load Word-by-Word data per Surah into IndexedDB when opted in
+  useEffect(() => {
+    if (!isWordByWordEnabled || selectedSurahNumber === null) return;
+    if (selectedSurahNumber in wordByWordMap) return;
+    let active = true;
+    fetchSurahWordByWord(selectedSurahNumber).then((words) => {
+      if (!active) return;
+      setWordByWordMap((prev) => ({ ...prev, [selectedSurahNumber]: words }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [isWordByWordEnabled, selectedSurahNumber, wordByWordMap]);
+
+  // Hands-free silent reading Auto-Scroll loop
+  useEffect(() => {
+    if (autoScrollPace === "off" || selectedSurahNumber === null || isReaderMinimized) {
+      return;
+    }
+    const el = readerScrollRef.current;
+    if (!el) return;
+
+    const pxPerSec = autoScrollPixelsPerSecond(autoScrollPace);
+    if (pxPerSec <= 0) return;
+
+    const pauseBriefly = () => {
+      userScrollPauseUntilRef.current = performance.now() + 2500;
+    };
+    el.addEventListener("touchstart", pauseBriefly, { passive: true });
+    el.addEventListener("wheel", pauseBriefly, { passive: true });
+    el.addEventListener("mousedown", pauseBriefly, { passive: true });
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let carry = 0;
+
+    const step = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+      if (now >= userScrollPauseUntilRef.current) {
+        carry += pxPerSec * dt;
+        const delta = Math.floor(carry);
+        if (delta >= 1) {
+          carry -= delta;
+          const maxScroll = el.scrollHeight - el.clientHeight;
+          if (el.scrollTop < maxScroll - 1) {
+            el.scrollTop += delta;
+          }
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+      el.removeEventListener("touchstart", pauseBriefly);
+      el.removeEventListener("wheel", pauseBriefly);
+      el.removeEventListener("mousedown", pauseBriefly);
+    };
+  }, [autoScrollPace, selectedSurahNumber, isReaderMinimized]);
+
+  // Debounced Full-Text Verse Search (Instant Local IndexedDB Results + Online AlQuran.cloud Merge)
+  useEffect(() => {
+    if (searchMode !== "verses") return;
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    let active = true;
+    const timer = setTimeout(() => {
+      setIsSearchingVerses(true);
+      searchQuranVerses(trimmed, selectedTranslationId, (localRes) => {
+        if (!active) return;
+        setVerseSearchResults(localRes.results);
+        setVerseSearchMeta({ mode: localRes.mode, localSurahCount: localRes.localSurahCount });
+      })
+        .then((res) => {
+          if (!active) return;
+          setVerseSearchResults(res.results);
+          setVerseSearchMeta({ mode: res.mode, localSurahCount: res.localSurahCount });
+          setIsSearchingVerses(false);
+        })
+        .catch(() => {
+          if (!active) return;
+          setIsSearchingVerses(false);
+        });
+    }, 220);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchMode, searchQuery, selectedTranslationId]);
 
   const FONT_SIZE_MAP: Record<ArabicFontSize, { arabic: string; label: string; previewPx: string }> = {
     normal: { arabic: "text-xl sm:text-2xl leading-[2.3]", label: "Normal", previewPx: "24px" },
@@ -441,6 +734,10 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
 
   const toggleBookmarkAyah = (surahNum: number, surahName: string, ayahNum: number) => {
     const exists = isAyahBookmarked(surahNum, ayahNum);
+    const defaultFolder =
+      activeBookmarkFolder !== "All" && activeBookmarkFolder !== "Notes"
+        ? activeBookmarkFolder
+        : "General";
     const updated = exists
       ? bookmarks.filter((b) => !(b.surahNumber === surahNum && b.ayahNumber === ayahNum))
       : [
@@ -448,6 +745,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             surahNumber: surahNum,
             surahName,
             ayahNumber: ayahNum,
+            folder: defaultFolder,
             timestamp: Date.now(),
           },
           ...bookmarks,
@@ -613,14 +911,14 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         }
       );
     }
-  }, [selectedSurahNumber, surahDetail, selectedReciterId]);
+  }, [selectedSurahNumber, surahDetail, selectedReciterId, storageRefreshTick]);
 
-  // Scan cached surahs on mount
+  // Scan cached surahs on mount and after storage manager changes
   useEffect(() => {
     getCachedSurahMap().then((map) => {
       setCachedSurahsMap(map);
     });
-  }, []);
+  }, [storageRefreshTick]);
 
   // Handle Download current Surah for offline listening
   const handleDownloadSurahAudio = async () => {
@@ -696,7 +994,10 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       audioRef.current = audio;
     }
 
-    const currentUrl = getAyahAudioUrl(detail.number, clampedAyah, selectedReciterIdRef.current);
+    const fullSurahPlayback = isFullSurahReciter(selectedReciterIdRef.current);
+    const currentUrl = fullSurahPlayback
+      ? getSurahAudioUrl(detail.number, selectedReciterIdRef.current)
+      : getAyahAudioUrl(detail.number, clampedAyah, selectedReciterIdRef.current);
 
     if (activeBlobUrlRef.current && activeBlobUrlRef.current.startsWith("blob:")) {
       URL.revokeObjectURL(activeBlobUrlRef.current);
@@ -754,13 +1055,29 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     audio.onended = () => {
       setIsAudioLoading(false);
       // Cache completed stream in background without competing with live playback
-      if (!audioSrcToPlay.startsWith("blob:")) {
+      if (!audioSrcToPlay.startsWith("blob:") && !fullSurahPlayback) {
         cacheAudioUrl(currentUrl);
       }
 
       const curDetail = surahDetailRef.current;
       const curAyah = activeAyahNumberRef.current;
       const autoAdvance = isContinuousPlayRef.current;
+
+      // Full-Surah Live Reciters (Ali Jaber Haram Taraweeh): advance directly to the next Surah when finished
+      if (fullSurahPlayback) {
+        if (autoAdvance && curDetail && curDetail.number < 114) {
+          advanceToNextSurah(curDetail.number + 1, true);
+          return;
+        }
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        setAudioProgress({ currentTime: 0, duration: 0 });
+        if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+          navigator.mediaSession.playbackState = "paused";
+        }
+        return;
+      }
+
       const loopAyah = loopingAyahNumberRef.current;
       const rLoop = rangeLoopRef.current;
 
@@ -869,8 +1186,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     audio.load();
     audio.playbackRate = playbackSpeedRef.current;
 
-    // Preload next verse gently after active verse begins loading
-    if (clampedAyah < detail.totalAyahs) {
+    // Preload next verse gently after active verse begins loading (verse-by-verse reciters only)
+    if (!fullSurahPlayback && clampedAyah < detail.totalAyahs) {
       const nextUrl = getAyahAudioUrl(detail.number, clampedAyah + 1, selectedReciterIdRef.current);
       getOfflineAudioUrl(nextUrl).then((cachedNext) => {
         if (preloadBlobUrlRef.current && preloadBlobUrlRef.current.startsWith("blob:")) {
@@ -966,9 +1283,18 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     }
   };
 
-  // Previous Ayah (with previous Surah transition if at minimum Ayah)
+  // Previous Ayah (or -15s / previous Surah in Full-Surah Haram Taraweeh mode)
   const playPreviousAyah = () => {
     if (!surahDetail) return;
+    if (isFullSurahReciter(selectedReciterIdRef.current)) {
+      const curTime = audioRef.current?.currentTime || 0;
+      if (curTime > 4) {
+        handleSeekAudio(Math.max(0, curTime - 15));
+      } else if (surahDetail.number > 1) {
+        advanceToNextSurah(surahDetail.number - 1, isPlaying);
+      }
+      return;
+    }
     const minAyah = surahDetail.number === 9 || surahDetail.number === 1 ? 1 : 0;
     if (activeAyahNumber > minAyah) {
       const target = activeAyahNumber - 1;
@@ -978,15 +1304,34 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     }
   };
 
-  // Next Ayah (with next Surah transition if at final Ayah)
+  // Next Ayah (or +15s / next Surah in Full-Surah Haram Taraweeh mode)
   const playNextAyah = () => {
     if (!surahDetail) return;
+    if (isFullSurahReciter(selectedReciterIdRef.current)) {
+      const curTime = audioRef.current?.currentTime || 0;
+      const dur = audioRef.current?.duration || 0;
+      if (dur > 0 && curTime + 15 < dur) {
+        handleSeekAudio(curTime + 15);
+      } else if (surahDetail.number < 114) {
+        advanceToNextSurah(surahDetail.number + 1, isPlaying);
+      }
+      return;
+    }
     if (activeAyahNumber < surahDetail.totalAyahs) {
       const target = activeAyahNumber + 1;
       playSynchronizedAyah(target, isPlaying);
     } else if (surahDetail.number < 114) {
       advanceToNextSurah(surahDetail.number + 1, isPlaying);
     }
+  };
+
+  // Seek directly inside active audio (primarily for Ali Jaber Haram Taraweeh full-Surah transport)
+  const handleSeekAudio = (seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(seconds)) return;
+    const clamped = Math.max(0, audio.duration ? Math.min(audio.duration, seconds) : seconds);
+    audio.currentTime = clamped;
+    setAudioProgress((prev) => ({ ...prev, currentTime: clamped }));
   };
 
   // Change playback speed
@@ -998,8 +1343,11 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     }
   };
 
-  // Reciter switch handler - allows current verse to finish reciting and seamlessly begins new reciter on the next verse
+  // Reciter switch handler - immediately transitions when toggling Full-Surah vs Studio; otherwise smoothly transitions next verse
   const handleReciterChange = (id: string) => {
+    const prevWasFullSurah = isFullSurahReciter(selectedReciterIdRef.current);
+    const nextIsFullSurah = isFullSurahReciter(id);
+
     setSelectedReciterId(id);
     selectedReciterIdRef.current = id;
     if (typeof window !== "undefined") {
@@ -1011,7 +1359,27 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     const currentAyah = activeAyahNumberRef.current;
     const newReciter = RECITERS.find((r) => r.id === id);
 
-    if (isCurrentlyPlaying && detail) {
+    if (prevWasFullSurah !== nextIsFullSurah) {
+      setLoopingAyahNumber(null);
+      loopingAyahNumberRef.current = null;
+      if (isCurrentlyPlaying && detail) {
+        playSynchronizedAyah(currentAyah, true);
+        setReciterChangeNotice(
+          nextIsFullSurah
+            ? `${newReciter?.name || "Haram Taraweeh"} — Full-Surah Live Stream`
+            : `${newReciter?.name || id} — Verse-by-Verse Sync`
+        );
+        if (reciterChangeNoticeTimerRef.current) {
+          clearTimeout(reciterChangeNoticeTimerRef.current);
+        }
+        reciterChangeNoticeTimerRef.current = setTimeout(() => {
+          setReciterChangeNotice(null);
+        }, 4500);
+        return;
+      }
+    }
+
+    if (isCurrentlyPlaying && detail && !nextIsFullSurah) {
       if (currentAyah < detail.totalAyahs) {
         const nextUrl = getAyahAudioUrl(detail.number, currentAyah + 1, id);
         if (!nextAudioPreloadRef.current) {
@@ -1296,6 +1664,20 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     [surahDetail, isPlaying]
   );
 
+  const directVerseJump = parseVerseReference(searchQuery);
+  const directVerseJumpMeta = directVerseJump
+    ? SURAH_LIST.find((s) => s.number === directVerseJump.surah) || null
+    : null;
+  const savedNotesList = Object.values(verseNotes).sort((a, b) => b.updatedAt - a.updatedAt);
+  const filteredBookmarks =
+    activeBookmarkFolder === "All"
+      ? bookmarks
+      : bookmarks.filter((b) => normalizeBookmarkFolder(b.folder) === activeBookmarkFolder);
+  const isLoadingCurrentWbw =
+    isWordByWordEnabled && selectedSurahNumber !== null && !(selectedSurahNumber in wordByWordMap);
+  const currentSurahWords =
+    selectedSurahNumber !== null ? wordByWordMap[selectedSurahNumber] : undefined;
+
   const isUpdatingSameSurah =
     isLoading && surahDetail !== null && surahDetail.number === selectedSurahNumber;
 
@@ -1380,17 +1762,20 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
           }`}
         >
           <Bookmark className="w-3.5 h-3.5 text-amber-400" />
-          <span>Saved Verses ({bookmarks.length})</span>
+          <span>
+            Saved ({bookmarks.length}
+            {savedNotesList.length > 0 ? ` • ${savedNotesList.length} Notes` : ""})
+          </span>
         </button>
       </div>
 
-      {/* Expandable Saved Bookmarks Drawer */}
+      {/* Expandable Saved Bookmarks Folders & Private Reflection Notes Drawer */}
       {showBookmarksPanel && (
         <div className="rounded-2xl bg-slate-900/90 border border-amber-500/30 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <Bookmark className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-              <span>Bookmarked Verses ({bookmarks.length})</span>
+              <span>Bookmarks &amp; Reflection Notes</span>
             </h4>
             <button
               onClick={() => setShowBookmarksPanel(false)}
@@ -1399,36 +1784,150 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               Close
             </button>
           </div>
-          {bookmarks.length === 0 ? (
+
+          {/* Folder Filter Pills + Notes Tab */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {["All", ...allBookmarkFolders, "Notes"].map((folder) => {
+              const isSelected = activeBookmarkFolder === folder;
+              const count =
+                folder === "All"
+                  ? bookmarks.length
+                  : folder === "Notes"
+                  ? savedNotesList.length
+                  : bookmarks.filter((b) => normalizeBookmarkFolder(b.folder) === folder).length;
+              return (
+                <button
+                  key={folder}
+                  onClick={() => setActiveBookmarkFolder(folder)}
+                  className={`min-h-9 px-3 py-1 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition ${
+                    isSelected
+                      ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                      : "bg-slate-950/70 border-slate-800 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {folder === "Notes" ? (
+                    <StickyNote className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Folder className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span>
+                    {folder} ({count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Add Custom Folder Row */}
+          <form onSubmit={handleAddCustomFolder} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={newFolderInput}
+              onChange={(e) => setNewFolderInput(e.target.value)}
+              placeholder="New folder (e.g. Jumu'ah, Tafsir)..."
+              aria-label="New bookmark folder name"
+              className="flex-1 min-h-10 rounded-xl bg-slate-950 border border-slate-800 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            <button
+              type="submit"
+              className="min-h-10 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 text-xs font-semibold text-emerald-300 flex items-center gap-1 shrink-0 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Folder</span>
+            </button>
+          </form>
+
+          {activeBookmarkFolder === "Notes" ? (
+            savedNotesList.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No reflection notes yet. Tap the Note button on any verse while reading to save a private reflection.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {savedNotesList.map((note) => (
+                  <div
+                    key={getNoteKey(note.surahNumber, note.ayahNumber)}
+                    onClick={() => openSurahAtAyah(note.surahNumber, note.ayahNumber)}
+                    className="cursor-pointer p-3 rounded-xl bg-slate-950/80 hover:bg-amber-950/30 border border-slate-800 hover:border-amber-500/40 space-y-1.5 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-300">
+                        Surah {note.surahName || note.surahNumber} ({note.surahNumber}:{note.ayahNumber})
+                      </span>
+                      <span className="text-[10px] text-slate-400">Tap to open</span>
+                    </div>
+                    <p className="text-xs text-slate-200 line-clamp-3 whitespace-pre-wrap">
+                      {note.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : filteredBookmarks.length === 0 ? (
             <p className="text-xs text-slate-400">
-              No bookmarked verses yet. Tap the bookmark icon on any verse inside a Surah to save it here.
+              {bookmarks.length === 0
+                ? "No bookmarked verses yet. Tap the bookmark icon on any verse inside a Surah to save it here."
+                : `No verses saved in "${activeBookmarkFolder}" yet.`}
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-              {bookmarks.map((b) => (
-                <div
-                  key={`${b.surahNumber}:${b.ayahNumber}`}
-                  onClick={() => openSurahAtAyah(b.surahNumber, b.ayahNumber)}
-                  className="cursor-pointer p-3 rounded-xl bg-slate-950/70 hover:bg-emerald-950/40 border border-slate-800 hover:border-emerald-500/40 flex items-center justify-between transition"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-white">
-                      Surah {b.surahName} ({b.surahNumber}:{b.ayahNumber})
-                    </div>
-                    <div className="text-[10px] text-slate-400">Tap to jump to verse</div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleBookmarkAyah(b.surahNumber, b.surahName, b.ayahNumber);
-                    }}
-                    className="p-1 text-slate-500 hover:text-rose-400"
-                    title="Remove Bookmark"
+              {filteredBookmarks.map((b) => {
+                const folderValue = normalizeBookmarkFolder(b.folder);
+                const notePreview = verseNotes[getNoteKey(b.surahNumber, b.ayahNumber)]?.text;
+                return (
+                  <div
+                    key={`${b.surahNumber}:${b.ayahNumber}`}
+                    onClick={() => openSurahAtAyah(b.surahNumber, b.ayahNumber)}
+                    className="cursor-pointer p-3 rounded-xl bg-slate-950/70 hover:bg-emerald-950/40 border border-slate-800 hover:border-emerald-500/40 space-y-2 transition"
                   >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          Surah {b.surahName} ({b.surahNumber}:{b.ayahNumber})
+                        </div>
+                        <div className="text-[10px] text-slate-400">Tap to jump to verse</div>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleBookmarkAyah(b.surahNumber, b.surahName, b.ayahNumber);
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-400 shrink-0"
+                        title="Remove Bookmark"
+                        aria-label={`Remove bookmark ${b.surahNumber}:${b.ayahNumber}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {notePreview && (
+                      <p className="text-[11px] text-amber-200/90 line-clamp-2 border-l-2 border-amber-500/50 pl-2">
+                        {notePreview}
+                      </p>
+                    )}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80"
+                    >
+                      <span className="text-[10px] text-slate-400">Folder:</span>
+                      <select
+                        value={folderValue}
+                        onChange={(e) =>
+                          handleUpdateBookmarkFolder(b.surahNumber, b.ayahNumber, e.target.value)
+                        }
+                        aria-label={`Folder for ${b.surahNumber}:${b.ayahNumber}`}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-emerald-300 focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="General">General</option>
+                        {allBookmarkFolders.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1444,22 +1943,64 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         onSelectSurah={(surahNum, ayahNum) => openSurahAtAyah(surahNum, ayahNum)}
       />
 
-      {/* Top Controls: Search + Juz Filter + Reciter & Language Selectors */}
+      {/* Top Controls: Surahs / Full-Text Verses Search + Juz Filter + Reciter & Language Selectors */}
       <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          {/* Search Mode Toggle (Surahs vs Full-Text Verses) */}
+          <div className="flex items-center gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800 text-xs shrink-0">
+            <button
+              onClick={() => setSearchMode("surahs")}
+              className={`min-h-10 px-3 py-1.5 rounded-lg font-semibold transition ${
+                searchMode === "surahs"
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Surahs
+            </button>
+            <button
+              onClick={() => setSearchMode("verses")}
+              className={`min-h-10 px-3 py-1.5 rounded-lg font-semibold transition ${
+                searchMode === "verses"
+                  ? "bg-emerald-700 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Verses Search
+            </button>
+          </div>
+
           {/* Search bar */}
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search Surah (e.g., Al-Mulk, Yasin, 67, البقرة)..."
+              placeholder={
+                searchMode === "verses"
+                  ? "Search verses (e.g., mercy, patience, 2:255, الرحمن)..."
+                  : "Search Surah or jump (e.g., Al-Mulk, 2:255, البقرة)..."
+              }
+              aria-label={searchMode === "verses" ? "Search Quran Verses" : "Search Quran Surahs"}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchQuery(next);
+                if (!next.trim()) {
+                  setVerseSearchResults([]);
+                  setVerseSearchMeta(null);
+                  setIsSearchingVerses(false);
+                }
+              }}
+              className="w-full min-h-11 pl-10 pr-14 py-2.5 rounded-2xl bg-slate-900 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
             />
             {searchQuery && (
               <button
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  setVerseSearchResults([]);
+                  setVerseSearchMeta(null);
+                  setIsSearchingVerses(false);
+                }}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
               >
                 Clear
@@ -1467,38 +2008,64 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             )}
           </div>
 
-          {/* Juz Filter Dropdown */}
-          <select
-            value={selectedJuzFilter}
-            onChange={(e) => setSelectedJuzFilter(parseInt(e.target.value, 10))}
-            className="bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-emerald-500"
-            aria-label="Filter by Juz"
-          >
-            <option value={0}>All 30 Juz</option>
-            {Array.from({ length: 30 }, (_, i) => i + 1).map((juzNum) => (
-              <option key={juzNum} value={juzNum}>
-                Juz {juzNum}
-              </option>
-            ))}
-          </select>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 text-xs">
-            {(["all", "Meccan", "Medinan"] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setFilterType(t)}
-                className={`min-h-10 px-3 py-1.5 rounded-lg capitalize font-medium transition ${
-                  filterType === t
-                    ? "bg-emerald-700 text-white shadow-sm"
-                    : "text-slate-300 hover:text-white"
-                }`}
+          {searchMode === "surahs" && (
+            <>
+              {/* Juz Filter Dropdown */}
+              <select
+                value={selectedJuzFilter}
+                onChange={(e) => setSelectedJuzFilter(parseInt(e.target.value, 10))}
+                className="bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-emerald-500"
+                aria-label="Filter by Juz"
               >
-                {t === "all" ? "All (114)" : t}
-              </button>
-            ))}
-          </div>
+                <option value={0}>All 30 Juz</option>
+                {Array.from({ length: 30 }, (_, i) => i + 1).map((juzNum) => (
+                  <option key={juzNum} value={juzNum}>
+                    Juz {juzNum}
+                  </option>
+                ))}
+              </select>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 text-xs">
+                {(["all", "Meccan", "Medinan"] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setFilterType(t)}
+                    className={`min-h-10 px-3 py-1.5 rounded-lg capitalize font-medium transition ${
+                      filterType === t
+                        ? "bg-emerald-700 text-white shadow-sm"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {t === "all" ? "All (114)" : t}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
+
+        {/* Instant Surah:Ayah Reference Jump Pill when typing e.g. "2:255" in Surahs mode */}
+        {searchMode === "surahs" && directVerseJump && directVerseJumpMeta && (
+          <button
+            onClick={() => openSurahAtAyah(directVerseJump.surah, directVerseJump.ayah)}
+            className="w-full min-h-11 px-4 py-2.5 rounded-2xl bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/50 text-left flex items-center justify-between gap-3 transition"
+          >
+            <div className="flex items-center gap-2 text-xs text-emerald-200">
+              <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                Jump directly to{" "}
+                <strong className="text-white">
+                  Surah {directVerseJumpMeta.transliteration} ({directVerseJump.surah}:
+                  {directVerseJump.ayah})
+                </strong>
+              </span>
+            </div>
+            <span className="font-arabic text-base text-emerald-300 shrink-0">
+              {directVerseJumpMeta.name}
+            </span>
+          </button>
+        )}
 
         {/* Global Reciter, Translation & Typography Pickers */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800/80 text-xs min-w-0 max-w-full overflow-hidden">
@@ -1565,7 +2132,95 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         </div>
       </div>
 
-      {/* Surah List Grid */}
+      {/* Full-Text Verse Search Results OR Surah List Grid */}
+      {searchMode === "verses" ? (
+        <div className="space-y-3">
+          {!searchQuery.trim() ? (
+            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-6 text-center space-y-2">
+              <Search className="w-6 h-6 text-emerald-400 mx-auto" />
+              <p className="text-sm font-semibold text-white">
+                Search Across Quran Verses (Online &amp; Offline)
+              </p>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
+                Type an English phrase (like &quot;Merciful&quot; or &quot;patience&quot;), an Arabic word without vowels, or a verse reference like <strong className="text-emerald-300">2:255</strong>. Works automatically across your cached Surahs even offline.
+              </p>
+            </div>
+          ) : isSearchingVerses && verseSearchResults.length === 0 ? (
+            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-6 flex items-center justify-center gap-2 text-xs text-emerald-300">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Searching Quran verses...</span>
+            </div>
+          ) : verseSearchResults.length === 0 ? (
+            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-6 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-white">
+                No matching verses found for &quot;{searchQuery.trim()}&quot;
+              </p>
+              <p className="text-xs text-slate-400">
+                Try a shorter keyword or download all 114 Surahs in Reader Settings for complete offline search.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-300">
+                <span className="flex items-center gap-2">
+                  <span>
+                    Found <strong className="text-white">{verseSearchResults.length}</strong>{" "}
+                    matching verse{verseSearchResults.length === 1 ? "" : "s"}
+                  </span>
+                  {isSearchingVerses && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Checking online...
+                    </span>
+                  )}
+                </span>
+                {verseSearchMeta && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[11px] text-emerald-300">
+                    {verseSearchMeta.mode === "hybrid"
+                      ? `Online + ${verseSearchMeta.localSurahCount} Offline Surahs`
+                      : verseSearchMeta.mode === "reference"
+                      ? "Direct Verse Jump"
+                      : `Offline Local Index (${verseSearchMeta.localSurahCount} Surahs)`}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {verseSearchResults.map((hit) => (
+                  <button
+                    key={`${hit.surahNumber}:${hit.ayahNumber}`}
+                    onClick={() => openSurahAtAyah(hit.surahNumber, hit.ayahNumber)}
+                    className="w-full text-left rounded-2xl bg-slate-900/80 hover:bg-emerald-950/40 border border-slate-800 hover:border-emerald-500/50 p-4 space-y-2 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs font-bold shrink-0">
+                          {hit.surahNumber}:{hit.ayahNumber}
+                        </span>
+                        <span className="text-xs font-bold text-white truncate">
+                          Surah {hit.surahName}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 uppercase shrink-0">
+                          {hit.source}
+                        </span>
+                      </div>
+                      <span className="font-arabic text-base text-emerald-400 shrink-0">
+                        {hit.surahArabic}
+                      </span>
+                    </div>
+                    {hit.textArabic && (
+                      <p dir="rtl" className="font-arabic text-lg text-white text-right leading-loose">
+                        {stripTajweedTags(hit.textArabic)}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-300 leading-relaxed">{hit.textEnglish}</p>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filteredSurahs.map((surah) => {
           const isOfflineCached = isSurahTextCached(
@@ -1632,6 +2287,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Full Surah Reader Modal with Slim Mobile Header, Mushaf/Tajweed View & Bottom-Sheet Controls */}
       {selectedSurahNumber !== null && !isReaderMinimized && (
@@ -1646,6 +2302,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             rangeLoopEnabled={rangeLoopEnabled}
             rangeStartAyah={rangeStartAyah}
             rangeEndAyah={rangeEndAyah}
+            autoScrollPace={autoScrollPace}
             onMinimize={minimizeReader}
             onClose={closeReader}
             onAdvanceSurah={advanceToNextSurah}
@@ -1659,11 +2316,15 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               setIsHifdhBlurMode((prev) => !prev);
               setRevealedAyahs({});
             }}
+            onCycleAutoScrollPace={handleCycleAutoScrollPace}
             onOpenOptions={() => setIsTypographyModalOpen(true)}
           />
 
           {/* Reader Content Area with Smooth Auto-Scrolling */}
-          <div className="flex-1 sheet-scroll overflow-x-hidden min-w-0 px-3.5 sm:px-4 py-5 max-w-4xl mx-auto w-full space-y-5 pb-28">
+          <div
+            ref={readerScrollRef}
+            className="flex-1 sheet-scroll overflow-x-hidden min-w-0 px-3.5 sm:px-4 py-5 max-w-4xl mx-auto w-full space-y-5 pb-28"
+          >
             {selectedScriptType === "quran-tajweed" && <TajweedLegendBar />}
 
             {isLoading && !isUpdatingSameSurah ? (
@@ -1831,33 +2492,55 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                     translationName={activeTranslation.name}
                     isBookmarked={isAyahBookmarked(surahDetail.number, Math.max(1, activeAyahNumber))}
                     openTafsirAyah={openTafsirAyah}
+                    activeNoteText={
+                      verseNotes[getNoteKey(surahDetail.number, Math.max(1, activeAyahNumber))]
+                        ?.text || ""
+                    }
                     tafsirEntry={tafsirDataMap[`${surahDetail.number}:${Math.max(1, activeAyahNumber)}`]}
                     onSelectVerse={handleSelectVerse}
                     onToggleBookmark={handleBookmarkFromView}
                     onToggleTafsir={handleToggleTafsir}
+                    onSaveNote={handleSaveVerseNote}
                   />
                 ) : (
                   <div className="space-y-4">
-                    {surahDetail.ayahs.map((ayah) => {
+                    {surahDetail.ayahs.map((ayah, idx) => {
                       const isEmphasized = activeAyahNumber === ayah.numberInSurah;
+                      const madaniPage = getAyahMadaniPage(surahDetail.number, ayah);
+                      const prevPage =
+                        idx > 0
+                          ? getAyahMadaniPage(surahDetail.number, surahDetail.ayahs[idx - 1])
+                          : null;
+                      const showPageDivider =
+                        madaniPage !== null && (idx === 0 || madaniPage !== prevPage);
                       return (
                         <QuranVerseCard
                           key={ayah.numberInSurah}
                           surahNumber={surahDetail.number}
                           surahTransliteration={surahDetail.transliteration}
                           ayah={ayah}
+                          madaniPage={madaniPage}
+                          showPageDivider={showPageDivider}
                           fontFamilyClass={activeFont.fontFamilyClass}
                           arabicSizeClass={FONT_SIZE_MAP[arabicFontSize].arabic}
                           isTajweed={selectedScriptType === "quran-tajweed"}
                           isEmphasized={isEmphasized}
                           isAudioActive={isEmphasized && isPlaying}
                           isAudioLoading={isAudioLoading}
+                          isFullSurahMode={isFullSurahMode}
                           isLoopingThisAyah={loopingAyahNumber === ayah.numberInSurah}
                           isBookmarked={isAyahBookmarked(surahDetail.number, ayah.numberInSurah)}
                           isBlurred={isHifdhBlurMode && !revealedAyahs[ayah.numberInSurah]}
                           isCopied={copiedAyahNum === ayah.numberInSurah}
                           isTafsirOpen={openTafsirAyah === ayah.numberInSurah}
                           showTransliteration={showTransliteration}
+                          isWordByWordEnabled={isWordByWordEnabled}
+                          wordByWordItems={currentSurahWords?.[ayah.numberInSurah]}
+                          isLoadingWordByWord={isLoadingCurrentWbw}
+                          noteText={
+                            verseNotes[getNoteKey(surahDetail.number, ayah.numberInSurah)]?.text ||
+                            ""
+                          }
                           hifzCurrentLoop={hifzCurrentLoop}
                           hifzRepeatTarget={hifzRepeatTarget}
                           tafsirEntry={tafsirDataMap[`${surahDetail.number}:${ayah.numberInSurah}`]}
@@ -1866,6 +2549,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                           onCopyAyah={handleCopyAyah}
                           onToggleTafsir={handleToggleTafsir}
                           onCloseTafsir={() => setOpenTafsirAyah(null)}
+                          onSaveNote={handleSaveVerseNote}
+                          onPlayWordAudio={handlePlayWordAudio}
                           onToggleLoop={handleToggleLoopAyah}
                           onCycleRepeatTarget={handleCycleRepeatTarget}
                           onOpenCardStudio={onOpenCardStudio}
@@ -1888,6 +2573,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               activeAyahNumber={activeAyahNumber}
               loopingAyahNumber={loopingAyahNumber}
               isSurahAudioDownloaded={isSurahAudioDownloaded}
+              isFullSurahMode={isFullSurahMode}
               selectedReciterId={selectedReciterId}
               audioProgress={audioProgress}
               isContinuousPlay={isContinuousPlay}
@@ -1903,6 +2589,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               onPrevAyah={playPreviousAyah}
               onTogglePlayPause={togglePlayPause}
               onNextAyah={playNextAyah}
+              onSeekAudio={handleSeekAudio}
               onToggleContinuousPlay={toggleContinuousPlay}
               onToggleAutoScroll={() => setIsAutoScrollEnabled((prev) => !prev)}
               onChangeSpeed={handleSpeedChange}
@@ -1921,6 +2608,10 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         onChangeReadingMode={handleReadingModeChange}
         showTransliteration={showTransliteration}
         onToggleTransliteration={handleToggleTransliteration}
+        isWordByWordEnabled={isWordByWordEnabled}
+        onToggleWordByWord={handleToggleWordByWord}
+        autoScrollPace={autoScrollPace}
+        onChangeAutoScrollPace={handleChangeAutoScrollPace}
         selectedFontId={selectedFontId}
         onChangeFont={handleFontChange}
         selectedScriptType={selectedScriptType}
@@ -1942,6 +2633,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         isSurahAudioDownloaded={isSurahAudioDownloaded}
         onDownloadSurahAudio={handleDownloadSurahAudio}
         onDeleteSurahAudio={handleDeleteSurahAudio}
+        onStorageChanged={() => setStorageRefreshTick((t) => t + 1)}
         isHifdhBlurMode={isHifdhBlurMode}
         onToggleHifdhBlur={() => {
           setIsHifdhBlurMode(!isHifdhBlurMode);
@@ -1960,6 +2652,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         }}
         hifzRepeatTarget={hifzRepeatTarget}
         onChangeHifzRepeatTarget={setHifzRepeatTarget}
+        hifzDelaySeconds={hifzDelaySeconds}
+        onChangeHifzDelaySeconds={handleChangeHifzDelaySeconds}
       />
     </div>
   );

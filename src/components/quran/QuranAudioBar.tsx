@@ -27,6 +27,7 @@ interface QuranAudioBarProps {
   activeAyahNumber: number;
   loopingAyahNumber: number | null;
   isSurahAudioDownloaded: boolean;
+  isFullSurahMode: boolean;
   selectedReciterId: string;
   audioProgress: { currentTime: number; duration: number };
   isContinuousPlay: boolean;
@@ -39,6 +40,7 @@ interface QuranAudioBarProps {
   onPrevAyah: () => void;
   onTogglePlayPause: () => void;
   onNextAyah: () => void;
+  onSeekAudio: (seconds: number) => void;
   onToggleContinuousPlay: () => void;
   onToggleAutoScroll: () => void;
   onChangeSpeed: (speed: number) => void;
@@ -60,6 +62,7 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
   activeAyahNumber,
   loopingAyahNumber,
   isSurahAudioDownloaded,
+  isFullSurahMode,
   selectedReciterId,
   audioProgress,
   isContinuousPlay,
@@ -72,6 +75,7 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
   onPrevAyah,
   onTogglePlayPause,
   onNextAyah,
+  onSeekAudio,
   onToggleContinuousPlay,
   onToggleAutoScroll,
   onChangeSpeed,
@@ -100,19 +104,37 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
         </div>
       )}
 
-      {/* Micro Audio Progress Bar */}
-      <div className="w-full bg-slate-800 h-1 overflow-hidden">
-        <div
-          className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-200"
-          style={{
-            width: `${
-              audioProgress.duration > 0
-                ? Math.min(100, (audioProgress.currentTime / audioProgress.duration) * 100)
-                : 0
-            }%`,
-          }}
-        />
-      </div>
+      {/* Audio Progress Bar (Interactive Seek Scrub Bar in Full-Surah Haram Taraweeh Mode) */}
+      {isFullSurahMode ? (
+        <div className="w-full px-3 pt-1.5 bg-slate-900/80 flex items-center gap-2">
+          <input
+            type="range"
+            min={0}
+            max={Math.max(1, Math.floor(audioProgress.duration || 0))}
+            step={1}
+            value={Math.min(
+              Math.floor(audioProgress.currentTime || 0),
+              Math.max(1, Math.floor(audioProgress.duration || 0))
+            )}
+            onChange={(e) => onSeekAudio(parseFloat(e.target.value) || 0)}
+            aria-label="Seek full-Surah Haram Taraweeh recording"
+            className="w-full h-1.5 accent-amber-400 cursor-pointer"
+          />
+        </div>
+      ) : (
+        <div className="w-full bg-slate-800 h-1 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-200"
+            style={{
+              width: `${
+                audioProgress.duration > 0
+                  ? Math.min(100, (audioProgress.currentTime / audioProgress.duration) * 100)
+                  : 0
+              }%`,
+            }}
+          />
+        </div>
+      )}
 
       <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
         {/* Row 1 (Left on Desktop): Active Verse Info, Qari Picker & Non-Wrapping Timer */}
@@ -137,11 +159,17 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
                 <h4 className="font-bold text-white text-xs sm:text-sm truncate">
                   {surahDetail.transliteration}
                 </h4>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[11px] font-semibold shrink-0 whitespace-nowrap">
-                  {activeAyahNumber === 0
-                    ? "Bismillah"
-                    : `${activeAyahNumber}/${surahDetail.totalAyahs}`}
-                </span>
+                {isFullSurahMode ? (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                    Full Surah Live
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                    {activeAyahNumber === 0
+                      ? "Bismillah"
+                      : `${activeAyahNumber}/${surahDetail.totalAyahs}`}
+                  </span>
+                )}
                 {loopingAyahNumber !== null && (
                   <button
                     onClick={onCancelLoop}
@@ -192,13 +220,18 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
         <div className="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2 shrink-0">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
-              onClick={onPrevAyah}
-              disabled={activeAyahNumber <= minAyah && surahDetail.number <= 1}
-              className="min-h-11 min-w-11 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 transition flex items-center justify-center"
-              title="Previous Verse"
-              aria-label="Previous Verse"
+              onClick={
+                isFullSurahMode
+                  ? () => onSeekAudio(Math.max(0, audioProgress.currentTime - 15))
+                  : onPrevAyah
+              }
+              disabled={!isFullSurahMode && activeAyahNumber <= minAyah && surahDetail.number <= 1}
+              className="min-h-11 min-w-11 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 transition flex items-center justify-center gap-0.5"
+              title={isFullSurahMode ? "Rewind 15 seconds" : "Previous Verse"}
+              aria-label={isFullSurahMode ? "Rewind 15 seconds" : "Previous Verse"}
             >
               <SkipBack className="w-4 h-4" />
+              {isFullSurahMode && <span className="text-[10px] font-mono">15s</span>}
             </button>
 
             <button
@@ -208,7 +241,13 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
                   ? "bg-rose-600 hover:bg-rose-500 text-white shadow-rose-950/50"
                   : "bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-950/60 ring-2 ring-emerald-400/50"
               }`}
-              title={isPlaying ? "Pause Recitation" : "Start Synchronized Recitation"}
+              title={
+                isPlaying
+                  ? "Pause Recitation"
+                  : isFullSurahMode
+                  ? "Play Full-Surah Haram Taraweeh"
+                  : "Start Synchronized Recitation"
+              }
               aria-label={isPlaying ? "Pause Recitation" : "Start Recitation"}
             >
               {isAudioLoading ? (
@@ -221,12 +260,24 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
             </button>
 
             <button
-              onClick={onNextAyah}
-              disabled={activeAyahNumber >= surahDetail.totalAyahs && surahDetail.number >= 114}
-              className="min-h-11 min-w-11 p-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 transition flex items-center justify-center"
-              title="Next Verse"
-              aria-label="Next Verse"
+              onClick={
+                isFullSurahMode
+                  ? () =>
+                      onSeekAudio(
+                        audioProgress.duration > 0
+                          ? Math.min(audioProgress.duration, audioProgress.currentTime + 15)
+                          : audioProgress.currentTime + 15
+                      )
+                  : onNextAyah
+              }
+              disabled={
+                !isFullSurahMode && activeAyahNumber >= surahDetail.totalAyahs && surahDetail.number >= 114
+              }
+              className="min-h-11 min-w-11 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 transition flex items-center justify-center gap-0.5"
+              title={isFullSurahMode ? "Forward 15 seconds" : "Next Verse"}
+              aria-label={isFullSurahMode ? "Forward 15 seconds" : "Next Verse"}
             >
+              {isFullSurahMode && <span className="text-[10px] font-mono">15s</span>}
               <SkipForward className="w-4 h-4" />
             </button>
           </div>

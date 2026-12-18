@@ -47,6 +47,7 @@ export interface AyahItem {
   textTajweed?: string;
   textTransliteration?: string;
   audioUrl?: string;
+  page?: number;
 }
 
 export interface SurahDetail extends SurahMeta {
@@ -184,6 +185,7 @@ export interface QuranBookmark {
   surahArabic?: string;
   ayahNumber: number;
   textPreview?: string;
+  folder?: string;
   timestamp: number;
 }
 
@@ -238,6 +240,37 @@ export interface HomeMasjidConfig {
     jumuah: string;
   };
 }
+
+// Phase 8: Deep Quran Study Suite (Word-by-Word, Verse Notes, Full-Text Search, Auto-Scroll)
+export interface QuranWordByWordItem {
+  position: number;
+  textUthmani: string;
+  transliteration: string;
+  translation: string;
+  audioUrl: string | null;
+}
+
+export type QuranVerseWordsMap = Record<number, QuranWordByWordItem[]>;
+
+export interface QuranVerseNote {
+  surahNumber: number;
+  ayahNumber: number;
+  surahName?: string;
+  text: string;
+  updatedAt: number;
+}
+
+export interface QuranSearchHit {
+  surahNumber: number;
+  surahName: string;
+  surahArabic: string;
+  ayahNumber: number;
+  textArabic?: string;
+  textEnglish: string;
+  source: "reference" | "offline" | "online";
+}
+
+export type AutoScrollPace = "off" | "slow" | "medium" | "fast";
 
 
 

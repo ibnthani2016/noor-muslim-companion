@@ -614,3 +614,36 @@ Following the `/grill-me` design alignment for Noor's 9-area enhancement roadmap
 
 #### Verification
 - 19/19 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, and 57/57 live headless Edge 390px mobile E2E checks passing with 0 console errors and 0 page errors.
+
+
+---
+
+### [DEC-025] Phase 8: Deep Quran & Study Suite (Offline Storage Manager, Hifdh Delay, Full-Text Search, Bookmark Folders & Notes, Madani Pages, Word-by-Word & Haram Taraweeh)
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #phase-8 #quran #hifdh #offline-pwa #word-by-word #search #madani-mushaf
+
+#### Context & Problem Statement
+Following the approved Phase 8 blueprint for Area 2 (Quran Reader & Study Suite), users needed richer offline storage controls, adjustable pause intervals for memorization repetition, full-text verse search that works both online and offline, organized bookmarks with private study notes, canonical Madani 604-page markers, hands-free reading scroll, optional word-by-word meanings without breaking Arabic Tajweed cursive joins, and authentic full-Surah playback for Sheikh Ali Jaber's Haram Taraweeh recordings.
+
+#### Decision
+1. **Pure Study Utilities & IndexedDB Prefix Scanning:**
+   - Created [`src/utils/quranStudy.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/quranStudy.ts) for `Surah:Ayah` reference parsing, diacritic-insensitive Arabic normalization, local offline verse search, Hifdh delay clamping (`0..10s`), Auto-Scroll pacing, Madani 604-page lookup, bookmark folder normalization, private note persistence (`noor_quran_notes_v1`), and Quran.com v4 word-by-word parsing.
+   - Added `idbGetAllByPrefix` in [`src/utils/offlineDb.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/offlineDb.ts) so offline verse search scans all locally cached Surahs in IndexedDB while excluding bulky `noor_wbw_` caches from portable JSON backups.
+2. **Downloads & Storage Manager (`ReaderSettingsSheet.tsx`, `audioCache.ts`, `quranData.ts`):**
+   - Surfaced live CacheStorage audio size (`getAudioCacheStorageUsage`) and per-Surah breakdown (`getCachedSurahsBreakdown`) with per-Surah delete and Clear All Audio.
+   - Added 1-tap cancellable **Download Juz 30 Audio** (`downloadJuz30Audio`) and **Download All 114 Surahs Text Offline (~6 MB)** (`downloadAllSurahsTextOffline`) with live progress bars.
+3. **Hifdh Repeat-Delay Slider, Full-Text Search, Folders & Notes:**
+   - Exposed `hifzDelaySeconds` (`0s..10s`) inside the Hifdh Tools tab of [`src/components/ReaderSettingsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/ReaderSettingsSheet.tsx), persisted in `noor_hifz_delay_seconds`.
+   - Added a **Verses Search** mode on [`src/components/QuranReader.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/QuranReader.tsx) that surfaces instant offline IndexedDB matches first and merges AlQuran.cloud full-Quran online results in parallel, plus direct `Surah:Ayah` jumps.
+   - Upgraded Saved Verses with Bookmark Folders (`All`, `Duas`, `Memorizing`, `Reflections`, plus custom folders under `noor_quran_bookmark_folders_v1`) and private per-verse reflection notes (`noor_quran_notes_v1`) editable inline in both Card and Mushaf views.
+4. **Madani 604-Page Markers, Hands-Free Auto-Scroll, Opt-in Word-by-Word & Haram Taraweeh:**
+   - Cached AlQuran.cloud canonical `page` numbers (`1..604`) alongside Surah data and rendered Madani page dividers and badges in [`src/components/quran/QuranVerseCard.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranVerseCard.tsx) and [`src/components/quran/QuranMushafView.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranMushafView.tsx).
+   - Added hands-free silent reading Auto-Scroll (`Off / Slow / Medium / Fast`, `noor_quran_autoscroll_pace`) via `requestAnimationFrame` with automatic touch/wheel pause and toolbar quick-cycle control ([`src/components/quran/QuranToolbar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranToolbar.tsx)).
+   - Added opt-in **Word-by-Word Meaning & Audio** (`noor_quran_wbw_enabled`, OFF by default to keep cursive Tajweed intact), backed by Quran.com v4 API cached permanently in IndexedDB (`noor_wbw_v1_*`).
+   - Distinguished `ali_jaber_haram` (`playbackMode: "full-surah"`) from `ali_jaber` Studio Murattal with a dedicated interactive seekable scrub bar and `-15s / +15s` transport controls in [`src/components/quran/QuranAudioBar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranAudioBar.tsx).
+
+#### Verification
+- 24/24 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, and 69/69 live headless Edge 390px mobile E2E checks passing with 0 console errors, 0 page errors, and 0 horizontal overflows.

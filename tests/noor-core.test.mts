@@ -23,10 +23,26 @@ import {
   stripLeadingBismillah,
   toArabicIndicDigits,
   getAyahAudioUrl,
+  getSurahAudioUrl,
+  isFullSurahReciter,
+  OFFLINE_SURAHS,
   SURAH_LIST,
   JUZ_DATA,
   isSurahInJuz,
 } from "@/data/quranData";
+import {
+  autoScrollPixelsPerSecond,
+  clampHifzDelay,
+  getAyahMadaniPage,
+  getNoteKey,
+  normalizeArabicForSearch,
+  normalizeBookmarkFolder,
+  parseQuranComWordsResponse,
+  parseVerseReference,
+  resolveQuranComAudioUrl,
+  searchOfflineAyahCollection,
+  upsertVerseNote,
+} from "@/utils/quranStudy";
 import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
 import { CURATED_MEDIA } from "@/data/mediaData";
 import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
@@ -285,7 +301,9 @@ describe("Portable JSON Backup Validation", () => {
 
   it("exports and restores only safe noor_ preference keys while excluding bulky surah caches", () => {
     store.set("noor_method", "Egyptian");
+    store.set("noor_quran_notes_v1", JSON.stringify({ "1:1": { surahNumber: 1, ayahNumber: 1, text: "Test", updatedAt: 1 } }));
     store.set("noor_surah_text_v2_18", "huge-cached-text");
+    store.set("noor_wbw_v1_1", "huge-wbw-cache");
     store.set("unrelated_token", "secret");
 
     const exported = exportNoorBackupJson();
@@ -294,12 +312,15 @@ describe("Portable JSON Backup Validation", () => {
     const injectedPayload = JSON.parse(exported);
     injectedPayload.entries.unrelated_key = "ignored";
     injectedPayload.entries.noor_surah_text_v2_1 = "ignored";
+    injectedPayload.entries.noor_wbw_v1_2 = "ignored";
 
     const result = importNoorBackupJson(JSON.stringify(injectedPayload));
-    assert.equal(result.restoredKeys, 1);
+    assert.equal(result.restoredKeys, 2);
     assert.equal(store.get("noor_method"), "Egyptian");
+    assert.ok(store.has("noor_quran_notes_v1"));
     assert.equal(store.has("unrelated_key"), false);
     assert.equal(store.has("noor_surah_text_v2_1"), false);
+    assert.equal(store.has("noor_wbw_v1_2"), false);
   });
 });
 
@@ -389,5 +410,103 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
     for (const v of mp3Voices) {
       assert.match(v.url || "", /^https:\/\/www\.islamcan\.com\/audio\/adhan\/azan\d\.mp3$/);
     }
+  });
+});
+
+describe("Phase 8 Deep Quran & Study Suite (Search, Notes, Madani Pages, Word-by-Word, Hifdh & Haram Taraweeh)", () => {
+  it("parses valid Surah:Ayah references and rejects out-of-bounds references", () => {
+    assert.deepEqual(parseVerseReference("2:255"), { surah: 2, ayah: 255 });
+    assert.deepEqual(parseVerseReference("Surah 18:10"), { surah: 18, ayah: 10 });
+    assert.deepEqual(parseVerseReference("112 4"), { surah: 112, ayah: 4 });
+    assert.equal(parseVerseReference("1:8"), null); // Al-Fatihah only has 7 ayahs
+    assert.equal(parseVerseReference("115:1"), null); // Only 114 surahs
+    assert.equal(parseVerseReference("mercy"), null);
+  });
+
+  it("performs diacritic-insensitive Arabic and English offline verse search across local Surahs", () => {
+    assert.equal(normalizeArabicForSearch("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"), "بسم الله الرحمن الرحيم");
+    assert.equal(normalizeArabicForSearch("قُلْ هُوَ اللَّهُ أَحَدٌ"), "قل هو الله احد");
+
+    const localEntries = Object.entries(OFFLINE_SURAHS).map(([s, ayahs]) => ({
+      surahNumber: parseInt(s, 10),
+      ayahs,
+    }));
+
+    const englishHits = searchOfflineAyahCollection("Eternal Refuge", localEntries);
+    assert.ok(englishHits.some((h) => h.surahNumber === 112 && h.ayahNumber === 2 && h.source === "offline"));
+
+    const arabicHits = searchOfflineAyahCollection("الله الصمد", localEntries);
+    assert.ok(arabicHits.some((h) => h.surahNumber === 112 && h.ayahNumber === 2));
+
+    const refHits = searchOfflineAyahCollection("2:255", localEntries);
+    assert.equal(refHits[0]?.surahNumber, 2);
+    assert.equal(refHits[0]?.ayahNumber, 255);
+    assert.equal(refHits[0]?.source, "reference");
+  });
+
+  it("manages Hifdh repeat delay, Auto-Scroll speed, Madani 604-page markers, bookmark folders, and private notes", () => {
+    assert.equal(clampHifzDelay(-3), 0);
+    assert.equal(clampHifzDelay(4.6), 5);
+    assert.equal(clampHifzDelay(25), 10);
+
+    assert.equal(autoScrollPixelsPerSecond("off"), 0);
+    assert.ok(autoScrollPixelsPerSecond("slow") > 0);
+    assert.ok(autoScrollPixelsPerSecond("fast") > autoScrollPixelsPerSecond("medium"));
+
+    assert.equal(getAyahMadaniPage(1, { page: undefined }), 1);
+    assert.equal(getAyahMadaniPage(112, { page: undefined }), 604);
+    assert.equal(getAyahMadaniPage(2, { page: 42 }), 42);
+
+    assert.equal(normalizeBookmarkFolder("  Duas  "), "Duas");
+    assert.equal(normalizeBookmarkFolder("   "), "General");
+
+    const notes1 = upsertVerseNote({}, 2, 255, "  Ayat al-Kursi nightly protection  ", "Al-Baqarah", 1000);
+    assert.equal(notes1[getNoteKey(2, 255)]?.text, "Ayat al-Kursi nightly protection");
+    const notes2 = upsertVerseNote(notes1, 2, 255, "   ", "Al-Baqarah", 2000);
+    assert.equal(notes2[getNoteKey(2, 255)], undefined);
+  });
+
+  it("parses Quran.com v4 Word-by-Word payload and resolves word audio URLs", () => {
+    assert.equal(
+      resolveQuranComAudioUrl("wbw/001_001_001.mp3"),
+      "https://audio.qurancdn.com/wbw/001_001_001.mp3"
+    );
+    const parsed = parseQuranComWordsResponse({
+      verses: [
+        {
+          verse_number: 1,
+          words: [
+            {
+              position: 1,
+              char_type_name: "word",
+              text_uthmani: "بِسْمِ",
+              audio_url: "wbw/001_001_001.mp3",
+              translation: { text: "In (the) name" },
+              transliteration: { text: "bis'mi" },
+            },
+            {
+              position: 2,
+              char_type_name: "end",
+              text_uthmani: "١",
+              audio_url: null,
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(parsed[1]?.length, 1);
+    assert.equal(parsed[1][0].textUthmani, "بِسْمِ");
+    assert.equal(parsed[1][0].translation, "In (the) name");
+    assert.equal(parsed[1][0].audioUrl, "https://audio.qurancdn.com/wbw/001_001_001.mp3");
+  });
+
+  it("distinguishes Ali Jaber (Haram Taraweeh) full-Surah playback from Ali Jaber (Studio) Murattal", () => {
+    assert.equal(isFullSurahReciter("ali_jaber_haram"), true);
+    assert.equal(isFullSurahReciter("ali_jaber"), false);
+    assert.equal(isFullSurahReciter("alafasy"), false);
+    assert.equal(
+      getSurahAudioUrl(18, "ali_jaber_haram"),
+      "https://archive.org/download/ali-jaber_202205/018.mp3"
+    );
   });
 });

@@ -3,7 +3,13 @@
  * Uses browser Cache Storage API to store & retrieve EveryAyah verse audio files offline.
  */
 
-import { getAyahAudioUrl } from "@/data/quranData";
+import {
+  getAyahAudioUrl,
+  getSurahAudioUrl,
+  isFullSurahReciter,
+  RECITERS,
+  SURAH_LIST,
+} from "@/data/quranData";
 
 export const AUDIO_CACHE_NAME = "noor-quran-audio-v1";
 
@@ -67,6 +73,15 @@ export async function getSurahCacheStatus(
 
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
+    if (isFullSurahReciter(reciterId)) {
+      const fullUrl = getSurahAudioUrl(surahNumber, reciterId);
+      const match = await cache.match(fullUrl);
+      return {
+        cachedCount: match ? 1 : 0,
+        totalAyahs: 1,
+        isFullyCached: Boolean(match),
+      };
+    }
     let cachedCount = 0;
     const startAyah = (surahNumber !== 9 && surahNumber !== 1) ? 0 : 1;
     const expectedTotal = hasBismillah(surahNumber) ? totalAyahs + 1 : totalAyahs;
@@ -107,6 +122,26 @@ export async function downloadSurahAudio(
 
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
+    if (isFullSurahReciter(reciterId)) {
+      const fullUrl = getSurahAudioUrl(surahNumber, reciterId);
+      const existing = await cache.match(fullUrl);
+      if (existing) {
+        onProgress?.(1, 1);
+        return { success: true, downloaded: 1, failed: 0 };
+      }
+      try {
+        const res = await fetch(fullUrl, { mode: "cors" });
+        if (res.ok) {
+          await cache.put(fullUrl, res.clone());
+          onProgress?.(1, 1);
+          return { success: true, downloaded: 1, failed: 0 };
+        }
+      } catch {
+        // Archive.org may disallow CORS blob caching in some browsers
+      }
+      onProgress?.(1, 1);
+      return { success: false, downloaded: 0, failed: 1 };
+    }
     let processed = 0;
     let cachedCount = 0;
     let failedCount = 0;
@@ -175,6 +210,11 @@ export async function deleteSurahAudio(
 
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
+    if (isFullSurahReciter(reciterId)) {
+      const fullUrl = getSurahAudioUrl(surahNumber, reciterId);
+      await cache.delete(fullUrl);
+      return true;
+    }
     const startAyah = hasBismillah(surahNumber) ? 0 : 1;
     for (let ayah = startAyah; ayah <= totalAyahs; ayah++) {
       const url = getAyahAudioUrl(surahNumber, ayah, reciterId);
@@ -254,14 +294,155 @@ export async function getCachedSurahMap(): Promise<Record<number, boolean>> {
     const requests = await cache.keys();
     const map: Record<number, boolean> = {};
     for (const req of requests) {
-      const match = req.url.match(/\/(\d{3})\d{3}\.mp3$/);
+      const match = req.url.match(/\/(\d{3})\d{3}\.mp3$/) || req.url.match(/\/(\d{3})\.mp3$/);
       if (match) {
         const surahNum = parseInt(match[1], 10);
-        map[surahNum] = true;
+        if (surahNum >= 1 && surahNum <= 114) {
+          map[surahNum] = true;
+        }
       }
     }
     return map;
   } catch {
     return {};
   }
+}
+
+export interface CachedSurahAudioEntry {
+  key: string;
+  surahNumber: number;
+  surahName: string;
+  reciterId: string;
+  reciterName: string;
+  trackCount: number;
+  bytes: number;
+  formattedSize: string;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes > 0) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return "0 KB";
+}
+
+/**
+ * Group all cached Quran audio files by (reciter, surah) with exact size for the Downloads Manager.
+ */
+export async function getCachedSurahsBreakdown(): Promise<CachedSurahAudioEntry[]> {
+  if (!isCacheStorageAvailable()) return [];
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const requests = await cache.keys();
+    const grouped = new Map<
+      string,
+      { surahNumber: number; reciterId: string; reciterName: string; trackCount: number; bytes: number }
+    >();
+
+    for (const req of requests) {
+      const ayahMatch = req.url.match(/\/data\/([^/]+)\/(\d{3})\d{3}\.mp3$/);
+      const fullMatch = req.url.match(/ali-jaber_202205\/(\d{3})\.mp3$/);
+      let surahNumber = 0;
+      let reciterId = "alafasy";
+      let reciterName = "Saved Qari";
+
+      if (ayahMatch) {
+        const folder = ayahMatch[1];
+        surahNumber = parseInt(ayahMatch[2], 10);
+        const reciter = RECITERS.find((r) => r.everyAyahFolder === folder && r.playbackMode !== "full-surah");
+        if (reciter) {
+          reciterId = reciter.id;
+          reciterName = reciter.name;
+        } else {
+          reciterId = folder;
+          reciterName = folder.replace(/_/g, " ");
+        }
+      } else if (fullMatch) {
+        surahNumber = parseInt(fullMatch[1], 10);
+        reciterId = "ali_jaber_haram";
+        reciterName = "Ali Jaber (Haram Taraweeh)";
+      } else {
+        continue;
+      }
+
+      if (surahNumber < 1 || surahNumber > 114) continue;
+      let bytes = 0;
+      try {
+        const res = await cache.match(req);
+        if (res) {
+          const blob = await res.blob();
+          bytes = blob.size;
+        }
+      } catch {
+        // Ignore individual blob read error
+      }
+
+      const key = `${reciterId}:${surahNumber}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.trackCount += 1;
+        existing.bytes += bytes;
+      } else {
+        grouped.set(key, {
+          surahNumber,
+          reciterId,
+          reciterName,
+          trackCount: 1,
+          bytes,
+        });
+      }
+    }
+
+    return Array.from(grouped.entries())
+      .map(([key, item]) => {
+        const meta = SURAH_LIST[item.surahNumber - 1];
+        return {
+          key,
+          surahNumber: item.surahNumber,
+          surahName: meta?.transliteration || `Surah ${item.surahNumber}`,
+          reciterId: item.reciterId,
+          reciterName: item.reciterName,
+          trackCount: item.trackCount,
+          bytes: item.bytes,
+          formattedSize: formatBytes(item.bytes),
+        };
+      })
+      .sort((a, b) => a.surahNumber - b.surahNumber || a.reciterName.localeCompare(b.reciterName));
+  } catch (error) {
+    console.warn("[AudioCache] Error building cached surahs breakdown:", error);
+    return [];
+  }
+}
+
+/**
+ * Download all 37 Surahs of Juz 30 (Surahs 78 An-Naba through 114 An-Nas) for the selected Qari.
+ */
+export async function downloadJuz30Audio(
+  reciterId: string,
+  onProgress?: (completedSurahs: number, totalSurahs: number, currentSurahName: string) => void,
+  signal?: AbortSignal
+): Promise<{ completedSurahs: number; failedSurahs: number; aborted: boolean }> {
+  const juz30Surahs = SURAH_LIST.filter((s) => s.number >= 78 && s.number <= 114);
+  let completedSurahs = 0;
+  let failedSurahs = 0;
+
+  for (let i = 0; i < juz30Surahs.length; i++) {
+    if (signal?.aborted) {
+      return { completedSurahs, failedSurahs, aborted: true };
+    }
+    const surah = juz30Surahs[i];
+    onProgress?.(i, juz30Surahs.length, surah.transliteration);
+    const res = await downloadSurahAudio(surah.number, surah.totalAyahs, reciterId);
+    if (res.success || res.downloaded > 0) {
+      completedSurahs++;
+    } else {
+      failedSurahs++;
+    }
+    onProgress?.(i + 1, juz30Surahs.length, surah.transliteration);
+  }
+
+  return { completedSurahs, failedSurahs, aborted: Boolean(signal?.aborted) };
 }

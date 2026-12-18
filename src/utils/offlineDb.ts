@@ -78,6 +78,50 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
   }
 }
 
+export async function idbGetAllByPrefix<T>(
+  prefix: string
+): Promise<Array<{ key: string; value: T }>> {
+  try {
+    const db = await openDb();
+    return await new Promise<Array<{ key: string; value: T }>>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const store = tx.objectStore(STORE_NAME);
+      const results: Array<{ key: string; value: T }> = [];
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve(results);
+          return;
+        }
+        const keyStr = String(cursor.key);
+        if (keyStr.startsWith(prefix)) {
+          results.push({ key: keyStr, value: cursor.value as T });
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    if (typeof window === "undefined") return [];
+    const results: Array<{ key: string; value: T }> = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            results.push({ key, value: JSON.parse(raw) as T });
+          }
+        } catch {
+          // Ignore malformed entries
+        }
+      }
+    }
+    return results;
+  }
+}
+
 /**
  * Request persistent browser storage so mobile OS / WebKit ITP avoids evicting offline Quran & streaks
  */
@@ -114,7 +158,8 @@ export function exportNoorBackupJson(): string {
         key &&
         key.startsWith("noor_") &&
         !key.startsWith("noor_surah_text_") &&
-        !key.startsWith("noor_tafsir_")
+        !key.startsWith("noor_tafsir_") &&
+        !key.startsWith("noor_wbw_")
       ) {
         const val = localStorage.getItem(key);
         if (val !== null) {
@@ -167,6 +212,7 @@ export function importNoorBackupJson(rawJson: string): { restoredKeys: number } 
         key.startsWith("noor_") &&
         !key.startsWith("noor_surah_text_") &&
         !key.startsWith("noor_tafsir_") &&
+        !key.startsWith("noor_wbw_") &&
         typeof value === "string" &&
         value.length <= MAX_VALUE_CHARS
       ) {

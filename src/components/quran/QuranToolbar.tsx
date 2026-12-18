@@ -3,6 +3,7 @@
 import React from "react";
 import {
   ArabicScriptType,
+  AutoScrollPace,
   QuranReadingMode,
   SurahDetail,
 } from "@/types";
@@ -13,6 +14,7 @@ import {
   ChevronRight,
   GraduationCap,
   Layers,
+  ScrollText,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -27,12 +29,14 @@ interface QuranToolbarProps {
   rangeLoopEnabled: boolean;
   rangeStartAyah: number;
   rangeEndAyah: number;
+  autoScrollPace: AutoScrollPace;
   onMinimize: () => void;
   onClose: () => void;
   onAdvanceSurah: (targetSurah: number, autoStart: boolean) => void;
   onChangeReadingMode: (mode: QuranReadingMode) => void;
   onToggleTajweed: () => void;
   onToggleHifdh: () => void;
+  onCycleAutoScrollPace: () => void;
   onOpenOptions: () => void;
 }
 
@@ -47,12 +51,14 @@ export const QuranToolbar: React.FC<QuranToolbarProps> = React.memo(
     rangeLoopEnabled,
     rangeStartAyah,
     rangeEndAyah,
+    autoScrollPace,
     onMinimize,
     onClose,
     onAdvanceSurah,
     onChangeReadingMode,
     onToggleTajweed,
     onToggleHifdh,
+    onCycleAutoScrollPace,
     onOpenOptions,
   }) => {
     return (
@@ -158,6 +164,22 @@ export const QuranToolbar: React.FC<QuranToolbarProps> = React.memo(
             aria-label="Toggle Hifdh Blur Mode"
           >
             <GraduationCap className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={onCycleAutoScrollPace}
+            className={`inline-flex items-center justify-center gap-1 min-h-11 px-2.5 py-1.5 rounded-xl border text-xs font-semibold active:scale-95 transition ${
+              autoScrollPace !== "off"
+                ? "bg-teal-500/20 border-teal-400 text-teal-300"
+                : "hidden md:inline-flex bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white"
+            }`}
+            title="Cycle hands-free reading auto-scroll speed (Off / Slow / Medium / Fast)"
+            aria-label={`Hands-free auto-scroll: ${autoScrollPace}`}
+          >
+            <ScrollText className="w-4 h-4 shrink-0" />
+            <span className="capitalize">
+              {autoScrollPace === "off" ? "Scroll" : autoScrollPace}
+            </span>
           </button>
 
           <button
