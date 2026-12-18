@@ -66,6 +66,7 @@ export const AdhkarTasbih: React.FC = () => {
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const audioCtxRef = useRef<AudioContext | null>(null);
   const pointerHandledRef = useRef<boolean>(false);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Date-keyed Adhkar completion history: { "YYYY-MM-DD": { "m-1": 1, ... } }
   const [dailyAdhkarHistory, setDailyAdhkarHistory] = useState<
@@ -132,7 +133,20 @@ export const AdhkarTasbih: React.FC = () => {
 
   useEffect(() => {
     setDeckIndex(0);
-  }, [activeTab]);
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  }, [activeTab, viewMode]);
+
+  useEffect(() => {
+    if (!isEyesFreeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsEyesFreeOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isEyesFreeOpen]);
 
   const handleToggleViewMode = (nextMode: "deck" | "list") => {
     setViewMode(nextMode);
@@ -234,16 +248,19 @@ export const AdhkarTasbih: React.FC = () => {
           (item, idx) => idx > currentIndex && (updatedToday[item.id] || 0) < item.targetCount
         );
 
+        if (autoAdvanceTimerRef.current) {
+          clearTimeout(autoAdvanceTimerRef.current);
+        }
         if (viewMode === "deck") {
           if (nextIncompleteIdx !== -1) {
-            setTimeout(() => setDeckIndex(nextIncompleteIdx), 240);
+            autoAdvanceTimerRef.current = setTimeout(() => setDeckIndex(nextIncompleteIdx), 240);
           } else if (currentIndex < activeList.length - 1) {
-            setTimeout(() => setDeckIndex(currentIndex + 1), 240);
+            autoAdvanceTimerRef.current = setTimeout(() => setDeckIndex(currentIndex + 1), 240);
           }
         } else if (nextIncompleteIdx !== -1) {
           const nextItem = activeList[nextIncompleteIdx];
           if (nextItem && cardRefs.current[nextItem.id]) {
-            setTimeout(() => {
+            autoAdvanceTimerRef.current = setTimeout(() => {
               cardRefs.current[nextItem.id]?.scrollIntoView({
                 behavior: "smooth",
                 block: "center",
@@ -301,6 +318,9 @@ export const AdhkarTasbih: React.FC = () => {
   const handleTasbihPointerDown = () => {
     pointerHandledRef.current = true;
     triggerTasbihIncrement();
+    setTimeout(() => {
+      pointerHandledRef.current = false;
+    }, 350);
   };
 
   const handleTasbihKeyClick = () => {
@@ -590,17 +610,7 @@ export const AdhkarTasbih: React.FC = () => {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onPointerDown={() => {
-                          pointerHandledRef.current = true;
-                          incrementDhikr(activeDeckCard);
-                        }}
-                        onClick={() => {
-                          if (pointerHandledRef.current) {
-                            pointerHandledRef.current = false;
-                            return;
-                          }
-                          incrementDhikr(activeDeckCard);
-                        }}
+                        onClick={() => incrementDhikr(activeDeckCard)}
                         disabled={done}
                         className={`flex-1 min-h-[60px] rounded-2xl font-bold text-base flex items-center justify-center gap-2.5 transition active:scale-[0.98] ${
                           done
@@ -704,17 +714,7 @@ export const AdhkarTasbih: React.FC = () => {
                       </div>
 
                       <button
-                        onPointerDown={() => {
-                          pointerHandledRef.current = true;
-                          incrementDhikr(dhikr);
-                        }}
-                        onClick={() => {
-                          if (pointerHandledRef.current) {
-                            pointerHandledRef.current = false;
-                            return;
-                          }
-                          incrementDhikr(dhikr);
-                        }}
+                        onClick={() => incrementDhikr(dhikr)}
                         disabled={isCompleted}
                         className={`w-full min-h-[48px] py-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] ${
                           isCompleted
@@ -750,7 +750,7 @@ export const AdhkarTasbih: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Eyes-Free Fullscreen Tasbih Counter"
-          className="fixed inset-0 z-[75] bg-black text-white flex flex-col justify-between safe-area-pt safe-area-pb select-none"
+          className="preserve-dark fixed inset-0 z-[75] bg-black text-white flex flex-col justify-between safe-area-pt safe-area-pb select-none"
         >
           <div className="px-5 py-3 flex items-center justify-between border-b border-white/10">
             <div>

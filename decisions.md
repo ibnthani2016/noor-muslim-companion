@@ -682,3 +682,27 @@ A full Lighthouse 12 and live mobile/desktop browser audit surfaced:
 #### Consequences & Trade-offs
 - **Positive:** Massive reduction in initial font and JS boot payload, intact Arabic cursive ligatures in Tajweed Mushaf/Cards views, responsive 390 px Quran reader, and automated CI regression checks without adding third-party test dependencies.
 - **Negative / Risks:** Optional calligraphy fonts (`Scheherazade New`, `Noto Nastaliq`, `Noto Naskh`, `Cairo`) download on first selection in Reader Settings rather than at app boot; `display: "swap"` ensures readable fallback Arabic while the chosen font caches.
+
+
+---
+
+### [DEC-023] Full Section-by-Section Functional Walkthrough & Cross-Module Reliability Fixes
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #bugfix #audio #quran #media-hub #card-studio #theme #zakat #adhkar #calendar #testing
+
+#### Context & Problem Statement
+A comprehensive code walkthrough paired with live automated headless browser verification across every section and subsection uncovered broken external media/audio endpoints, theme contrast regressions, Juz boundary gaps, and subtle state/interaction bugs:
+1. **Prayer Times Athan Preview & Cleanup:** `https://cdn.islamic.network/athan/audio/1.mp3` returned HTTP 403, breaking Athan preview completely; switching tabs did not stop active Athan audio. GPS errors in `usePrayerTimes.ts` failed silently with no toast.
+2. **Media Hub:** All 8 curated YouTube IDs in `src/data/mediaData.ts` returned HTTP 404; Audio-Only mode used a hidden 1x1 `opacity-0` iframe blocked on mobile browsers; the modal lacked Escape/backdrop dismissal; favoriting items had no Saved filter tab.
+3. **Quran Reader, Juz Filter & Khatmah:** `SURAH_LIST` lacked entries starting in Juz 2 (`2:142`) and Juz 5 (`4:24`), causing Juz 2/5 filters to show 0 Surahs and Khatmah cards to fall back to Al-Fatihah. Opening a Surah from the grid passed `ayahNum = 1`, skipping Opening Bismillah (`0`). Quick-jumping with `autoPlay` played Bismillah instead of the target Ayah and was a no-op when the Surah was already loaded. Switching Qari while paused kept streaming the previous Qari. Offline playback errors caused an infinite skip loop, and `downloadSurahAudio` reported `success: true` even when all fetches failed. Browse controls overflowed 390 px mobile viewports (`417 px`). Tajweed rule `'a'` (Idgham with Ghunnah) was missing.
+4. **Card Studio:** Canvas 2D referenced literal font names (`'Amiri'`, `'Cairo'`) instead of resolving Next.js hashed `next/font/google` CSS variables, so all 5 Arabic calligraphy styles rendered identical fallback serif; Story (9:16) preview stretched horizontally; RTL direction and explicit line breaks were not preserved.
+5. **Dawn-Light Theme, Adhkar, Zakat, Qibla, Calendar & Settings:** `dawn-light` CSS forced `.text-white` to dark `#0f172a` even inside Eyes-Free OLED Tasbih (`bg-black`), solid `emerald-700` buttons, and unlisted slate opacity backgrounds. Adhkar's `onPointerDown` handler got `pointerHandledRef` stuck after completing a card and triggered counts on scroll touch in List mode. `ZakatCalculator` could overwrite saved state on mount before hydration completed. `QiblaCompass` spun 359 degrees across North (`0/359` wrap). `SettingsModal` and `notifications.ts` had mismatched Adhkar reminder timings and non-disabled sub-toggles.
+
+#### Decision
+- Fixed all identified root causes across Prayer Times, Quran Reader, Khatmah, Audio Cache, Tajweed, Adhkar/Tasbih, Qibla, Hijri Calendar, Zakat, Card Studio, Media Hub, Onboarding, Settings, PWA Manager, Service Worker (`noor-app-shell-v3`), and ESLint config (`android/**`, `ios/**` ignored).
+- Replaced all 8 Media Hub videos with HTTP-200 verified official YouTube embeds (`youtube-nocookie.com`) plus direct YouTube fallback links and a Saved filter tab.
+- Replaced Athan preview with verified HTTP-200 audio + secondary fallback + unmount cleanup.
+- Added canonical 30-Juz boundaries (`JUZ_DATA` and `isSurahInJuz`) and regression unit tests in `tests/noor-core.test.mts`.

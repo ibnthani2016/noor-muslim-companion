@@ -299,6 +299,14 @@ export default function Home() {
     }
   };
 
+  const handleSelectCity = (loc: typeof location) => {
+    setLocation(loc);
+    setShowSetupPrompt(false);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_onboarding_v1_done", "true");
+    }
+  };
+
   const showMiniPlayer =
     miniAudio.hasSession && (activeTab !== "quran" || !miniAudio.isReaderOpen);
 
@@ -323,7 +331,10 @@ export default function Home() {
       <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} />
 
       {/* Offline Indicator & Mobile Home-Screen Install Helper */}
-      <PwaManager />
+      <PwaManager
+        hasMiniPlayer={showMiniPlayer}
+        suppressInstallPill={showSetupPrompt || isOnboardingOpen}
+      />
 
       {/* Main Container */}
       <main
@@ -396,11 +407,15 @@ export default function Home() {
 
       {/* Non-Blocking First-Visit Location Setup Toast Pill (opens OnboardingSheet on tap, zero CLS) */}
       {showSetupPrompt && !isOnboardingOpen && (
-        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 sm:left-5 sm:right-auto sm:max-w-sm z-30">
+        <div
+          className={`fixed left-3 right-3 sm:left-5 sm:right-auto sm:max-w-sm z-30 transition-all ${
+            showMiniPlayer ? "bottom-36 md:bottom-24" : "bottom-20 md:bottom-5"
+          }`}
+        >
           <div className="rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-emerald-500/40 px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-2xl">
             <div className="min-w-0">
               <p className="text-xs font-bold text-white truncate">Set your local prayer city</p>
-              <p className="text-[11px] text-slate-300 truncate">Currently showing Makkah defaults</p>
+              <p className="text-[11px] text-slate-300 truncate">Currently showing {location.city} defaults</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -434,7 +449,7 @@ export default function Home() {
           isOpen={isOnboardingOpen}
           onClose={() => setIsOnboardingOpen(false)}
           location={location}
-          onSelectCity={setLocation}
+          onSelectCity={handleSelectCity}
           onRefreshLocation={refreshLocation}
           isLocating={isLocating}
           method={method}
@@ -454,7 +469,7 @@ export default function Home() {
           madhab={madhab}
           onChangeMadhab={setMadhab}
           location={location}
-          onSelectCity={setLocation}
+          onSelectCity={handleSelectCity}
           notificationSettings={notificationSettings}
           onUpdateNotifications={handleUpdateNotifications}
           prayerOffsets={prayerOffsets}

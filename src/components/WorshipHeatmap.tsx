@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { DailySalahRecord } from "@/types";
 
 interface WorshipHeatmapProps {
@@ -11,8 +11,33 @@ const OBLIGATORY_KEYS = ["fajr", "dhuhr", "asr", "maghrib", "isha"] as const;
 
 export const WorshipHeatmap: React.FC<WorshipHeatmapProps> = ({ salahHistory }) => {
   const [rangeDays, setRangeDays] = useState<28 | 84>(28);
+  const [mountedRevision, setMountedRevision] = useState(0);
+
+  useEffect(() => {
+    setMountedRevision((v) => v + 1);
+    const onProgress = () => setMountedRevision((v) => v + 1);
+    window.addEventListener("noor:quran-progress", onProgress);
+    return () => window.removeEventListener("noor:quran-progress", onProgress);
+  }, []);
 
   const { cells, fullSalahDays, quranActiveDays, adhkarActiveDays } = useMemo(() => {
+    if (mountedRevision === 0) {
+      return {
+        cells: Array.from({ length: rangeDays }, (_, i) => ({
+          dateKey: `placeholder-${i}`,
+          label: "",
+          salahCount: 0,
+          excused: false,
+          quranAyahs: 0,
+          adhkarCount: 0,
+          level: 0 as const,
+        })),
+        fullSalahDays: 0,
+        quranActiveDays: 0,
+        adhkarActiveDays: 0,
+      };
+    }
+
     let quranMap: Record<string, number> = {};
     let adhkarMap: Record<string, Record<string, number>> = {};
 
@@ -95,7 +120,7 @@ export const WorshipHeatmap: React.FC<WorshipHeatmapProps> = ({ salahHistory }) 
       quranActiveDays: qDays,
       adhkarActiveDays: aDays,
     };
-  }, [salahHistory, rangeDays]);
+  }, [salahHistory, rangeDays, mountedRevision]);
 
   const getCellClass = (level: 0 | 1 | 2 | 3 | 4, excused: boolean) => {
     if (excused) return "bg-teal-500/45 border-teal-400/50";

@@ -20,6 +20,7 @@ import {
   HighLatitudeRuleKey,
 } from "@/types";
 import { formatHijriDate } from "@/utils/hijri";
+import { showToast } from "@/components/ToastHost";
 
 const MAKKAH_DEFAULT_LOCATION: LocationCoords = {
   city: "Makkah",
@@ -159,7 +160,7 @@ export function usePrayerTimes() {
   // Compute sunnah times (Midnight, Last Third / Tahajjud, and Duha)
   const sunnahTimes = useMemo(() => {
     const st = new SunnahTimes(prayerTimes);
-    const duha = new Date(prayerTimes.sunrise.getTime() + 18 * 60 * 1000);
+    const duha = new Date(prayerTimes.sunrise.getTime() + 20 * 60 * 1000);
     return {
       middleOfTheNight: st.middleOfTheNight,
       lastThirdOfTheNight: st.lastThirdOfTheNight,
@@ -282,7 +283,9 @@ export function usePrayerTimes() {
   // Detect user GPS location
   const detectLocation = useCallback(() => {
     if (typeof window === "undefined" || !navigator.geolocation) {
-      setLocationError("Geolocation is not supported by your device.");
+      const msg = "GPS is not supported by this browser. Pick your city in Settings.";
+      setLocationError(msg);
+      showToast(msg, "error");
       return;
     }
 
@@ -332,10 +335,16 @@ export function usePrayerTimes() {
         }
 
         setIsDetectingLocation(false);
+        showToast(`GPS locked: ${resolvedCity}, ${resolvedCountry}`, "success");
       },
       (err) => {
         setIsDetectingLocation(false);
-        setLocationError(err.message || "Unable to acquire GPS coordinates.");
+        const msg =
+          err.code === 1
+            ? "Location permission denied. Choose your city in Settings."
+            : err.message || "Unable to acquire GPS coordinates.";
+        setLocationError(msg);
+        showToast(msg, "error");
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );

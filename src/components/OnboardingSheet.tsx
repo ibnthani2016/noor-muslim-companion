@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CalculationMethodKey, LocationCoords, MadhabKey } from "@/types";
 import { COUNTRY_DIRECTORY, WORLD_REGIONS } from "@/data/cities";
-import { MapPin, Navigation, Compass, ShieldCheck, Check, ChevronRight } from "lucide-react";
+import { MapPin, Navigation, Compass, ShieldCheck, Check, ChevronRight, X } from "lucide-react";
 
 interface OnboardingSheetProps {
   isOpen?: boolean;
@@ -36,6 +36,27 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
       ? location.country
       : "Nigeria"
   );
+
+  // Sync country picker automatically if device GPS resolves a country in the directory
+  useEffect(() => {
+    if (location.country && COUNTRY_DIRECTORY.some((c) => c.country === location.country)) {
+      setSelectedCountry(location.country);
+    }
+  }, [location.country]);
+
+  useEffect(() => {
+    if (!externalIsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (typeof window !== "undefined") {
+          localStorage.setItem("noor_onboarding_v1_done", "true");
+        }
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [externalIsOpen, onClose]);
 
   if (!externalIsOpen) return null;
 
@@ -72,19 +93,32 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Welcome to Noor Setup"
+      onClick={finishOnboarding}
       className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
     >
-      <div className="w-full sm:max-w-md bg-slate-900 border-t sm:border border-emerald-500/30 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl safe-area-pb max-h-[88dvh] flex flex-col">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md bg-slate-900 border-t sm:border border-emerald-500/30 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl safe-area-pb max-h-[88dvh] flex flex-col"
+      >
         <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto sm:hidden shrink-0" />
 
         {step === 1 ? (
           <>
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold text-white">Welcome to Noor (نُور)</h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Accurate offline prayer times, Qibla, Mushaf & Tajweed Quran, and daily Adhkar.
-                Choose your country and city:
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold text-white">Welcome to Noor (نُور)</h2>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Accurate offline prayer times, Qibla, Mushaf & Tajweed Quran, and daily Adhkar.
+                  Choose your country and city:
+                </p>
+              </div>
+              <button
+                onClick={finishOnboarding}
+                aria-label="Close Setup"
+                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <button

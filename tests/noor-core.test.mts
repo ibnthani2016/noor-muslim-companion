@@ -19,8 +19,11 @@ import {
   toArabicIndicDigits,
   getAyahAudioUrl,
   SURAH_LIST,
+  JUZ_DATA,
+  isSurahInJuz,
 } from "@/data/quranData";
 import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
+import { CURATED_MEDIA } from "@/data/mediaData";
 import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
 import { findNearestOfflineCity } from "@/data/cities";
 
@@ -181,6 +184,7 @@ describe("Quran Bismillah Deduplication & Tajweed Integrity", () => {
 
   it("enforces color-only Tajweed classes so Arabic cursive letter joins never break", () => {
     assert.equal(TAJWEED_RULES.q.name, "Qalqalah");
+    assert.ok(TAJWEED_RULES.a, "Idgham with Ghunnah code 'a' must be registered");
     for (const rule of Object.values(TAJWEED_RULES)) {
       assert.doesNotMatch(
         rule.colorClass,
@@ -188,6 +192,33 @@ describe("Quran Bismillah Deduplication & Tajweed Integrity", () => {
         `Rule ${rule.code} (${rule.name}) must use color-only classes without weight or opacity changes`
       );
       assert.match(rule.colorClass, /^text-/);
+    }
+  });
+
+  it("maps all 30 Juz to true canonical Surah:Ayah boundaries including Juz 2 and Juz 5", () => {
+    assert.equal(JUZ_DATA.length, 30);
+    assert.deepEqual(
+      { s: JUZ_DATA[1].startSurah, a: JUZ_DATA[1].startAyah },
+      { s: 2, a: 142 }
+    );
+    assert.deepEqual(
+      { s: JUZ_DATA[4].startSurah, a: JUZ_DATA[4].startAyah },
+      { s: 4, a: 24 }
+    );
+    assert.equal(isSurahInJuz(2, 2), true);
+    assert.equal(isSurahInJuz(4, 5), true);
+    assert.equal(isSurahInJuz(1, 2), false);
+    for (let j = 1; j <= 30; j++) {
+      const matches = SURAH_LIST.filter((s) => isSurahInJuz(s.number, j));
+      assert.ok(matches.length >= 1, `Juz ${j} must match at least 1 Surah`);
+    }
+  });
+
+  it("contains valid 11-character YouTube IDs and matching thumbnails in Media Hub", () => {
+    assert.ok(CURATED_MEDIA.length >= 8);
+    for (const item of CURATED_MEDIA) {
+      assert.match(item.youtubeId || "", /^[a-zA-Z0-9_-]{11}$/);
+      assert.ok(item.thumbnailUrl.includes(item.youtubeId || ""));
     }
   });
 

@@ -13,7 +13,7 @@ import {
 } from "@/types";
 import type { QuranAudioController } from "@/app/page";
 import { ARABIC_FONT_VARIABLES, ALL_OPTIONAL_ARABIC_VARIABLES } from "@/app/fonts";
-import { stripTajweedTags, TajweedLegendBar } from "@/utils/tajweed";
+import { renderTajweedText, stripTajweedTags, TajweedLegendBar } from "@/utils/tajweed";
 import { ReaderSettingsSheet } from "@/components/ReaderSettingsSheet";
 import { QuranToolbar } from "@/components/quran/QuranToolbar";
 import { QuranAudioBar } from "@/components/quran/QuranAudioBar";
@@ -22,6 +22,8 @@ import { QuranVerseCard } from "@/components/quran/QuranVerseCard";
 import { showToast } from "@/components/ToastHost";
 import {
   SURAH_LIST,
+  JUZ_DATA,
+  isSurahInJuz,
   fetchSurahDetail,
   fetchAyahTafsir,
   isSurahTextCached,
@@ -92,8 +94,12 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   const [isKhatmahModalOpen, setIsKhatmahModalOpen] = useState(false);
   const [completedJuzCount, setCompletedJuzCount] = useState<number>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_khatmah_juz");
-      return saved ? JSON.parse(saved).length : 0;
+      try {
+        const saved = localStorage.getItem("noor_khatmah_juz");
+        return saved ? JSON.parse(saved).length : 0;
+      } catch {
+        return 0;
+      }
     }
     return 0;
   });
@@ -151,8 +157,12 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
 
   const refreshKhatmahCount = () => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_khatmah_juz");
-      setCompletedJuzCount(saved ? JSON.parse(saved).length : 0);
+      try {
+        const saved = localStorage.getItem("noor_khatmah_juz");
+        setCompletedJuzCount(saved ? JSON.parse(saved).length : 0);
+      } catch {
+        setCompletedJuzCount(0);
+      }
     }
   };
 
@@ -272,10 +282,13 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   const [loopingAyahNumber, setLoopingAyahNumber] = useState<number | null>(null);
   const loopingAyahNumberRef = useRef<number | null>(null);
 
-  // Cross-Surah auto-advancing transition state
+  // Cross-Surah auto-advancing transition state & explicit jump autoplay
   const [surahTransitionNotice, setSurahTransitionNotice] = useState<string | null>(null);
   const surahTransitionTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isAutoAdvancingNextSurahRef = useRef<boolean>(false);
+  const pendingAutoPlayRef = useRef<boolean>(false);
+  const consecutiveAudioErrorsRef = useRef<number>(0);
+  const tafsirRequestedKeysRef = useRef<Set<string>>(new Set());
 
   // Persistent audio elements, active Blob URL tracker, and ref mirrors
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -350,6 +363,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             const hist: Record<string, number> = histRaw ? JSON.parse(histRaw) : {};
             hist[todayKey] = (hist[todayKey] || 0) + 1;
             localStorage.setItem("noor_daily_quran_ayahs_v1", JSON.stringify(hist));
+            window.dispatchEvent(new Event("noor:quran-progress"));
           }
         } catch {
           // Ignore storage errors
@@ -444,9 +458,22 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     }
   };
 
-  const openSurahAtAyah = (surahNum: number, ayahNum: number = 1) => {
-    pendingJumpAyahRef.current = ayahNum;
+  const openSurahAtAyah = (surahNum: number, ayahNum?: number, autoPlay: boolean = false) => {
     setIsReaderMinimized(false);
+    // If target Surah is already loaded, jump immediately without waiting for re-fetch
+    if (surahDetailRef.current?.number === surahNum && selectedSurahNumber === surahNum) {
+      const defaultStart = surahNum === 9 || surahNum === 1 ? 1 : 0;
+      const targetAyah = ayahNum !== undefined ? ayahNum : defaultStart;
+      setActiveAyahNumber(targetAyah);
+      activeAyahNumberRef.current = targetAyah;
+      if (autoPlay) {
+        playSynchronizedAyah(targetAyah, true);
+      }
+      return;
+    }
+
+    pendingJumpAyahRef.current = ayahNum !== undefined ? ayahNum : null;
+    pendingAutoPlayRef.current = autoPlay;
     setSelectedSurahNumber(surahNum);
   };
 
@@ -456,42 +483,58 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     if (!cur || typeof navigator === "undefined") return;
     const cleanArabic = stripTajweedTags(arabic);
     const text = `${cleanArabic}\n\n"${english}"\n(Surah ${cur.transliteration} ${cur.number}:${ayahNum})`;
-    navigator.clipboard.writeText(text);
-    setCopiedAyahNum(ayahNum);
-    showToast(`Copied Surah ${cur.transliteration} ${cur.number}:${ayahNum}`, "success");
-    setTimeout(() => setCopiedAyahNum(null), 2000);
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedAyahNum(ayahNum);
+        showToast(`Copied Surah ${cur.transliteration} ${cur.number}:${ayahNum}`, "success");
+        setTimeout(() => setCopiedAyahNum(null), 2000);
+      })
+      .catch(() => {
+        showToast("Clipboard copy unavailable in this browser.", "error");
+      });
   }, []);
 
-  // Toggle Tafsir Drawer for a verse
-  const handleToggleTafsir = useCallback(async (ayahNum: number) => {
+  // Toggle Tafsir Drawer for a verse (pure state updater, side effect triggered outside updater)
+  const handleToggleTafsir = useCallback((ayahNum: number) => {
     const cur = surahDetailRef.current;
     if (!cur) return;
     setOpenTafsirAyah((prev) => (prev === ayahNum ? null : ayahNum));
     const key = `${cur.number}:${ayahNum}`;
-    setTafsirDataMap((prev) => {
-      if (prev[key]) return prev;
-      fetchAyahTafsir(cur.number, ayahNum).then((data) => {
-        setTafsirDataMap((latest) => ({
-          ...latest,
-          [key]: { ...data, loading: false },
-        }));
-      });
-      return {
-        ...prev,
-        [key]: { arabicTafsir: "", englishTafsir: "", loading: true },
-      };
+    if (tafsirRequestedKeysRef.current.has(key)) return;
+
+    tafsirRequestedKeysRef.current.add(key);
+    setTafsirDataMap((prev) => ({
+      ...prev,
+      [key]: { arabicTafsir: "", englishTafsir: "", loading: true },
+    }));
+
+    fetchAyahTafsir(cur.number, ayahNum).then((data) => {
+      setTafsirDataMap((latest) => ({
+        ...latest,
+        [key]: { ...data, loading: false },
+      }));
     });
   }, []);
 
-  // Auto-scroll to active Ayah if auto-scroll is enabled
+  // Auto-scroll to active Ayah once Surah DOM nodes have painted
   useEffect(() => {
-    if (activeAyahNumber !== null && isAutoScrollEnabled && typeof document !== "undefined") {
-      const el = document.getElementById(`ayah-${activeAyahNumber}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+    if (
+      activeAyahNumber !== null &&
+      isAutoScrollEnabled &&
+      surahDetail &&
+      !isReaderMinimized &&
+      typeof document !== "undefined"
+    ) {
+      const raf = requestAnimationFrame(() => {
+        const el = document.getElementById(`ayah-${activeAyahNumber}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+      return () => cancelAnimationFrame(raf);
     }
-  }, [activeAyahNumber, isAutoScrollEnabled, readingMode]);
+  }, [activeAyahNumber, isAutoScrollEnabled, readingMode, surahDetail?.number, isReaderMinimized]);
 
   // Stop & clear all audio elements
   const stopAudio = () => {
@@ -600,6 +643,20 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     if (result.success) {
       setIsSurahAudioDownloaded(true);
       setCachedSurahsMap((prev) => ({ ...prev, [surahDetail.number]: true }));
+      showToast(
+        `Saved ${surahDetail.transliteration} (${result.downloaded} tracks) for offline playback.`,
+        "success"
+      );
+    } else if (result.downloaded > 0) {
+      showToast(
+        `Saved ${result.downloaded} verses, ${result.failed} could not be downloaded. Try again online.`,
+        "info"
+      );
+    } else {
+      showToast(
+        "Could not download audio. Check your internet connection and try again.",
+        "error"
+      );
     }
   };
 
@@ -682,6 +739,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
 
     audio.onplaying = () => {
       if (reqId !== playRequestIdRef.current) return;
+      consecutiveAudioErrorsRef.current = 0;
       setIsAudioLoading(false);
       setIsPlaying(true);
       isPlayingRef.current = true;
@@ -767,6 +825,23 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       if (reqId !== playRequestIdRef.current) return;
       console.warn(`[Quran Audio] Verse ${clampedAyah} stream error:`, e);
       setIsAudioLoading(false);
+      consecutiveAudioErrorsRef.current += 1;
+
+      const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
+      if (isOfflineNow || consecutiveAudioErrorsRef.current >= 2) {
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        setLoopingAyahNumber(null);
+        loopingAyahNumberRef.current = null;
+        showToast(
+          isOfflineNow
+            ? "Audio unavailable offline. Download this Surah in Options while online."
+            : "Recitation stream failed to load. Check your connection or try another Qari.",
+          "error"
+        );
+        return;
+      }
+
       const curDetail = surahDetailRef.current;
       const loopAyah = loopingAyahNumberRef.current;
 
@@ -956,6 +1031,13 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         }, 5000);
       }
     } else {
+      // Clear cached paused src so tapping Play immediately streams the newly selected Qari
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        audioRef.current.load();
+      }
+      setAudioProgress({ currentTime: 0, duration: 0 });
       setReciterChangeNotice(null);
       if (reciterChangeNoticeTimerRef.current) {
         clearTimeout(reciterChangeNoticeTimerRef.current);
@@ -969,7 +1051,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     localStorage.setItem("noor_translation", id);
   };
 
-  // Filtered surah list (by search, Meccan/Medinan type, and Juz filter)
+  // Filtered surah list (by search, Meccan/Medinan type, and full spanning Juz filter)
   const filteredSurahs = SURAH_LIST.filter((s) => {
     const matchesSearch =
       s.transliteration.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -977,7 +1059,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       s.name.includes(searchQuery) ||
       s.number.toString() === searchQuery.trim();
     const matchesType = filterType === "all" || s.type === filterType;
-    const matchesJuz = selectedJuzFilter === 0 || s.juz === selectedJuzFilter;
+    const matchesJuz = selectedJuzFilter === 0 || isSurahInJuz(s.number, selectedJuzFilter);
     return matchesSearch && matchesType && matchesJuz;
   });
 
@@ -1024,9 +1106,15 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
 
           if (isAutoAdvancingNextSurahRef.current) {
             isAutoAdvancingNextSurahRef.current = false;
+            pendingAutoPlayRef.current = false;
             setTimeout(() => {
               playSynchronizedAyah(defaultStartAyah, true);
             }, 350);
+          } else if (pendingAutoPlayRef.current) {
+            pendingAutoPlayRef.current = false;
+            setTimeout(() => {
+              playSynchronizedAyah(targetStartAyah, true);
+            }, 250);
           }
         }
       }
@@ -1049,6 +1137,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     loopingAyahNumberRef.current = null;
     setRangeLoopEnabled(false);
     isAutoAdvancingNextSurahRef.current = false;
+    pendingAutoPlayRef.current = false;
     setIsReaderMinimized(false);
     setSelectedSurahNumber(null);
     setActiveAyahNumber(1);
@@ -1068,12 +1157,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   // External Jump Request from Prayer Home "Continue Quran" card
   useEffect(() => {
     if (!jumpRequest) return;
-    pendingJumpAyahRef.current = jumpRequest.ayah;
-    setIsReaderMinimized(false);
-    setSelectedSurahNumber(jumpRequest.surah);
-    if (jumpRequest.autoPlay) {
-      isAutoAdvancingNextSurahRef.current = true;
-    }
+    openSurahAtAyah(jumpRequest.surah, jumpRequest.ayah, Boolean(jumpRequest.autoPlay));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpRequest]);
 
   // Expose audio controller & live snapshot to persistent MiniAudioPlayer
@@ -1154,7 +1239,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         }`,
         artist: `${reciter.name} (${reciter.arabicName})`,
         album: `Noor Companion • Holy Quran`,
-        artwork: [{ src: "/favicon.ico", sizes: "64x64", type: "image/x-icon" }],
+        artwork: [{ src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" }],
       });
 
       navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
@@ -1215,7 +1300,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     isLoading && surahDetail !== null && surahDetail.number === selectedSurahNumber;
 
   return (
-    <div className={`space-y-6 ${activeFontVariableClass}`}>
+    <div className={`space-y-6 min-w-0 max-w-full overflow-x-hidden ${activeFontVariableClass}`}>
       {/* Top Row: Continue Reading Resume Card + 30-Day Khatmah Tracker */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Continue Reading Exact Surah:Ayah Banner */}
@@ -1270,8 +1355,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       </div>
 
       {/* Quick-Access Sunnah Surahs & Saved Bookmarks Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/50 border border-slate-800/80 rounded-2xl p-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/50 border border-slate-800/80 rounded-2xl p-2.5 min-w-0 max-w-full overflow-hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 max-w-full flex-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 shrink-0">
             Quick Jump:
           </span>
@@ -1356,7 +1441,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
           setIsKhatmahModalOpen(false);
           refreshKhatmahCount();
         }}
-        onSelectSurah={(surahNum) => setSelectedSurahNumber(surahNum)}
+        onSelectSurah={(surahNum, ayahNum) => openSurahAtAyah(surahNum, ayahNum)}
       />
 
       {/* Top Controls: Search + Juz Filter + Reciter & Language Selectors */}
@@ -1416,9 +1501,9 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         </div>
 
         {/* Global Reciter, Translation & Typography Pickers */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800/80 text-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800/80 text-xs min-w-0 max-w-full overflow-hidden">
           {/* Reciter selector */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
             <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <label htmlFor="quran-browse-qari" className="text-slate-300 font-medium shrink-0">
               Qari:
@@ -1428,7 +1513,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               aria-label="Select Quran Reciter"
               value={selectedReciterId}
               onChange={(e) => handleReciterChange(e.target.value)}
-              className="min-h-10 bg-slate-950 border border-slate-700/80 text-emerald-300 font-semibold rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:border-emerald-500 max-w-full sm:max-w-[260px]"
+              className="min-h-10 flex-1 sm:flex-initial min-w-0 w-full sm:max-w-[240px] bg-slate-950 border border-slate-700/80 text-emerald-300 font-semibold rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:border-emerald-500"
             >
               {RECITERS.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -1438,11 +1523,11 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 min-w-0 w-full sm:w-auto">
             {/* Translation language selector */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
               <Languages className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <label htmlFor="quran-browse-translation" className="text-slate-300 font-medium">
+              <label htmlFor="quran-browse-translation" className="text-slate-300 font-medium shrink-0">
                 Translation:
               </label>
               <select
@@ -1450,7 +1535,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                 aria-label="Select Quran Translation"
                 value={selectedTranslationId}
                 onChange={(e) => handleTranslationChange(e.target.value)}
-                className="min-h-10 bg-slate-950 border border-slate-700/80 text-slate-200 rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:border-emerald-500"
+                className="min-h-10 flex-1 sm:flex-initial min-w-0 w-full sm:max-w-[240px] bg-slate-950 border border-slate-700/80 text-slate-200 rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:border-emerald-500"
               >
                 {TRANSLATION_EDITIONS.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -1463,14 +1548,16 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             {/* Typography Customizer Button */}
             <button
               onClick={() => setIsTypographyModalOpen(true)}
-              className="flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 hover:border-emerald-400 text-emerald-300 font-semibold transition shadow-sm"
+              className="flex items-center justify-between sm:justify-start gap-1.5 min-h-10 px-3 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 hover:border-emerald-400 text-emerald-300 font-semibold transition shadow-sm max-w-full"
               title="Change Arabic Calligraphy Font, Script, and Text Size"
             >
-              <Type className="w-3.5 h-3.5 text-emerald-400" />
-              <span>
-                Arabic Style: <strong className="text-white">{activeFont.name}</strong>
+              <span className="flex items-center gap-1.5 truncate">
+                <Type className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="truncate">
+                  Arabic Style: <strong className="text-white">{activeFont.name}</strong>
+                </span>
               </span>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono shrink-0">
                 {FONT_SIZE_MAP[arabicFontSize].previewPx}
               </span>
             </button>
@@ -1488,10 +1575,16 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
           );
           const isLastRead = lastReadPos.surah === surah.number;
 
+          const activeJuzEntry = selectedJuzFilter > 0 ? JUZ_DATA[selectedJuzFilter - 1] : null;
+          const juzTargetAyah =
+            activeJuzEntry && activeJuzEntry.startSurah === surah.number
+              ? activeJuzEntry.startAyah
+              : undefined;
+
           return (
             <div
               key={surah.number}
-              onClick={() => openSurahAtAyah(surah.number, 1)}
+              onClick={() => openSurahAtAyah(surah.number, juzTargetAyah)}
               className="group cursor-pointer rounded-2xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800/80 hover:border-emerald-500/50 p-4 transition-all active:scale-[0.99] hover:shadow-lg hover:shadow-emerald-950/30 flex items-center justify-between"
             >
               <div className="flex items-center gap-3.5">
@@ -1712,7 +1805,9 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                         dir="rtl"
                         className={`${activeFont.fontFamilyClass} ${FONT_SIZE_MAP[arabicFontSize].arabic} text-emerald-300 font-bold text-center leading-relaxed`}
                       >
-                        {selectedScriptType === "quran-uthmani"
+                        {selectedScriptType === "quran-tajweed"
+                          ? renderTajweedText("بِسْمِ [h:1[ٱ]للَّهِ [h:2[ٱ][l[ل]رَّحْمَ[n[ـٰ]نِ [h:3[ٱ][l[ل]رَّح[p[ِي]مِ")
+                          : selectedScriptType === "quran-uthmani"
                           ? "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"
                           : "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"}
                       </p>
@@ -1820,6 +1915,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       <ReaderSettingsSheet
         isOpen={isTypographyModalOpen}
         onClose={() => setIsTypographyModalOpen(false)}
+        hasOpenSurah={Boolean(surahDetail)}
         totalAyahs={surahDetail?.totalAyahs || 286}
         readingMode={readingMode}
         onChangeReadingMode={handleReadingModeChange}

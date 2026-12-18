@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { LocationCoords } from "@/types";
 import {
   calculateQiblaBearing,
@@ -29,6 +29,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
   const [isMasjidsOpen, setIsMasjidsOpen] = useState<boolean>(false);
   const [permissionState, setPermissionState] = useState<"prompt" | "granted" | "denied">("prompt");
+  const [needsOrientationPermission, setNeedsOrientationPermission] = useState<boolean>(false);
   const [manualOffset, setManualOffset] = useState<number>(0);
   const [useManualMode, setUseManualMode] = useState<boolean>(false);
 
@@ -39,6 +40,12 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
 
   // Effective device heading (sensor or manual simulator)
   const currentHeading = useManualMode ? manualOffset : deviceHeading;
+
+  // Shortest-path continuous dial angle so crossing 0°/359° never spins backwards 359°
+  const continuousHeadingRef = useRef<number>(currentHeading);
+  const delta = ((currentHeading - continuousHeadingRef.current + 540) % 360) - 180;
+  continuousHeadingRef.current = continuousHeadingRef.current + delta;
+  const smoothDialAngle = -continuousHeadingRef.current;
 
   // The needle rotation relative to user phone's top
   const relativeAngle = (qiblaAngle - currentHeading + 360) % 360;
@@ -119,7 +126,9 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
       requestPermission?: () => Promise<string>;
     };
     if (typeof window !== "undefined") {
-      if (typeof devEvent?.requestPermission !== "function") {
+      if (typeof devEvent?.requestPermission === "function") {
+        setNeedsOrientationPermission(true);
+      } else {
         const win: Window = window;
         const hasAbsolute = "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
         if (hasAbsolute) {
@@ -137,6 +146,15 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
       }
     };
   }, [handleOrientation]);
+
+  useEffect(() => {
+    if (!isCalibrating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsCalibrating(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCalibrating]);
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -193,10 +211,10 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
               : "ring-2 ring-slate-800 shadow-xl"
           } bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900`}
         >
-          {/* Compass Face Dial (Rotates opposite to device heading) */}
+          {/* Compass Face Dial (Rotates opposite to device heading along shortest path) */}
           <div
             className="absolute inset-4 rounded-full border border-slate-800/80 flex items-center justify-center transition-transform duration-200 ease-out"
-            style={{ transform: `rotate(${-currentHeading}deg)` }}
+            style={{ transform: `rotate(${smoothDialAngle}deg)` }}
           >
             {/* Cardinal Direction Markers */}
             <span className="absolute top-2 text-xs font-bold font-mono text-rose-400">N</span>
@@ -282,18 +300,14 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
               <span>{useManualMode ? "Use Live Sensor" : "Simulate / Manual"}</span>
             </button>
 
-            {typeof window !== "undefined" &&
-              typeof (
-                DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }
-              )?.requestPermission === "function" &&
-              permissionState !== "granted" && (
-                <button
-                  onClick={requestOrientationPermission}
-                  className="px-2.5 py-1 rounded-lg text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                >
-                  Enable Sensor
-                </button>
-              )}
+            {needsOrientationPermission && permissionState !== "granted" && (
+              <button
+                onClick={requestOrientationPermission}
+                className="px-2.5 py-1 rounded-lg text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+              >
+                Enable Sensor
+              </button>
+            )}
           </div>
         </div>
 

@@ -116,3 +116,53 @@ export const SURAH_LIST: SurahMeta[] = [
   { number: 113, name: "الفلق", transliteration: "Al-Falaq", translation: "The Daybreak", totalAyahs: 5, type: "Meccan", juz: 30 },
   { number: 114, name: "الناس", transliteration: "An-Nas", translation: "Mankind", totalAyahs: 6, type: "Meccan", juz: 30 },
 ];
+
+export interface JuzEntry {
+  juz: number;
+  startSurah: number;
+  startAyah: number;
+  endSurah: number;
+}
+
+/**
+ * Canonical 30-Juz boundaries (Madani Mushaf) so every Juz (including Juz 2 & Juz 5)
+ * resolves to its true starting Surah and Ayah and filters all spanning Surahs accurately.
+ */
+export const JUZ_DATA: JuzEntry[] = [
+  { juz: 1, startSurah: 1, startAyah: 1, endSurah: 2 },
+  { juz: 2, startSurah: 2, startAyah: 142, endSurah: 2 },
+  { juz: 3, startSurah: 2, startAyah: 253, endSurah: 3 },
+  { juz: 4, startSurah: 3, startAyah: 93, endSurah: 4 },
+  { juz: 5, startSurah: 4, startAyah: 24, endSurah: 4 },
+  { juz: 6, startSurah: 4, startAyah: 148, endSurah: 5 },
+  { juz: 7, startSurah: 5, startAyah: 82, endSurah: 6 },
+  { juz: 8, startSurah: 6, startAyah: 111, endSurah: 7 },
+  { juz: 9, startSurah: 7, startAyah: 88, endSurah: 8 },
+  { juz: 10, startSurah: 8, startAyah: 41, endSurah: 9 },
+  { juz: 11, startSurah: 9, startAyah: 93, endSurah: 11 },
+  { juz: 12, startSurah: 11, startAyah: 6, endSurah: 12 },
+  { juz: 13, startSurah: 12, startAyah: 53, endSurah: 14 },
+  { juz: 14, startSurah: 15, startAyah: 1, endSurah: 16 },
+  { juz: 15, startSurah: 17, startAyah: 1, endSurah: 18 },
+  { juz: 16, startSurah: 18, startAyah: 75, endSurah: 20 },
+  { juz: 17, startSurah: 21, startAyah: 1, endSurah: 22 },
+  { juz: 18, startSurah: 23, startAyah: 1, endSurah: 25 },
+  { juz: 19, startSurah: 25, startAyah: 21, endSurah: 27 },
+  { juz: 20, startSurah: 27, startAyah: 56, endSurah: 29 },
+  { juz: 21, startSurah: 29, startAyah: 46, endSurah: 33 },
+  { juz: 22, startSurah: 33, startAyah: 31, endSurah: 36 },
+  { juz: 23, startSurah: 36, startAyah: 28, endSurah: 39 },
+  { juz: 24, startSurah: 39, startAyah: 32, endSurah: 41 },
+  { juz: 25, startSurah: 41, startAyah: 47, endSurah: 45 },
+  { juz: 26, startSurah: 46, startAyah: 1, endSurah: 51 },
+  { juz: 27, startSurah: 51, startAyah: 31, endSurah: 57 },
+  { juz: 28, startSurah: 58, startAyah: 1, endSurah: 66 },
+  { juz: 29, startSurah: 67, startAyah: 1, endSurah: 77 },
+  { juz: 30, startSurah: 78, startAyah: 1, endSurah: 114 },
+];
+
+export function isSurahInJuz(surahNumber: number, juzNumber: number): boolean {
+  const entry = JUZ_DATA[juzNumber - 1];
+  if (!entry) return true;
+  return surahNumber >= entry.startSurah && surahNumber <= entry.endSurah;
+}

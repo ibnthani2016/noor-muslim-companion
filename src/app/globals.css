@@ -202,17 +202,22 @@ a,
   color: #0f172a !important;
 }
 [data-theme="dawn-light"] .bg-slate-950,
+[data-theme="dawn-light"] .bg-slate-950\/20,
+[data-theme="dawn-light"] .bg-slate-950\/30,
 [data-theme="dawn-light"] .bg-slate-950\/40,
+[data-theme="dawn-light"] .bg-slate-950\/50,
 [data-theme="dawn-light"] .bg-slate-950\/60,
 [data-theme="dawn-light"] .bg-slate-950\/70,
+[data-theme="dawn-light"] .bg-slate-950\/75,
 [data-theme="dawn-light"] .bg-slate-950\/80,
 [data-theme="dawn-light"] .bg-slate-950\/90,
 [data-theme="dawn-light"] .bg-slate-950\/95 {
-  background-color: #f4f7f5 !important;
+  background-color: #f1f6f3 !important;
   color: #0f172a !important;
-  border-color: rgba(6, 95, 70, 0.14) !important;
+  border-color: rgba(6, 95, 70, 0.16) !important;
 }
 [data-theme="dawn-light"] .bg-slate-900,
+[data-theme="dawn-light"] .bg-slate-900\/40,
 [data-theme="dawn-light"] .bg-slate-900\/50,
 [data-theme="dawn-light"] .bg-slate-900\/60,
 [data-theme="dawn-light"] .bg-slate-900\/70,
@@ -227,14 +232,58 @@ a,
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
 }
 [data-theme="dawn-light"] .bg-slate-800,
+[data-theme="dawn-light"] .bg-slate-800\/40,
 [data-theme="dawn-light"] .bg-slate-800\/50,
 [data-theme="dawn-light"] .bg-slate-800\/60,
 [data-theme="dawn-light"] .bg-slate-800\/70,
 [data-theme="dawn-light"] .bg-slate-800\/80,
 [data-theme="dawn-light"] .bg-slate-800\/90 {
-  background-color: #e6efe9 !important;
+  background-color: #e4eee8 !important;
   color: #0f172a !important;
-  border-color: rgba(6, 95, 70, 0.18) !important;
+  border-color: rgba(6, 95, 70, 0.2) !important;
+}
+[data-theme="dawn-light"] .bg-emerald-950,
+[data-theme="dawn-light"] .bg-emerald-950\/20,
+[data-theme="dawn-light"] .bg-emerald-950\/30,
+[data-theme="dawn-light"] .bg-emerald-950\/40,
+[data-theme="dawn-light"] .bg-emerald-950\/50,
+[data-theme="dawn-light"] .bg-emerald-950\/60,
+[data-theme="dawn-light"] .bg-emerald-950\/70,
+[data-theme="dawn-light"] .bg-emerald-950\/80,
+[data-theme="dawn-light"] .bg-emerald-950\/95 {
+  background-color: #ecfdf5 !important;
+  color: #064e3b !important;
+  border-color: rgba(5, 150, 105, 0.3) !important;
+}
+[data-theme="dawn-light"] .bg-teal-950,
+[data-theme="dawn-light"] .bg-teal-950\/30,
+[data-theme="dawn-light"] .bg-teal-950\/40,
+[data-theme="dawn-light"] .bg-teal-950\/60 {
+  background-color: #f0fdfa !important;
+  color: #134e4a !important;
+  border-color: rgba(13, 148, 136, 0.3) !important;
+}
+[data-theme="dawn-light"] .bg-amber-950\/30,
+[data-theme="dawn-light"] .bg-amber-950\/60 {
+  background-color: #fffbeb !important;
+  color: #78350f !important;
+  border-color: rgba(217, 119, 6, 0.32) !important;
+}
+[data-theme="dawn-light"] .bg-gradient-to-br.from-slate-950,
+[data-theme="dawn-light"] .bg-gradient-to-br.from-slate-900,
+[data-theme="dawn-light"] .bg-gradient-to-br.from-emerald-950,
+[data-theme="dawn-light"] .bg-gradient-to-r.from-slate-900,
+[data-theme="dawn-light"] .bg-gradient-to-r.from-emerald-950,
+[data-theme="dawn-light"] .bg-gradient-to-r.from-emerald-950\/80,
+[data-theme="dawn-light"] .bg-gradient-to-r.from-emerald-950\/75,
+[data-theme="dawn-light"] .bg-gradient-to-r.from-emerald-950\/40,
+[data-theme="dawn-light"] .bg-gradient-to-b.from-slate-900,
+[data-theme="dawn-light"] .bg-gradient-to-b.from-slate-900\/95,
+[data-theme="dawn-light"] .bg-gradient-to-b.from-emerald-950\/90,
+[data-theme="dawn-light"] .bg-gradient-to-b.from-emerald-950\/60 {
+  background-image: linear-gradient(135deg, #ffffff 0%, #ecf7f1 100%) !important;
+  color: #0f172a !important;
+  border-color: rgba(5, 150, 105, 0.25) !important;
 }
 [data-theme="dawn-light"] .text-white,
 [data-theme="dawn-light"] .text-slate-100,
@@ -248,16 +297,70 @@ a,
 [data-theme="dawn-light"] .text-slate-500 {
   color: #64748b !important;
 }
+[data-theme="dawn-light"] .text-emerald-200,
 [data-theme="dawn-light"] .text-emerald-300,
 [data-theme="dawn-light"] .text-emerald-400 {
   color: #047857 !important;
 }
+[data-theme="dawn-light"] .text-teal-200,
+[data-theme="dawn-light"] .text-teal-300,
+[data-theme="dawn-light"] .text-teal-400 {
+  color: #0f766e !important;
+}
+[data-theme="dawn-light"] .text-amber-200,
 [data-theme="dawn-light"] .text-amber-300,
 [data-theme="dawn-light"] .text-amber-400 {
   color: #b45309 !important;
 }
-[data-theme="dawn-light"] .bg-emerald-600 .text-white,
+[data-theme="dawn-light"] .text-rose-200,
+[data-theme="dawn-light"] .text-rose-300,
+[data-theme="dawn-light"] .text-rose-400 {
+  color: #be123c !important;
+}
+/* Keep crisp white text on solid saturated action buttons & gradient pills in Daylight mode */
 [data-theme="dawn-light"] .bg-emerald-600,
-[data-theme="dawn-light"] .from-emerald-600 {
+[data-theme="dawn-light"] .bg-emerald-600 *,
+[data-theme="dawn-light"] .bg-emerald-700,
+[data-theme="dawn-light"] .bg-emerald-700 *,
+[data-theme="dawn-light"] .bg-rose-600,
+[data-theme="dawn-light"] .bg-rose-600 *,
+[data-theme="dawn-light"] .from-emerald-600,
+[data-theme="dawn-light"] .from-emerald-600 *,
+[data-theme="dawn-light"] .from-emerald-700,
+[data-theme="dawn-light"] .from-emerald-700 * {
   color: #ffffff !important;
+}
+[data-theme="dawn-light"] .bg-emerald-500,
+[data-theme="dawn-light"] .bg-emerald-500 *,
+[data-theme="dawn-light"] .bg-amber-500,
+[data-theme="dawn-light"] .bg-amber-500 * {
+  color: #022c22 !important;
+}
+/* Escape hatch for intentionally pitch-dark surfaces (Eyes-Free OLED Tasbih, Toasts, Media Player) */
+[data-theme="dawn-light"] .preserve-dark {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-white,
+[data-theme="dawn-light"] .preserve-dark .text-slate-100,
+[data-theme="dawn-light"] .preserve-dark .text-slate-200 {
+  color: #ffffff !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-slate-300,
+[data-theme="dawn-light"] .preserve-dark .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-emerald-300,
+[data-theme="dawn-light"] .preserve-dark .text-emerald-400 {
+  color: #34d399 !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-rose-100,
+[data-theme="dawn-light"] .preserve-dark .text-rose-400 {
+  color: #fda4af !important;
+}
+[data-theme="dawn-light"] .preserve-dark .text-emerald-100 {
+  color: #d1fae5 !important;
 }

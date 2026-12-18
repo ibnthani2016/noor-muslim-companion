@@ -1,8 +1,8 @@
 import type { SurahMeta, SurahDetail, AyahItem, ArabicFontOption, ArabicScriptType } from "@/types";
 import { idbGet, idbSet } from "@/utils/offlineDb";
-import { SURAH_LIST } from "@/data/surahList";
+import { SURAH_LIST, JUZ_DATA, isSurahInJuz } from "@/data/surahList";
 
-export { SURAH_LIST };
+export { SURAH_LIST, JUZ_DATA, isSurahInJuz };
 export type { SurahMeta };
 
 // Offline bundled essential Surahs
@@ -391,10 +391,18 @@ export async function fetchSurahDetail(
   }
 
   try {
-    // 4. Dynamic fetch from open Quran API with selected script, translation, and English transliteration
-    const res = await fetch(
-      `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${scriptType},${translationId},en.transliteration`
-    );
+    // 4. Dynamic fetch from open Quran API with 8s timeout so flaky mobile networks never stall
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${scriptType},${translationId},en.transliteration`,
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
     if (!res.ok) throw new Error("Network response was not ok");
     const json = await res.json();
     const arabicVerses = json.data[0].ayahs;
@@ -470,9 +478,17 @@ export async function fetchAyahTafsir(
   }
 
   try {
-    const res = await fetch(
-      `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/editions/ar.muyassar,en.yusufali`
-    );
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/editions/ar.muyassar,en.yusufali`,
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
     if (!res.ok) throw new Error("Tafsir network error");
     const json = await res.json();
     const arabicTafsir =

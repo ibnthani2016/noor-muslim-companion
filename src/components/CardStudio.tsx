@@ -4,8 +4,8 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { CardTemplate, CardPalette } from "@/types";
 import { ALL_OPTIONAL_ARABIC_VARIABLES } from "@/app/fonts";
 import { DEFAULT_CARD_TEMPLATES } from "@/data/cardTemplates";
+import { showToast } from "@/components/ToastHost";
 import {
-  Palette,
   Download,
   Share2,
   Copy,
@@ -13,12 +13,16 @@ import {
   Sparkles,
   Smartphone,
   Square,
-  Type,
-  RotateCcw,
-  MessageCircle,
-  Eye,
   CheckCircle2,
 } from "lucide-react";
+
+const CANVAS_ARABIC_FONT_VARS: Record<string, string> = {
+  amiri: "--font-amiri",
+  uthmani: "--font-scheherazade",
+  naskh: "--font-noto-naskh",
+  nastaliq: "--font-nastaliq",
+  cairo: "--font-cairo",
+};
 
 interface CardStudioProps {
   initialAyah?: {
@@ -74,12 +78,14 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
   const [attribution, setAttribution] = useState(initialAyah?.reference || DEFAULT_CARD_TEMPLATES[0].attribution);
   const [palette, setPalette] = useState<CardPalette>(DEFAULT_CARD_TEMPLATES[0].palette);
   const [aspectRatio, setAspectRatio] = useState<"square" | "story">("square");
-  const [arabicCanvasFont, setArabicCanvasFont] = useState<string>("'Amiri'");
+  const [arabicCanvasFont, setArabicCanvasFont] = useState<string>("amiri");
   const [includeWatermark, setIncludeWatermark] = useState(true);
   const [copiedStatus, setCopiedStatus] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [fontRevision, setFontRevision] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const studioContainerRef = useRef<HTMLDivElement | null>(null);
 
   // If initialAyah is provided, load it
   useEffect(() => {
@@ -99,12 +105,44 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     setPalette(template.palette);
   };
 
+  // Resolve actual Next.js self-hosted font family names from CSS variables for Canvas 2D
+  const resolveFontFamily = useCallback((cssVarName: string, fallback: string) => {
+    if (typeof window === "undefined") return fallback;
+    const el = studioContainerRef.current || document.documentElement;
+    const val = getComputedStyle(el).getPropertyValue(cssVarName).trim();
+    return val || fallback;
+  }, []);
+
+  // Load selected self-hosted Arabic font into document.fonts so Canvas 2D renders true calligraphy
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    let cancelled = false;
+    const cssVar = CANVAS_ARABIC_FONT_VARS[arabicCanvasFont] || "--font-amiri";
+    const resolvedArabic = resolveFontFamily(cssVar, "serif");
+    const resolvedSans = resolveFontFamily("--font-geist-sans", "sans-serif");
+    Promise.allSettled([
+      document.fonts.load(`700 48px ${resolvedArabic}`, "بِسْمِ اللَّهِ"),
+      document.fonts.load(`400 32px ${resolvedArabic}`, "بِسْمِ اللَّهِ"),
+      document.fonts.load(`400 28px ${resolvedSans}`, "Noor Companion"),
+      document.fonts.ready,
+    ]).then(() => {
+      if (!cancelled) setFontRevision((r) => r + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [arabicCanvasFont, resolveFontFamily]);
+
   // Render high-res card to HTML5 canvas
   const renderCardToCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    const cssVar = CANVAS_ARABIC_FONT_VARS[arabicCanvasFont] || "--font-amiri";
+    const resolvedArabicFont = resolveFontFamily(cssVar, "serif");
+    const resolvedSansFont = resolveFontFamily("--font-geist-sans", "system-ui, sans-serif");
 
     // Dimensions: 1080x1080 (Square) or 1080x1920 (Story 9:16)
     const width = 1080;
@@ -171,15 +209,24 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     ctx.lineTo(width - padding, height - padding - cornerSize);
     ctx.stroke();
 
-    // Header Crescent Moon / Symbol
+    // Crisp Vector Crescent Moon Emblem (cross-OS consistent, no raw emoji)
+    ctx.save();
+    const moonCx = width / 2;
+    const moonCy = padding + 76;
     ctx.fillStyle = currentPal.accentColor;
-    ctx.font = "bold 56px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText("🌙", width / 2, padding + 90);
+    ctx.beginPath();
+    ctx.arc(moonCx, moonCy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = currentPal.bgGradient[0];
+    ctx.beginPath();
+    ctx.arc(moonCx + 10, moonCy - 5, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-    // Bismillah
-    ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-    ctx.font = `400 32px ${arabicCanvasFont}, 'Amiri', serif`;
+    // Bismillah (RTL)
+    ctx.direction = "rtl";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.font = `400 32px ${resolvedArabicFont}, serif`;
     ctx.textAlign = "center";
     ctx.fillText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", width / 2, padding + 155);
 
@@ -188,25 +235,30 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     const contentMaxHeight = height - padding * 2 - 340;
     const maxTextWidth = width - padding * 2 - 120;
 
-    // Helper: Wrap text
+    // Helper: Wrap text while preserving explicit user line breaks (\n)
     const wrapText = (text: string, font: string, maxWidth: number): string[] => {
+      const trimmed = text.trim();
+      if (!trimmed) return [];
       ctx.font = font;
-      const words = text.split(" ");
+      const paragraphs = trimmed.split(/\r?\n/);
       const lines: string[] = [];
-      let currentLine = words[0] || "";
 
-      for (let i = 1; i < words.length; i++) {
-        const word = words[i];
-        const testLine = currentLine + " " + word;
-        const metrics = ctx.measureText(testLine);
-        if (metrics.width < maxWidth) {
-          currentLine = testLine;
-        } else {
-          lines.push(currentLine);
-          currentLine = word;
+      for (const para of paragraphs) {
+        const words = para.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) continue;
+        let currentLine = words[0];
+        for (let i = 1; i < words.length; i++) {
+          const word = words[i];
+          const testLine = currentLine + " " + word;
+          if (ctx.measureText(testLine).width < maxWidth) {
+            currentLine = testLine;
+          } else {
+            lines.push(currentLine);
+            currentLine = word;
+          }
         }
+        if (currentLine) lines.push(currentLine);
       }
-      if (currentLine) lines.push(currentLine);
       return lines;
     };
 
@@ -215,12 +267,13 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     let englishFontSize = englishText.length > 200 ? 24 : englishText.length > 100 ? 28 : 32;
     let arabicLines: string[] = [];
     let englishLines: string[] = [];
+    const englishDisplay = englishText.trim() ? `"${englishText.trim()}"` : "";
 
     for (let attempt = 0; attempt < 6; attempt++) {
-      const aFont = `bold ${arabicFontSize}px ${arabicCanvasFont}, 'Amiri', 'Scheherazade New', serif`;
-      const eFont = `400 ${englishFontSize}px 'Outfit', system-ui, sans-serif`;
+      const aFont = `700 ${arabicFontSize}px ${resolvedArabicFont}, serif`;
+      const eFont = `400 ${englishFontSize}px ${resolvedSansFont}, system-ui, sans-serif`;
       arabicLines = wrapText(arabicText, aFont, maxTextWidth);
-      englishLines = wrapText(`"${englishText}"`, eFont, maxTextWidth);
+      englishLines = wrapText(englishDisplay, eFont, maxTextWidth);
 
       const totalBlockHeight =
         arabicLines.length * (arabicFontSize * 1.55) +
@@ -235,7 +288,8 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
       englishFontSize = Math.max(18, englishFontSize - 2);
     }
 
-    const arabicFont = `bold ${arabicFontSize}px ${arabicCanvasFont}, 'Amiri', 'Scheherazade New', serif`;
+    const arabicFont = `700 ${arabicFontSize}px ${resolvedArabicFont}, serif`;
+    ctx.direction = "rtl";
     ctx.fillStyle = currentPal.textColor;
     ctx.font = arabicFont;
     ctx.textAlign = "center";
@@ -255,10 +309,11 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // English Translation Text
+    // English Translation Text (LTR)
+    ctx.direction = "ltr";
     currentY += 45;
-    const englishFont = `400 ${englishFontSize}px 'Outfit', system-ui, sans-serif`;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    const englishFont = `400 ${englishFontSize}px ${resolvedSansFont}, system-ui, sans-serif`;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
     ctx.font = englishFont;
     ctx.textAlign = "center";
 
@@ -268,19 +323,31 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     }
 
     // Attribution Reference
-    currentY += 36;
-    ctx.fillStyle = currentPal.accentColor;
-    ctx.font = "600 24px 'Outfit', system-ui, sans-serif";
-    ctx.fillText(`— ${attribution}`, width / 2, currentY);
+    if (attribution.trim()) {
+      currentY += 36;
+      ctx.fillStyle = currentPal.accentColor;
+      ctx.font = `600 24px ${resolvedSansFont}, system-ui, sans-serif`;
+      ctx.fillText(`— ${attribution.trim()}`, width / 2, currentY);
+    }
 
     // Footer Watermark
     if (includeWatermark) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
-      ctx.font = "500 20px 'Outfit', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+      ctx.font = `500 20px ${resolvedSansFont}, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.fillText("Designed with Noor Companion (نُور)", width / 2, height - padding - 30);
     }
-  }, [arabicText, englishText, attribution, palette, aspectRatio, arabicCanvasFont, includeWatermark]);
+  }, [
+    arabicText,
+    englishText,
+    attribution,
+    palette,
+    aspectRatio,
+    arabicCanvasFont,
+    includeWatermark,
+    resolveFontFamily,
+    fontRevision,
+  ]);
 
   useEffect(() => {
     renderCardToCanvas();
@@ -295,6 +362,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     link.download = `noor-card-${Date.now()}.png`;
     link.href = dataUrl;
     link.click();
+    showToast("Card PNG saved.", "success");
   };
 
   // Share to WhatsApp / Web Share API
@@ -334,11 +402,16 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
   };
 
   // Copy card text to clipboard
-  const handleCopyText = () => {
+  const handleCopyText = async () => {
     const text = `${arabicText}\n\n"${englishText}"\n— ${attribution}`;
-    navigator.clipboard.writeText(text);
-    setCopiedStatus(true);
-    setTimeout(() => setCopiedStatus(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedStatus(true);
+      showToast("Card text copied to clipboard.", "success");
+      setTimeout(() => setCopiedStatus(false), 2000);
+    } catch {
+      showToast("Clipboard copy unavailable in this browser.", "error");
+    }
   };
 
   const filteredTemplates = selectedCategory === "all"
@@ -346,7 +419,10 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     : DEFAULT_CARD_TEMPLATES.filter((t) => t.category === selectedCategory);
 
   return (
-    <div className={`space-y-6 max-w-6xl mx-auto ${ALL_OPTIONAL_ARABIC_VARIABLES}`}>
+    <div
+      ref={studioContainerRef}
+      className={`space-y-6 max-w-6xl mx-auto ${ALL_OPTIONAL_ARABIC_VARIABLES}`}
+    >
       {/* Studio Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950 border border-emerald-800/40 shadow-xl">
         <div className="space-y-1">
@@ -522,11 +598,11 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
                   className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-300 font-semibold focus:outline-none focus:border-emerald-500"
                   aria-label="Select Card Arabic Calligraphy"
                 >
-                  <option value="'Amiri'">Classical Amiri</option>
-                  <option value="'Scheherazade New'">Madani Uthmani</option>
-                  <option value="'Noto Naskh Arabic'">Modern Naskh</option>
-                  <option value="'Noto Nastaliq Urdu'">Indo-Pak Nastaliq</option>
-                  <option value="'Cairo'">Contemporary Cairo</option>
+                  <option value="amiri">Classical Amiri</option>
+                  <option value="uthmani">Madani Uthmani</option>
+                  <option value="naskh">Modern Naskh</option>
+                  <option value="nastaliq">Indo-Pak Nastaliq</option>
+                  <option value="cairo">Contemporary Cairo</option>
                 </select>
               </div>
 
@@ -621,7 +697,9 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
             <div className="w-16 h-1 bg-white/20 rounded-full mb-3" />
             <canvas
               ref={canvasRef}
-              className="w-full h-auto rounded-2xl shadow-2xl border border-white/[0.08] max-h-[500px] object-contain"
+              className={`rounded-2xl shadow-2xl border border-white/[0.08] max-w-full max-h-[500px] ${
+                aspectRatio === "square" ? "w-full aspect-square" : "h-[480px] w-auto aspect-[9/16]"
+              }`}
             />
           </div>
 

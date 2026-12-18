@@ -573,3 +573,15 @@ See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-comp
 - **Tags:** #location #offline #ux #mobile-first #prayer-times
 
 See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for full ADR details covering [`src/data/cities.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/cities.ts), [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx), [`src/components/OnboardingSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/OnboardingSheet.tsx), and [`src/hooks/usePrayerTimes.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/hooks/usePrayerTimes.ts).
+
+
+---
+
+### [DEC-023] Full Section-by-Section Functional Walkthrough & Cross-Module Reliability Fixes
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #bugfix #audio #quran #media-hub #card-studio #theme #zakat #adhkar #calendar #testing
+
+See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for full details of the cross-section audit and fixes verified via `npm test`, `npm run build`, `impeccable detect`, and headless Edge E2E testing.

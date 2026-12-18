@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Coins,
   CheckCircle,
@@ -10,6 +10,7 @@ import {
   HeartHandshake,
 } from "lucide-react";
 import { calculateZakatSummary, ZakatAssetInputs as AssetInputs } from "@/utils/zakat";
+import { showToast } from "@/components/ToastHost";
 
 const CURRENCY_PRESETS: Record<
   string,
@@ -48,6 +49,7 @@ export const ZakatCalculator: React.FC = () => {
   const [householdMembers, setHouseholdMembers] = useState<number>(4);
   const [fitranaPerPerson, setFitranaPerPerson] = useState<number>(12);
   const [missedFastDays, setMissedFastDays] = useState<number>(0);
+  const hasHydratedRef = useRef<boolean>(false);
 
   // Load saved Zakat state from localStorage on mount
   useEffect(() => {
@@ -57,37 +59,40 @@ export const ZakatCalculator: React.FC = () => {
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed.currencySymbol) setCurrencySymbol(parsed.currencySymbol);
-          if (parsed.goldPricePerGram) setGoldPricePerGram(parsed.goldPricePerGram);
-          if (parsed.silverPricePerGram) setSilverPricePerGram(parsed.silverPricePerGram);
-          if (parsed.nisabStandard) setNisabStandard(parsed.nisabStandard);
+          if (typeof parsed.goldPricePerGram === "number") setGoldPricePerGram(parsed.goldPricePerGram);
+          if (typeof parsed.silverPricePerGram === "number") setSilverPricePerGram(parsed.silverPricePerGram);
+          if (parsed.nisabStandard === "gold" || parsed.nisabStandard === "silver") {
+            setNisabStandard(parsed.nisabStandard);
+          }
           if (parsed.assets) setAssets(parsed.assets);
-          if (parsed.householdMembers) setHouseholdMembers(parsed.householdMembers);
-          if (parsed.fitranaPerPerson) setFitranaPerPerson(parsed.fitranaPerPerson);
+          if (typeof parsed.householdMembers === "number") setHouseholdMembers(parsed.householdMembers);
+          if (typeof parsed.fitranaPerPerson === "number") setFitranaPerPerson(parsed.fitranaPerPerson);
           if (typeof parsed.missedFastDays === "number") setMissedFastDays(parsed.missedFastDays);
         }
       } catch {
         // Ignore parse error
+      } finally {
+        hasHydratedRef.current = true;
       }
     }
   }, []);
 
-  // Persist Zakat state to localStorage
+  // Persist Zakat state to localStorage (only after initial load completes)
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "noor_zakat_state",
-        JSON.stringify({
-          currencySymbol,
-          goldPricePerGram,
-          silverPricePerGram,
-          nisabStandard,
-          assets,
-          householdMembers,
-          fitranaPerPerson,
-          missedFastDays,
-        })
-      );
-    }
+    if (!hasHydratedRef.current || typeof window === "undefined") return;
+    localStorage.setItem(
+      "noor_zakat_state",
+      JSON.stringify({
+        currencySymbol,
+        goldPricePerGram,
+        silverPricePerGram,
+        nisabStandard,
+        assets,
+        householdMembers,
+        fitranaPerPerson,
+        missedFastDays,
+      })
+    );
   }, [
     currencySymbol,
     goldPricePerGram,
@@ -141,6 +146,7 @@ export const ZakatCalculator: React.FC = () => {
       moneyOwedToYou: 0,
       shortTermDebts: 0,
     });
+    showToast("Cleared Zakat asset inputs.", "info");
   };
 
   return (
@@ -236,8 +242,15 @@ export const ZakatCalculator: React.FC = () => {
                 <input
                   type="number" inputMode="decimal"
                   min={1}
-                  value={householdMembers}
-                  onChange={(e) => setHouseholdMembers(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  placeholder="1"
+                  value={householdMembers || ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setHouseholdMembers(v === "" ? 0 : Math.max(0, parseInt(v, 10) || 0));
+                  }}
+                  onBlur={() => {
+                    if (householdMembers < 1) setHouseholdMembers(1);
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -248,9 +261,13 @@ export const ZakatCalculator: React.FC = () => {
                 </label>
                 <input
                   type="number" inputMode="decimal"
-                  min={1}
-                  value={fitranaPerPerson}
-                  onChange={(e) => setFitranaPerPerson(Math.max(0, parseFloat(e.target.value) || 0))}
+                  min={0}
+                  placeholder="0"
+                  value={fitranaPerPerson || ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setFitranaPerPerson(v === "" ? 0 : Math.max(0, parseFloat(v) || 0));
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -272,8 +289,12 @@ export const ZakatCalculator: React.FC = () => {
                   type="number" inputMode="decimal"
                   min={0}
                   max={30}
-                  value={missedFastDays}
-                  onChange={(e) => setMissedFastDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  placeholder="0"
+                  value={missedFastDays || ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setMissedFastDays(v === "" ? 0 : Math.min(30, Math.max(0, parseInt(v, 10) || 0)));
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>

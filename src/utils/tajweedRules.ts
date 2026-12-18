@@ -72,6 +72,14 @@ export const TAJWEED_RULES: Record<string, TajweedRuleMeta> = {
     colorClass: "text-emerald-400",
     dotClass: "bg-emerald-400",
   },
+  a: {
+    code: "a",
+    name: "Idgham (With Ghunnah)",
+    arabicName: "إدغام بغنة",
+    shortDesc: "Merging Noon/Tanween into ينمو with 2-count nasalization",
+    colorClass: "text-emerald-400",
+    dotClass: "bg-emerald-400",
+  },
   w: {
     code: "w",
     name: "Idgham Shafawi",

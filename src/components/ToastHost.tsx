@@ -78,7 +78,7 @@ export const ToastHost: React.FC<{ hasMiniPlayer?: boolean }> = ({ hasMiniPlayer
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl border backdrop-blur-xl shadow-2xl ${styleClass}`}
+            className={`preserve-dark pointer-events-auto flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl border backdrop-blur-xl shadow-2xl ${styleClass}`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <Icon

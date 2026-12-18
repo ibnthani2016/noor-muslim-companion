@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArabicFontId,
   ArabicFontSize,
@@ -31,6 +31,7 @@ import {
 interface ReaderSettingsSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  hasOpenSurah?: boolean;
   totalAyahs: number;
   // Reading View & Display
   readingMode: QuranReadingMode;
@@ -85,6 +86,7 @@ const FONT_SIZE_META: Record<ArabicFontSize, { label: string; px: string; classN
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   isOpen,
   onClose,
+  hasOpenSurah = true,
   totalAyahs,
   readingMode,
   onChangeReadingMode,
@@ -124,6 +126,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onChangeHifzRepeatTarget,
 }) => {
   const [tab, setTab] = useState<"display" | "audio" | "hifdh">("display");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -464,11 +475,17 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 <div>
                   <div className="text-xs font-bold text-white">Offline Surah Audio</div>
                   <div className="text-[11px] text-slate-400">
-                    Save all verses of this Surah by the selected Qari for offline listening
+                    {hasOpenSurah
+                      ? "Save all verses of this Surah by the selected Qari for offline listening"
+                      : "Open any Surah first to download its verses for offline listening"}
                   </div>
                 </div>
 
-                {isDownloadingAudio ? (
+                {!hasOpenSurah ? (
+                  <span className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-semibold shrink-0">
+                    Open a Surah
+                  </span>
+                ) : isDownloadingAudio ? (
                   <span className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold shrink-0">
                     {downloadPercentage}%
                   </span>
@@ -572,11 +589,16 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       min={1}
                       max={totalAyahs}
                       value={rangeStartAyah}
-                      onChange={(e) =>
-                        onChangeRangeStart(
-                          Math.max(1, Math.min(totalAyahs, parseInt(e.target.value, 10) || 1))
-                        )
-                      }
+                      onChange={(e) => {
+                        const nextStart = Math.max(
+                          1,
+                          Math.min(totalAyahs, parseInt(e.target.value, 10) || 1)
+                        );
+                        onChangeRangeStart(nextStart);
+                        if (nextStart > rangeEndAyah) {
+                          onChangeRangeEnd(nextStart);
+                        }
+                      }}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
                     />
                   </div>
@@ -602,14 +624,21 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
 
                 <button
+                  disabled={!hasOpenSurah}
                   onClick={() => {
                     onToggleRangeLoop(true);
                     onStartRangePlayback();
                     onClose();
                   }}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold active:scale-[0.98] transition"
+                  className={`w-full py-2.5 rounded-xl text-xs font-bold active:scale-[0.98] transition ${
+                    hasOpenSurah
+                      ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                      : "bg-slate-800 text-slate-400 cursor-not-allowed"
+                  }`}
                 >
-                  Start Looping Verses {rangeStartAyah} to {rangeEndAyah}
+                  {hasOpenSurah
+                    ? `Start Looping Verses ${rangeStartAyah} to ${Math.max(rangeStartAyah, rangeEndAyah)}`
+                    : "Open a Surah first to start verse looping"}
                 </button>
               </div>
             </>

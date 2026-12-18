@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { PrayerTimeItem, LocationCoords, SalahStatus, DailySalahRecord } from "@/types";
 import {
@@ -132,7 +132,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   hijriOffset = 0,
 }) => {
   const [isPlayingAthan, setIsPlayingAthan] = useState(false);
-  const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
+  const athanAudioRef = useRef<HTMLAudioElement | null>(null);
   const [heroMode, setHeroMode] = useState<"prayer" | "fasting">("prayer");
   const [liveCountdown, setLiveCountdown] = useState<string>(timeRemaining || "00:00:00");
   const [isMasjidsOpen, setIsMasjidsOpen] = useState(false);
@@ -152,33 +152,40 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    try {
-      const tKey = getTodayKey();
-      setTodayKey(tKey);
+    const syncLocalProgress = () => {
+      try {
+        const tKey = getTodayKey();
+        setTodayKey(tKey);
 
-      const savedGoal = parseInt(localStorage.getItem("noor_daily_ayah_goal") || "10", 10);
-      if (savedGoal) setDailyAyahGoal(savedGoal);
+        const savedGoal = parseInt(localStorage.getItem("noor_daily_ayah_goal") || "10", 10);
+        if (savedGoal) setDailyAyahGoal(savedGoal);
 
-      const qRaw = localStorage.getItem("noor_daily_quran_ayahs_v1");
-      if (qRaw) {
-        const parsed = JSON.parse(qRaw);
-        setTodayAyahsRead(parsed[tKey] || 0);
+        const qRaw = localStorage.getItem("noor_daily_quran_ayahs_v1");
+        if (qRaw) {
+          const parsed = JSON.parse(qRaw);
+          setTodayAyahsRead(parsed[tKey] || 0);
+        }
+        const posRaw = localStorage.getItem("noor_last_read_pos");
+        if (posRaw) {
+          setLastQuranPos(JSON.parse(posRaw));
+        }
+        const savedSalah = localStorage.getItem("noor_salah_tracker");
+        if (savedSalah) {
+          setSalahHistory(JSON.parse(savedSalah));
+        }
+        const savedQaza = localStorage.getItem("noor_qaza_debt");
+        if (savedQaza) {
+          setQazaDebt(Math.max(0, parseInt(savedQaza, 10) || 0));
+        }
+      } catch {
+        // Ignore
       }
-      const posRaw = localStorage.getItem("noor_last_read_pos");
-      if (posRaw) {
-        setLastQuranPos(JSON.parse(posRaw));
-      }
-      const savedSalah = localStorage.getItem("noor_salah_tracker");
-      if (savedSalah) {
-        setSalahHistory(JSON.parse(savedSalah));
-      }
-      const savedQaza = localStorage.getItem("noor_qaza_debt");
-      if (savedQaza) {
-        setQazaDebt(Math.max(0, parseInt(savedQaza, 10) || 0));
-      }
-    } catch {
-      // Ignore
-    }
+    };
+    syncLocalProgress();
+    window.addEventListener("noor:quran-progress", syncLocalProgress);
+    return () => {
+      window.removeEventListener("noor:quran-progress", syncLocalProgress);
+    };
   }, []);
 
   const handleCycleDailyGoal = () => {
@@ -213,12 +220,23 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
   // Stop Athan preview if global audio is muted
   useEffect(() => {
-    if (!isAudioEnabled && isPlayingAthan && audioElement) {
-      audioElement.pause();
-      audioElement.currentTime = 0;
+    if (!isAudioEnabled && isPlayingAthan && athanAudioRef.current) {
+      athanAudioRef.current.pause();
+      athanAudioRef.current.currentTime = 0;
       setIsPlayingAthan(false);
     }
-  }, [isAudioEnabled, isPlayingAthan, audioElement]);
+  }, [isAudioEnabled, isPlayingAthan]);
+
+  // Clean up Athan audio on unmount so switching tabs never leaves audio stuck playing
+  useEffect(() => {
+    return () => {
+      if (athanAudioRef.current) {
+        athanAudioRef.current.pause();
+        athanAudioRef.current.currentTime = 0;
+        athanAudioRef.current = null;
+      }
+    };
+  }, []);
 
   const todayRecord: DailySalahRecord = salahHistory[todayKey] || {
     fajr: "unlogged",
@@ -330,25 +348,53 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       return;
     }
     if (isPlayingAthan) {
-      if (audioElement) {
-        audioElement.pause();
-        audioElement.currentTime = 0;
+      if (athanAudioRef.current) {
+        athanAudioRef.current.pause();
+        athanAudioRef.current.currentTime = 0;
       }
       setIsPlayingAthan(false);
-    } else {
-      const audio = new Audio("https://cdn.islamic.network/athan/audio/1.mp3");
-      audio.onended = () => setIsPlayingAthan(false);
-      audio.onerror = () => {
-        setIsPlayingAthan(false);
-        showToast("Athan audio stream could not be loaded while offline.", "error");
-      };
-      audio.play().catch((e) => {
-        console.warn("Audio play prevented:", e);
-        setIsPlayingAthan(false);
-      });
-      setAudioElement(audio);
-      setIsPlayingAthan(true);
+      return;
     }
+
+    const ATHAN_SOURCES = [
+      "https://www.islamcan.com/audio/adhan/azan1.mp3",
+      "https://www.islamcan.com/audio/adhan/azan2.mp3",
+    ];
+    let sourceIdx = 0;
+
+    if (athanAudioRef.current) {
+      athanAudioRef.current.pause();
+      athanAudioRef.current.currentTime = 0;
+    }
+
+    const audio = new Audio(ATHAN_SOURCES[0]);
+    athanAudioRef.current = audio;
+
+    audio.onended = () => setIsPlayingAthan(false);
+    audio.onerror = () => {
+      sourceIdx += 1;
+      if (sourceIdx < ATHAN_SOURCES.length && athanAudioRef.current === audio) {
+        audio.src = ATHAN_SOURCES[sourceIdx];
+        audio.load();
+        audio.play().catch(() => {
+          setIsPlayingAthan(false);
+        });
+        return;
+      }
+      setIsPlayingAthan(false);
+      showToast(
+        typeof navigator !== "undefined" && !navigator.onLine
+          ? "Athan preview requires an internet connection."
+          : "Could not load Athan audio stream right now.",
+        "error"
+      );
+    };
+
+    setIsPlayingAthan(true);
+    audio.play().catch((e) => {
+      console.warn("Audio play prevented:", e);
+      setIsPlayingAthan(false);
+    });
   };
 
   const formatSunnahTime = (date: Date | null | undefined) => {
@@ -791,21 +837,21 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           <div className="grid grid-cols-3 gap-2.5 text-sm">
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
               <span className="text-xs text-slate-300 block">Duha (الضحى)</span>
-              <span className="font-mono font-bold text-amber-300 text-sm sm:text-base">
+              <span className="font-mono font-bold text-amber-300 text-sm sm:text-base" suppressHydrationWarning>
                 {formatSunnahTime(sunnahTimes.duha)}
               </span>
               <span className="text-[11px] text-slate-400 block mt-0.5">20m post-Sunrise</span>
             </div>
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
               <span className="text-xs text-slate-300 block">Midnight (نصف الليل)</span>
-              <span className="font-mono font-bold text-slate-200 text-sm sm:text-base">
+              <span className="font-mono font-bold text-slate-200 text-sm sm:text-base" suppressHydrationWarning>
                 {formatSunnahTime(sunnahTimes.midnight)}
               </span>
               <span className="text-[11px] text-slate-400 block mt-0.5">End of Isha</span>
             </div>
             <div className="bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
               <span className="text-xs text-slate-300 block">Tahajjud (الثلث الأخير)</span>
-              <span className="font-mono font-bold text-emerald-400 text-sm sm:text-base">
+              <span className="font-mono font-bold text-emerald-400 text-sm sm:text-base" suppressHydrationWarning>
                 {formatSunnahTime(sunnahTimes.lastThird)}
               </span>
               <span className="text-[11px] text-slate-400 block mt-0.5">Last 3rd of night</span>

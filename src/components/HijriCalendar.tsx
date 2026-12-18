@@ -117,6 +117,24 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
     setSelectedDate(now);
   };
 
+  // Locate the nearest upcoming Gregorian occurrence of a Hijri holiday and jump the grid to it
+  const jumpToIslamicEvent = (hijriMonth: number, hijriDay: number) => {
+    const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    for (let i = 0; i < 366; i++) {
+      const h = getHijriDateDetails(cursor, hijriOffset);
+      if (h.month === hijriMonth && h.day === hijriDay) {
+        const matchDate = new Date(cursor);
+        setViewDate(new Date(matchDate.getFullYear(), matchDate.getMonth(), 1));
+        setSelectedDate(matchDate);
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        return;
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Current Hijri Date Hero */}
@@ -343,14 +361,16 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
               event.hijriMonth === hijriToday.month && event.hijriDay >= hijriToday.day;
 
             return (
-              <div
+              <button
+                type="button"
                 key={index}
-                className={`rounded-2xl p-4 border transition-all ${
+                onClick={() => jumpToIslamicEvent(event.hijriMonth, event.hijriDay)}
+                className={`w-full text-left rounded-2xl p-4 border transition-all active:scale-[0.99] cursor-pointer ${
                   isApproaching
-                    ? "bg-emerald-950/30 border-emerald-500/50 ring-1 ring-emerald-500/30"
+                    ? "bg-emerald-950/30 border-emerald-500/50 ring-1 ring-emerald-500/30 hover:border-emerald-400"
                     : isCurrentMonth
-                    ? "bg-slate-900/90 border-slate-700"
-                    : "bg-slate-900/60 border-slate-800"
+                    ? "bg-slate-900/90 border-slate-700 hover:border-emerald-500/40"
+                    : "bg-slate-900/60 border-slate-800 hover:border-emerald-500/40"
                 }`}
               >
                 <div className="flex items-start justify-between mb-2">
@@ -372,14 +392,14 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
                     <span className="text-xs font-mono font-bold text-white block">
                       {event.hijriDay} {event.hijriMonthName}
                     </span>
-                    <span className="text-[10px] text-slate-400">Month {event.hijriMonth}</span>
+                    <span className="text-[10px] text-slate-400">Jump to date</span>
                   </div>
                 </div>
 
                 <p className="text-xs text-slate-400 leading-relaxed mt-2">
                   {event.description}
                 </p>
-              </div>
+              </button>
             );
           })}
         </div>

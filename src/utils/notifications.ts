@@ -105,6 +105,7 @@ export async function schedulePrayerNotifications(
 
   const now = new Date();
   const sunriseItem = prayers.find((p) => p.id === "sunrise");
+  const asrItem = prayers.find((p) => p.id === "asr");
   const maghribItem = prayers.find((p) => p.id === "maghrib");
 
   // Build unified list of scheduled events (5 prayers + Morning/Evening Adhkar)
@@ -128,9 +129,9 @@ export async function schedulePrayerNotifications(
     }
   }
 
-  // Morning Adhkar: 25 minutes after Sunrise
+  // Morning Adhkar: 30 minutes after Sunrise (matches Settings UI)
   if (settings.adhkarMorning && sunriseItem) {
-    const morningTime = new Date(sunriseItem.time.getTime() + 25 * 60 * 1000);
+    const morningTime = new Date(sunriseItem.time.getTime() + 30 * 60 * 1000);
     if (morningTime.getTime() > now.getTime()) {
       eventsToSchedule.push({
         id: 80001,
@@ -142,14 +143,16 @@ export async function schedulePrayerNotifications(
     }
   }
 
-  // Evening Adhkar: 40 minutes before Maghrib
-  if (settings.adhkarEvening && maghribItem) {
-    const eveningTime = new Date(maghribItem.time.getTime() - 40 * 60 * 1000);
+  // Evening Adhkar: 30 minutes after Asr (or 30m before Maghrib if Asr is very close to Maghrib)
+  if (settings.adhkarEvening && (asrItem || maghribItem)) {
+    const eveningTime = asrItem
+      ? new Date(asrItem.time.getTime() + 30 * 60 * 1000)
+      : new Date(maghribItem!.time.getTime() - 30 * 60 * 1000);
     if (eveningTime.getTime() > now.getTime()) {
       eventsToSchedule.push({
         id: 80002,
         title: "Evening Adhkar • أذكار المساء",
-        body: "Time for your evening supplications before Maghrib.",
+        body: "Time for your evening supplications after Asr.",
         at: eveningTime,
         playSound: false,
       });

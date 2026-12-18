@@ -4,7 +4,7 @@
  * Leaves `noor-quran-audio-v1` untouched so user-downloaded Qari MP3s persist across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v2";
+const SHELL_CACHE = "noor-app-shell-v3";
 const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1"]);
 
 function getScopeRoot() {

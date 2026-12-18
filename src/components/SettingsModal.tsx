@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CalculationMethodKey,
   MadhabKey,
@@ -18,7 +18,11 @@ import {
   getCountryMeta,
   searchWorldwideCityOnline,
 } from "@/data/cities";
-import { NotificationSettings, requestNotificationPermissions } from "@/utils/notifications";
+import {
+  NotificationSettings,
+  requestNotificationPermissions,
+  showWebNotification,
+} from "@/utils/notifications";
 import {
   exportNoorBackupJson,
   importNoorBackupJson,
@@ -134,7 +138,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<
     "location" | "calculation" | "adjustments" | "notifications" | "backup"
   >("location");
+  const [notifPermission, setNotifPermission] = useState<string>("default");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -188,8 +205,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleRequestPermission = async () => {
     const granted = await requestNotificationPermissions();
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
+    }
     if (granted) {
       showToast("Notification permissions enabled.", "success");
+      showWebNotification(
+        "Noor Prayer Alerts Active",
+        `You will receive prayer reminders for ${location.city}.`
+      );
     } else {
       showToast("Notifications are disabled in browser or OS settings.", "error");
     }
@@ -362,6 +386,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) => {
                     setCitySearch(e.target.value);
                     setOnlineResults([]);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && citySearch.trim().length >= 2) {
+                      e.preventDefault();
+                      if (filteredCities.length === 1) {
+                        handlePickLocation(filteredCities[0]);
+                      } else if (filteredCities.length === 0) {
+                        handleOnlineCityLookup();
+                      }
+                    }
                   }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-2xl pl-10 pr-14 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
@@ -807,14 +841,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div>
                   <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Allow alerts when prayer windows begin.
+                    {notifPermission === "granted"
+                      ? "Browser alerts are enabled for open sessions."
+                      : notifPermission === "denied"
+                      ? "Blocked in browser settings. Re-enable in site permissions."
+                      : "Allow alerts when prayer windows begin."}
                   </p>
                 </div>
                 <button
                   onClick={handleRequestPermission}
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
                 >
-                  Allow Alerts
+                  {notifPermission === "granted" ? "Test Alert" : "Allow Alerts"}
                 </button>
               </div>
 
@@ -837,7 +875,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
                 <h4 className="text-xs font-bold text-slate-200">Individual Prayer Alarms</h4>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   {[
@@ -851,12 +889,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       p.key as keyof NotificationSettings
                     ] as boolean;
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={p.key}
+                        disabled={!notificationSettings.enabled}
                         onClick={() =>
                           toggleNotificationItem(p.key as keyof NotificationSettings)
                         }
-                        className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition ${
+                        className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
                           isChecked && notificationSettings.enabled
                             ? "bg-emerald-950/40 border-emerald-500/60 text-emerald-300"
                             : "bg-slate-950/40 border-slate-800/80 text-slate-400"
@@ -866,21 +906,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <input
                           type="checkbox"
                           checked={isChecked && notificationSettings.enabled}
-                          onChange={() => {}}
+                          readOnly
+                          tabIndex={-1}
                           className="accent-emerald-500 pointer-events-none"
                         />
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
                 <h4 className="text-xs font-bold text-slate-200">Daily Supplications Reminders</h4>
                 <div className="space-y-2 text-xs">
-                  <div
+                  <button
+                    type="button"
+                    disabled={!notificationSettings.enabled}
                     onClick={() => toggleNotificationItem("adhkarMorning")}
-                    className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition ${
+                    className={`w-full cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
                       notificationSettings.adhkarMorning && notificationSettings.enabled
                         ? "bg-teal-950/40 border-teal-500/60 text-teal-300"
                         : "bg-slate-950/40 border-slate-800/80 text-slate-400"
@@ -888,19 +931,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     <div>
                       <div className="font-semibold text-white">Morning Adhkar (أذكار الصباح)</div>
-                      <div className="text-[10px] text-slate-400">30 mins after sunrise</div>
+                      <div className="text-[10px] text-slate-400">30 mins after Sunrise</div>
                     </div>
                     <input
                       type="checkbox"
                       checked={notificationSettings.adhkarMorning && notificationSettings.enabled}
-                      onChange={() => {}}
+                      readOnly
+                      tabIndex={-1}
                       className="accent-teal-500 pointer-events-none"
                     />
-                  </div>
+                  </button>
 
-                  <div
+                  <button
+                    type="button"
+                    disabled={!notificationSettings.enabled}
                     onClick={() => toggleNotificationItem("adhkarEvening")}
-                    className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition ${
+                    className={`w-full cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
                       notificationSettings.adhkarEvening && notificationSettings.enabled
                         ? "bg-teal-950/40 border-teal-500/60 text-teal-300"
                         : "bg-slate-950/40 border-slate-800/80 text-slate-400"
@@ -913,10 +959,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <input
                       type="checkbox"
                       checked={notificationSettings.adhkarEvening && notificationSettings.enabled}
-                      onChange={() => {}}
+                      readOnly
+                      tabIndex={-1}
                       className="accent-teal-500 pointer-events-none"
                     />
-                  </div>
+                  </button>
                 </div>
               </div>
             </div>

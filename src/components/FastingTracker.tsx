@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { PrayerTimeItem, LocationCoords, RamadanDua } from "@/types";
 import { RAMADAN_DUAS, RAMADAN_ASHRA_INFO } from "@/data/ramadanData";
 import { getHijriDateDetails } from "@/utils/hijri";
+import { showToast } from "@/components/ToastHost";
 import {
   Moon,
   Sun,
@@ -34,8 +35,12 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
   const [hasCopiedDua, setHasCopiedDua] = useState(false);
   const [fastingLogs, setFastingLogs] = useState<Record<string, boolean>>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_fasting_logs");
-      return saved ? JSON.parse(saved) : {};
+      try {
+        const saved = localStorage.getItem("noor_fasting_logs");
+        return saved ? JSON.parse(saved) : {};
+      } catch {
+        return {};
+      }
     }
     return {};
   });
@@ -147,12 +152,17 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
 
   const activeDua: RamadanDua = RAMADAN_DUAS[selectedDuaIndex] || RAMADAN_DUAS[0];
 
-  const copyDuaToClipboard = () => {
+  const copyDuaToClipboard = async () => {
     if (typeof window === "undefined") return;
     const text = `${activeDua.title}\n\n${activeDua.arabic}\n\n${activeDua.transliteration}\n\n"${activeDua.translation}"\n— ${activeDua.reference}`;
-    navigator.clipboard.writeText(text);
-    setHasCopiedDua(true);
-    setTimeout(() => setHasCopiedDua(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setHasCopiedDua(true);
+      showToast("Dua copied to clipboard.", "success");
+      setTimeout(() => setHasCopiedDua(false), 2000);
+    } catch {
+      showToast("Clipboard copy unavailable in this browser.", "error");
+    }
   };
 
   return (
@@ -184,6 +194,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
+                  {location.city} •{" "}
                   {isRamadanMonth
                     ? `${currentAshra.title} • ${currentAshra.days}`
                     : `Hijri ${hijri.day} ${hijri.monthName} ${hijri.year} AH`}

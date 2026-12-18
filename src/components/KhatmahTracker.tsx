@@ -1,24 +1,20 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { SURAH_LIST } from "@/data/quranData";
+import React, { useState, useMemo, useEffect } from "react";
+import { SURAH_LIST, JUZ_DATA } from "@/data/quranData";
 import { showToast } from "@/components/ToastHost";
 import {
-  BookOpen,
   CheckCircle2,
   Circle,
   Sparkles,
   Trophy,
   RotateCcw,
-  Calendar,
-  ChevronRight,
-  Flame,
   Award,
   X,
 } from "lucide-react";
 
 interface KhatmahTrackerProps {
-  onSelectSurah: (surahNumber: number) => void;
+  onSelectSurah: (surahNumber: number, ayahNumber?: number) => void;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -30,11 +26,24 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
 }) => {
   const [completedJuz, setCompletedJuz] = useState<number[]>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_khatmah_juz");
-      return saved ? JSON.parse(saved) : [];
+      try {
+        const saved = localStorage.getItem("noor_khatmah_juz");
+        return saved ? JSON.parse(saved) : [];
+      } catch {
+        return [];
+      }
     }
     return [];
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   const [targetDays, setTargetDays] = useState<number>(() => {
     if (typeof window !== "undefined") {
@@ -82,14 +91,14 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
     showToast("Khatmah progress reset.", "success");
   };
 
-  // Find starting surah for each juz
+  // Resolve exact canonical starting Surah & Ayah for every one of the 30 Juz
   const juzDetails = useMemo(() => {
-    return Array.from({ length: 30 }, (_, i) => {
-      const juzNum = i + 1;
-      const firstSurah = SURAH_LIST.find((s) => s.juz === juzNum) || SURAH_LIST[0];
+    return JUZ_DATA.map((entry) => {
+      const firstSurah = SURAH_LIST.find((s) => s.number === entry.startSurah) || SURAH_LIST[0];
       return {
-        juz: juzNum,
+        juz: entry.juz,
         firstSurah,
+        startAyah: entry.startAyah,
       };
     });
   }, []);
@@ -189,8 +198,10 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
                 </span>
               ) : (
                 <span>
-                  Next to read: <strong className="text-emerald-300">Juz {nextJuzToRead}</strong> (Starts with Surah{" "}
-                  {juzDetails[nextJuzToRead - 1]?.firstSurah.transliteration})
+                  Next to read: <strong className="text-emerald-300">Juz {nextJuzToRead}</strong> (Starts at{" "}
+                  {juzDetails[nextJuzToRead - 1]?.firstSurah.transliteration}{" "}
+                  {juzDetails[nextJuzToRead - 1]?.firstSurah.number}:
+                  {juzDetails[nextJuzToRead - 1]?.startAyah})
                 </span>
               )}
             </div>
@@ -199,9 +210,9 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
               {!isFinished && (
                 <button
                   onClick={() => {
-                    const nextSurah = juzDetails[nextJuzToRead - 1]?.firstSurah.number;
-                    if (nextSurah) {
-                      onSelectSurah(nextSurah);
+                    const target = juzDetails[nextJuzToRead - 1];
+                    if (target) {
+                      onSelectSurah(target.firstSurah.number, target.startAyah);
                       onClose();
                     }
                   }}
@@ -231,7 +242,7 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
           </label>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-            {juzDetails.map(({ juz, firstSurah }) => {
+            {juzDetails.map(({ juz, firstSurah, startAyah }) => {
               const isDone = completedJuz.includes(juz);
               const isNext = juz === nextJuzToRead;
 
@@ -250,17 +261,17 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
                   {/* Milestone ribbon badge for Juz 10, 20, 30 */}
                   {juz === 10 && (
                     <span className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-emerald-500/30">
-                      🌿 1st Ashra
+                      1st Ashra
                     </span>
                   )}
                   {juz === 20 && (
                     <span className="text-[11px] font-semibold text-teal-300 bg-teal-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-teal-500/30">
-                      🕊️ 2nd Ashra
+                      2nd Ashra
                     </span>
                   )}
                   {juz === 30 && (
                     <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded-md mb-1 inline-block truncate border border-amber-500/30">
-                      🏆 Khatmah
+                      Khatmah
                     </span>
                   )}
 
@@ -274,7 +285,7 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
                   </div>
 
                   <span className="text-[11px] text-slate-300 truncate font-medium">
-                    {firstSurah.transliteration}
+                    {firstSurah.transliteration} ({firstSurah.number}:{startAyah})
                   </span>
 
                   <span className="font-arabic text-xs text-emerald-400/80 text-right truncate">
@@ -288,7 +299,7 @@ export const KhatmahTracker: React.FC<KhatmahTrackerProps> = ({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSelectSurah(firstSurah.number);
+                        onSelectSurah(firstSurah.number, startAyah);
                         onClose();
                       }}
                       className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 underline"

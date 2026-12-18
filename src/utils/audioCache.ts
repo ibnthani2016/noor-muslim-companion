@@ -100,14 +100,16 @@ export async function downloadSurahAudio(
   totalAyahs: number,
   reciterId: string,
   onProgress?: (completed: number, total: number) => void
-): Promise<{ success: boolean; downloaded: number }> {
+): Promise<{ success: boolean; downloaded: number; failed: number }> {
   if (!isCacheStorageAvailable()) {
-    return { success: false, downloaded: 0 };
+    return { success: false, downloaded: 0, failed: totalAyahs };
   }
 
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
-    let completed = 0;
+    let processed = 0;
+    let cachedCount = 0;
+    let failedCount = 0;
 
     // Process with concurrency limit of 3 for smooth network handling
     const concurrency = 3;
@@ -126,28 +128,38 @@ export async function downloadSurahAudio(
           if (!url) return;
           try {
             const existing = await cache.match(url);
-            if (!existing) {
+            if (existing) {
+              cachedCount++;
+            } else {
               const res = await fetch(url, { mode: "cors" });
               if (res.ok) {
                 await cache.put(url, res.clone());
+                cachedCount++;
+              } else {
+                failedCount++;
               }
             }
           } catch (e) {
+            failedCount++;
             console.warn(`[AudioCache] Failed to download ayah ${ayah}:`, e);
           } finally {
-            completed++;
+            processed++;
             if (onProgress) {
-              onProgress(completed, totalToDownload);
+              onProgress(processed, totalToDownload);
             }
           }
         })
       );
     }
 
-    return { success: true, downloaded: completed };
+    return {
+      success: cachedCount >= totalAyahs && failedCount === 0,
+      downloaded: cachedCount,
+      failed: failedCount,
+    };
   } catch (error) {
     console.error("[AudioCache] Error downloading surah audio:", error);
-    return { success: false, downloaded: 0 };
+    return { success: false, downloaded: 0, failed: totalAyahs };
   }
 }
 

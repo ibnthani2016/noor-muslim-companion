@@ -1,27 +1,27 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { MediaItem, MediaCategory } from "@/types";
 import { CURATED_MEDIA } from "@/data/mediaData";
 import {
   Play,
   Search,
-  Bookmark,
-  BookmarkCheck,
   Video,
   Clock,
   Sparkles,
   X,
-  Share2,
   Tv,
   Heart,
   Volume2,
-  Filter,
   Headphones,
+  ExternalLink,
 } from "lucide-react";
 
-const CATEGORIES: { id: MediaCategory; label: string; arabicLabel: string }[] = [
+type MediaFilterCategory = MediaCategory | "favorites";
+
+const CATEGORIES: { id: MediaFilterCategory; label: string; arabicLabel: string }[] = [
   { id: "all", label: "All Media", arabicLabel: "الكل" },
+  { id: "favorites", label: "Saved", arabicLabel: "المفضلة" },
   { id: "ramadan", label: "Ramadan Series", arabicLabel: "رمضان" },
   { id: "tafseer", label: "Tafseer & Quran", arabicLabel: "تفسير" },
   { id: "lectures", label: "Scholars & Lectures", arabicLabel: "محاضرات" },
@@ -30,7 +30,7 @@ const CATEGORIES: { id: MediaCategory; label: string; arabicLabel: string }[] = 
 ];
 
 export const MediaHub: React.FC = () => {
-  const [activeCategory, setActiveCategory] = useState<MediaCategory>("all");
+  const [activeCategory, setActiveCategory] = useState<MediaFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
   const [isAudioOnlyMode, setIsAudioOnlyMode] = useState(false);
@@ -40,11 +40,27 @@ export const MediaHub: React.FC = () => {
   // Bookmarking favorites in localStorage
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_media_favorites");
-      return saved ? JSON.parse(saved) : [];
+      try {
+        const saved = localStorage.getItem("noor_media_favorites");
+        return saved ? JSON.parse(saved) : [];
+      } catch {
+        return [];
+      }
     }
     return [];
   });
+
+  useEffect(() => {
+    if (!selectedMedia) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedMedia(null);
+        setIsAudioOnlyMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedMedia]);
 
   const toggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -62,7 +78,11 @@ export const MediaHub: React.FC = () => {
 
   const filteredMedia = useMemo(() => {
     return CURATED_MEDIA.filter((item) => {
-      const matchesCategory = activeCategory === "all" || item.category === activeCategory;
+      const matchesCategory =
+        activeCategory === "all" ||
+        (activeCategory === "favorites"
+          ? favoriteIds.includes(item.id)
+          : item.category === activeCategory);
       const q = searchQuery.toLowerCase().trim();
       const matchesQuery =
         !q ||
@@ -71,7 +91,7 @@ export const MediaHub: React.FC = () => {
         item.description.toLowerCase().includes(q);
       return matchesCategory && matchesQuery;
     });
-  }, [activeCategory, searchQuery]);
+  }, [activeCategory, searchQuery, favoriteIds]);
 
   const featuredItem = useMemo(() => {
     return CURATED_MEDIA.find((item) => item.isFeatured) || CURATED_MEDIA[0];
@@ -306,28 +326,40 @@ export const MediaHub: React.FC = () => {
 
       {/* Embedded Video/Audio Player Modal */}
       {selectedMedia && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="relative w-full max-w-4xl bg-slate-900 rounded-3xl overflow-hidden border border-white/[0.1] shadow-2xl space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedMedia.title}
+          onClick={() => {
+            setSelectedMedia(null);
+            setIsAudioOnlyMode(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="preserve-dark relative w-full max-w-4xl bg-slate-900 rounded-3xl overflow-hidden border border-white/[0.1] shadow-2xl space-y-4"
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between p-4 px-6 border-b border-white/[0.06] bg-slate-950/70">
-              <div className="space-y-0.5 pr-4">
+              <div className="space-y-0.5 pr-4 min-w-0">
                 <h3 className="text-sm md:text-base font-bold text-white truncate">{selectedMedia.title}</h3>
-                <p className="text-xs text-emerald-400 font-medium">{selectedMedia.speakerOrArtist}</p>
+                <p className="text-xs text-emerald-400 font-medium truncate">{selectedMedia.speakerOrArtist}</p>
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Audio-only toggle */}
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Focus Listen toggle (dims video visual while keeping controls playable on mobile) */}
                 <button
                   onClick={() => setIsAudioOnlyMode(!isAudioOnlyMode)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition active:scale-95 ${
                     isAudioOnlyMode
                       ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                      : "bg-slate-800 border-white/[0.06] text-slate-400 hover:text-white"
+                      : "bg-slate-800 border-white/[0.06] text-slate-300 hover:text-white"
                   }`}
-                  title="Save mobile data by listening in background mode"
+                  title="Dim visual video to listen distraction-free"
                 >
                   <Headphones className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isAudioOnlyMode ? "Audio Only" : "Video"}</span>
+                  <span className="hidden sm:inline">{isAudioOnlyMode ? "Focus Listen" : "Video"}</span>
                 </button>
 
                 <button
@@ -335,40 +367,40 @@ export const MediaHub: React.FC = () => {
                     setSelectedMedia(null);
                     setIsAudioOnlyMode(false);
                   }}
-                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors shrink-0 active:scale-95"
+                  aria-label="Close Media Player"
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors shrink-0 active:scale-95"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            {/* Video Player Embed or Audio-Only Display */}
+            {/* Video Player Embed (keeps YouTube iframe visible enough for mobile playback & controls even in Focus Listen mode) */}
             <div className="px-4 md:px-6">
               <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black shadow-inner border border-white/[0.08]">
-                {isAudioOnlyMode ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center space-y-3 bg-gradient-to-br from-slate-950 via-emerald-950/40 to-slate-950 text-slate-300 p-6 text-center">
-                    <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center animate-pulse">
-                      <Headphones className="w-8 h-8" />
-                    </div>
-                    <p className="text-sm font-semibold text-white">Audio-Only Reflection Mode</p>
-                    <p className="text-xs text-slate-400 max-w-sm">Saving mobile bandwidth. Audio streams directly in the background.</p>
-                    {selectedMedia.youtubeId && (
-                      <iframe
-                        src={`https://www.youtube.com/embed/${selectedMedia.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
-                        title={selectedMedia.title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        className="w-1 h-1 opacity-0 absolute pointer-events-none"
-                      />
+                {selectedMedia.youtubeId ? (
+                  <>
+                    <iframe
+                      src={`https://www.youtube-nocookie.com/embed/${selectedMedia.youtubeId}?rel=0&modestbranding=1`}
+                      title={selectedMedia.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className={`w-full h-full border-0 transition-opacity duration-300 ${
+                        isAudioOnlyMode ? "opacity-15" : "opacity-100"
+                      }`}
+                    />
+                    {isAudioOnlyMode && (
+                      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14 flex flex-col items-center justify-center space-y-2.5 bg-gradient-to-b from-slate-950/95 via-emerald-950/85 to-slate-950/60 text-slate-200 p-6 text-center">
+                        <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                          <Headphones className="w-7 h-7" />
+                        </div>
+                        <p className="text-sm font-semibold text-white">Focus Listening Mode</p>
+                        <p className="text-xs text-slate-300 max-w-sm">
+                          Use the player bar below to play, pause, or scrub while keeping the screen calm.
+                        </p>
+                      </div>
                     )}
-                  </div>
-                ) : selectedMedia.youtubeId ? (
-                  <iframe
-                    src={`https://www.youtube.com/embed/${selectedMedia.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
-                    title={selectedMedia.title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="w-full h-full border-0"
-                  />
+                  </>
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center space-y-3 bg-slate-950 text-slate-400">
                     <Volume2 className="w-12 h-12 text-emerald-400 animate-pulse" />
@@ -378,13 +410,27 @@ export const MediaHub: React.FC = () => {
               </div>
             </div>
 
-            {/* Video Info Details */}
-            <div className="p-4 px-6 pb-6 space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="capitalize px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
-                  {selectedMedia.category}
-                </span>
-                <span className="font-mono">{selectedMedia.duration}</span>
+            {/* Video Info Details & Direct YouTube Fallback */}
+            <div className="p-4 px-6 pb-6 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <div className="flex items-center gap-2">
+                  <span className="capitalize px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+                    {selectedMedia.category}
+                  </span>
+                  <span className="font-mono text-slate-400">{selectedMedia.duration}</span>
+                </div>
+
+                {selectedMedia.youtubeId && (
+                  <a
+                    href={`https://www.youtube.com/watch?v=${selectedMedia.youtubeId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open on YouTube</span>
+                  </a>
+                )}
               </div>
               <p className="text-xs text-slate-300 leading-relaxed font-sans">{selectedMedia.description}</p>
             </div>

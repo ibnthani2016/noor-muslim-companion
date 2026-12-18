@@ -11,7 +11,15 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-export const PwaManager: React.FC = () => {
+interface PwaManagerProps {
+  hasMiniPlayer?: boolean;
+  suppressInstallPill?: boolean;
+}
+
+export const PwaManager: React.FC<PwaManagerProps> = ({
+  hasMiniPlayer = false,
+  suppressInstallPill = false,
+}) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -133,8 +141,12 @@ export const PwaManager: React.FC = () => {
       )}
 
       {/* Dismissible Floating Home-Screen Install Pill (overlay positioned to prevent CLS) */}
-      {!dismissedInstall && (deferredPrompt || showIosHint) && (
-        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-30 pointer-events-auto">
+      {!dismissedInstall && !suppressInstallPill && (deferredPrompt || showIosHint) && (
+        <div
+          className={`fixed left-3 right-3 sm:left-auto sm:right-5 sm:max-w-sm z-30 pointer-events-auto transition-all ${
+            hasMiniPlayer ? "bottom-36 md:bottom-24" : "bottom-20 md:bottom-5"
+          }`}
+        >
           <div className="rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-emerald-500/35 px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 shrink-0">
