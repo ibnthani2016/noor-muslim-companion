@@ -153,7 +153,7 @@ export interface MediaItem {
 }
 
 // App Theme & Prayer Fine-Tuning Types
-export type AppTheme = "emerald-dark" | "oled-black" | "sepia" | "dawn-light";
+export type AppTheme = "emerald-dark" | "oled-black" | "sepia" | "dawn-light" | "warm-light";
 export type ThemeScheduleMode = "manual" | "auto-sun";
 
 export type HighLatitudeRuleKey = "MiddleOfTheNight" | "SeventhOfTheNight" | "TwilightAngle";

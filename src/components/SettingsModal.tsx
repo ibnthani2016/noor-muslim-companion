@@ -822,30 +822,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                   {[
                     {
                       id: "emerald-dark" as AppTheme,
                       title: "Emerald Night",
                       subtitle: "Signature Dark",
+                      swatch: ["#022c22", "#0f172a"],
                       icon: Sparkles,
                     },
                     {
                       id: "oled-black" as AppTheme,
                       title: "OLED Pitch",
-                      subtitle: "Zero Glare Tahajjud",
+                      subtitle: "Zero Glare Night",
+                      swatch: ["#000000", "#10b981"],
                       icon: Moon,
                     },
                     {
                       id: "sepia" as AppTheme,
-                      title: "Warm Sepia",
-                      subtitle: "Paper Mushaf",
+                      title: "Warm Dark",
+                      subtitle: "Espresso Mushaf",
+                      swatch: ["#1c1813", "#d97706"],
                       icon: BookOpen,
                     },
                     {
                       id: "dawn-light" as AppTheme,
-                      title: "Daylight",
-                      subtitle: "Outdoor Clarity",
+                      title: "Light",
+                      subtitle: "Crisp Daylight",
+                      swatch: ["#ffffff", "#047857"],
+                      icon: Sun,
+                    },
+                    {
+                      id: "warm-light" as AppTheme,
+                      title: "Warm Light",
+                      subtitle: "Ivory Parchment",
+                      swatch: ["#faf4e8", "#b45309"],
                       icon: Sun,
                     },
                   ].map((item) => {
@@ -854,17 +865,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     return (
                       <button
                         key={item.id}
+                        type="button"
                         onClick={() => {
                           onChangeThemeSchedule?.("manual");
                           onChangeTheme(item.id);
                         }}
-                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between active:scale-95 ${
+                        className={`p-3 rounded-xl border text-left transition flex flex-col justify-between gap-1 active:scale-95 ${
                           active
                             ? "bg-emerald-950/50 border-emerald-500 text-emerald-300"
                             : "bg-slate-950/40 border-slate-800 text-slate-400 hover:text-white"
                         }`}
                       >
-                        <Icon className="w-4 h-4 mb-1.5 text-emerald-400" />
+                        <div className="flex items-center justify-between w-full">
+                          <Icon className="w-4 h-4 text-emerald-400" />
+                          <span
+                            className="w-4 h-4 rounded-full border border-white/25 shrink-0"
+                            style={{
+                              background: `linear-gradient(135deg, ${item.swatch[0]} 50%, ${item.swatch[1]} 50%)`,
+                            }}
+                          />
+                        </div>
                         <div className="font-bold text-white">{item.title}</div>
                         <div className="text-[10px] text-slate-400">{item.subtitle}</div>
                       </button>

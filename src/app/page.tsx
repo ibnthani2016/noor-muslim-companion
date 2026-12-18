@@ -74,13 +74,20 @@ const OnboardingSheet = dynamic(
   { ssr: false }
 );
 
-const THEME_CYCLE: AppTheme[] = ["emerald-dark", "oled-black", "sepia", "dawn-light"];
+const THEME_CYCLE: AppTheme[] = [
+  "emerald-dark",
+  "oled-black",
+  "sepia",
+  "dawn-light",
+  "warm-light",
+];
 
 const THEME_STATUS_BAR_COLORS: Record<AppTheme, string> = {
   "emerald-dark": "#0f172a",
   "oled-black": "#000000",
   sepia: "#1c1813",
   "dawn-light": "#f4f7f5",
+  "warm-light": "#faf4e8",
 };
 
 export interface QuranAudioController {
@@ -164,8 +171,12 @@ export default function Home() {
 
     const nowMs = Date.now();
     const isDaytime = nowMs >= sunrise.getTime() && nowMs < maghrib.getTime();
-    if (isDaytime) return "dawn-light";
-    return theme === "dawn-light" ? "emerald-dark" : theme;
+    if (isDaytime) {
+      return theme === "warm-light" || theme === "sepia" ? "warm-light" : "dawn-light";
+    }
+    if (theme === "dawn-light") return "emerald-dark";
+    if (theme === "warm-light") return "sepia";
+    return theme;
   }, [theme, themeSchedule, prayers]);
 
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(

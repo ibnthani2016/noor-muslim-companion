@@ -23,8 +23,9 @@ interface NavbarProps {
 const THEME_META: Record<AppTheme, { label: string; shortLabel: string; icon: React.ElementType }> = {
   "emerald-dark": { label: "Emerald Night Theme", shortLabel: "Emerald", icon: Moon },
   "oled-black": { label: "True OLED Pitch-Black Theme", shortLabel: "OLED", icon: Moon },
-  sepia: { label: "Warm Mushaf Sepia Theme", shortLabel: "Sepia", icon: BookOpen },
-  "dawn-light": { label: "Serene Daylight Theme", shortLabel: "Daylight", icon: Sun },
+  sepia: { label: "Warm Dark (Sepia) Theme", shortLabel: "Warm Dark", icon: BookOpen },
+  "dawn-light": { label: "Light (Daylight) Theme", shortLabel: "Light", icon: Sun },
+  "warm-light": { label: "Warm Light (Ivory Parchment) Theme", shortLabel: "Warm", icon: Sun },
 };
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -108,6 +109,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? "bg-amber-950/60 border-amber-500/50 text-amber-300"
                 : theme === "dawn-light"
                 ? "bg-emerald-700 border-emerald-600 text-white"
+                : theme === "warm-light"
+                ? "bg-amber-700 border-amber-600 text-white"
                 : "bg-slate-800/60 border-slate-700/50 text-slate-300 hover:text-white"
             }`}
             title={`Current: ${currentTheme.label} (Tap to switch)`}

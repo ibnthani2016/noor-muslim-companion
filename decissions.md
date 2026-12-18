@@ -678,3 +678,24 @@ To complete the 9-area enhancement roadmap approved via `/grill-me`, Phase 9 exp
 
 #### Verification
 - 29/29 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, `npx cap sync` succeeded across Android and iOS, and 81/81 live headless Edge 390px mobile E2E checks passed with 0 console errors, 0 page errors, and 0 horizontal overflows.
+
+
+---
+
+### [DEC-027] Warm Light (Ivory Parchment) & Refined 5-Theme General Appearance Engine
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #themes #warm-light #light-mode #accessibility #css #capacitor
+
+#### Context & Problem Statement
+The general theme selector previously included three dark surfaces (`emerald-dark`, `oled-black`, and dark brown `sepia`) and only one cool mint-white light option (`dawn-light`). Users requested both clean Light and Warm Light appearance options across the entire app.
+
+#### Decision
+- Expanded `AppTheme` in [`src/types/index.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/types/index.ts) to 5 themes: `emerald-dark` (Emerald Night), `oled-black` (OLED Pitch), `sepia` (Warm Dark), `dawn-light` (Light / Crisp Daylight), and `warm-light` (Warm Light / Ivory Parchment).
+- Added full WCAG high-contrast `[data-theme="warm-light"]` overrides in [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css) (`#faf4e8` parchment canvas, `#fffdf8` ivory cards, `#efe4d1` sand interactive pills, `#231a12` warm espresso ink text) with `.preserve-dark` placed after both light themes so pitch-dark overlays (Eyes-Free Tasbih, Media Player, Toasts) never lose contrast.
+- Updated [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx) (status-bar `theme-color`, Navbar cycling, and warm-aware Auto-Sun switching between `warm-light` daytime and `sepia` nighttime), [`src/components/Navbar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/Navbar.tsx), [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx) (color-swatch theme cards), and bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v6` followed by `npx cap sync`.
+
+#### Verification
+- 29/29 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, `npx cap sync` succeeded across Android and iOS, and 83/83 live headless Edge 390px mobile E2E checks passed (including `warm-light` `#faf4e8` verification and `dawn-light` verification) with 0 console errors and 0 horizontal overflows.
