@@ -274,5 +274,20 @@ export interface QuranSearchHit {
 
 export type AutoScrollPace = "off" | "slow" | "medium" | "fast";
 
+export type EnglishTafsirEditionId =
+  | "en-tafsir-al-mukhtasar"
+  | "en-tafisr-ibn-kathir"
+  | "en-tafsir-maarif-ul-quran"
+  | "en-al-jalalayn";
+
+export interface TafsirEntryData {
+  arabicTafsir: string;
+  englishTafsir: string;
+  editionId: EnglishTafsirEditionId;
+  editionName: string;
+  author: string;
+  loading?: boolean;
+}
+
 
 

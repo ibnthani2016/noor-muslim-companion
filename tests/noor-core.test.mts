@@ -55,6 +55,9 @@ import {
   SURAH_LIST,
   JUZ_DATA,
   isSurahInJuz,
+  ENGLISH_TAFSIR_EDITIONS,
+  cleanTafsirText,
+  isEnglishTafsirEditionId,
 } from "@/data/quranData";
 import {
   autoScrollPixelsPerSecond,
@@ -617,5 +620,19 @@ describe("Phase 9 Lifestyle Tools, Creative Studio, Media & Localization", () =>
     assert.equal(fr.navPrayer, "Prière");
     assert.deepEqual(Object.keys(en).sort(), Object.keys(ar).sort());
     assert.deepEqual(Object.keys(en).sort(), Object.keys(fr).sort());
+  });
+
+  it("exposes 4 scholarly English Tafsir editions and cleans raw Tafsir HTML cleanly", () => {
+    assert.equal(ENGLISH_TAFSIR_EDITIONS.length, 4);
+    assert.equal(isEnglishTafsirEditionId("en-tafsir-al-mukhtasar"), true);
+    assert.equal(isEnglishTafsirEditionId("en-tafisr-ibn-kathir"), true);
+    assert.equal(isEnglishTafsirEditionId("en-tafsir-maarif-ul-quran"), true);
+    assert.equal(isEnglishTafsirEditionId("en-al-jalalayn"), true);
+    assert.equal(isEnglishTafsirEditionId("unknown-edition"), false);
+
+    const cleaned = cleanTafsirText(
+      "<h2>Virtues</h2><p>First &amp; second.<br/>Line two &quot;quoted&quot;.</p>"
+    );
+    assert.equal(cleaned, 'Virtues\n\nFirst & second.\nLine two "quoted".');
   });
 });

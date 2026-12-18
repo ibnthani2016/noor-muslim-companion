@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AyahItem, QuranWordByWordItem } from "@/types";
+import { AyahItem, EnglishTafsirEditionId, QuranWordByWordItem, TafsirEntryData } from "@/types";
 import { renderTajweedText, stripTajweedTags } from "@/utils/tajweed";
 import { toArabicIndicDigits } from "@/data/quranData";
+import { QuranTafsirPanel } from "@/components/quran/QuranTafsirPanel";
 import {
   Bookmark,
   BookOpen,
@@ -45,11 +46,13 @@ interface QuranVerseCardProps {
   noteText?: string;
   hifzCurrentLoop: number;
   hifzRepeatTarget: number;
-  tafsirEntry?: { arabicTafsir: string; englishTafsir: string; loading?: boolean };
+  selectedTafsirEdition: EnglishTafsirEditionId;
+  tafsirEntry?: TafsirEntryData;
   onSelectCard: (ayahNum: number) => void;
   onToggleBookmark: (ayahNum: number) => void;
   onCopyAyah: (ayahNum: number, arabic: string, english: string) => void;
   onToggleTafsir: (ayahNum: number) => void;
+  onChangeTafsirEdition: (editionId: EnglishTafsirEditionId) => void;
   onCloseTafsir: () => void;
   onSaveNote: (ayahNum: number, text: string) => void;
   onPlayWordAudio?: (audioUrl: string) => void;
@@ -85,11 +88,13 @@ export const QuranVerseCard: React.FC<QuranVerseCardProps> = React.memo(
     noteText = "",
     hifzCurrentLoop,
     hifzRepeatTarget,
+    selectedTafsirEdition,
     tafsirEntry,
     onSelectCard,
     onToggleBookmark,
     onCopyAyah,
     onToggleTafsir,
+    onChangeTafsirEdition,
     onCloseTafsir,
     onSaveNote,
     onPlayWordAudio,
@@ -558,37 +563,16 @@ export const QuranVerseCard: React.FC<QuranVerseCardProps> = React.memo(
           </form>
         )}
 
-        {/* Expandable Tafsir Commentary Drawer */}
+        {/* Expandable Scholarly Tafsir Drawer (Al-Mukhtasar, Ibn Kathir, Ma'arif, Al-Jalalayn + Arabic Al-Muyassar) */}
         {isTafsirOpen && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="mt-4 pt-4 border-t border-slate-800/80 bg-slate-950/60 rounded-xl p-4 space-y-2.5 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-teal-300 uppercase tracking-wider text-xs">
-                Tafsir Al-Muyassar &amp; Commentary ({surahNumber}:{ayah.numberInSurah})
-              </span>
-              <button
-                onClick={onCloseTafsir}
-                className="min-h-9 px-2 text-slate-300 hover:text-white"
-              >
-                Hide
-              </button>
-            </div>
-            {tafsirEntry?.loading ? (
-              <p className="text-slate-300">Loading commentary...</p>
-            ) : (
-              <>
-                <p
-                  dir="rtl"
-                  className="font-arabic text-base sm:text-lg text-emerald-200 leading-relaxed text-right"
-                >
-                  {tafsirEntry?.arabicTafsir}
-                </p>
-                <p className="text-slate-300 leading-relaxed">{tafsirEntry?.englishTafsir}</p>
-              </>
-            )}
-          </div>
+          <QuranTafsirPanel
+            surahNumber={surahNumber}
+            ayahNumber={ayah.numberInSurah}
+            selectedEditionId={selectedTafsirEdition}
+            tafsirEntry={tafsirEntry}
+            onChangeEdition={onChangeTafsirEdition}
+            onClose={onCloseTafsir}
+          />
         )}
         </div>
       </div>

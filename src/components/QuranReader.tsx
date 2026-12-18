@@ -7,11 +7,13 @@ import {
   ArabicScriptType,
   ArabicFontSize,
   AutoScrollPace,
+  EnglishTafsirEditionId,
   QuranReadingMode,
   QuranBookmark,
   QuranSearchHit,
   QuranVerseNote,
   QuranVerseWordsMap,
+  TafsirEntryData,
   MiniAudioSnapshot,
   QuranJumpRequest,
 } from "@/types";
@@ -33,6 +35,9 @@ import {
   fetchSurahWordByWord,
   isSurahTextCached,
   isFullSurahReciter,
+  isEnglishTafsirEditionId,
+  TAFSIR_EDITION_STORAGE_KEY,
+  ENGLISH_TAFSIR_EDITIONS,
   getAyahAudioUrl,
   getSurahAudioUrl,
   searchQuranVerses,
@@ -291,12 +296,19 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   const [showBookmarksPanel, setShowBookmarksPanel] = useState(false);
   const pendingJumpAyahRef = useRef<number | null>(null);
 
-  // Copy & Tafsir Drawer State
+  // Copy & Scholarly Multi-Edition Tafsir Drawer State
   const [copiedAyahNum, setCopiedAyahNum] = useState<number | null>(null);
   const [openTafsirAyah, setOpenTafsirAyah] = useState<number | null>(null);
-  const [tafsirDataMap, setTafsirDataMap] = useState<
-    Record<string, { arabicTafsir: string; englishTafsir: string; loading?: boolean }>
-  >({});
+  const [selectedTafsirEdition, setSelectedTafsirEdition] = useState<EnglishTafsirEditionId>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem(TAFSIR_EDITION_STORAGE_KEY);
+      if (isEnglishTafsirEditionId(saved)) return saved;
+    }
+    return "en-tafsir-al-mukhtasar";
+  });
+  const selectedTafsirEditionRef = useRef<EnglishTafsirEditionId>(selectedTafsirEdition);
+  const openTafsirAyahRef = useRef<number | null>(openTafsirAyah);
+  const [tafsirDataMap, setTafsirDataMap] = useState<Record<string, TafsirEntryData>>({});
 
   // Arabic Typography & Script State
   const [selectedFontId, setSelectedFontId] = useState<ArabicFontId>(() => {
@@ -793,26 +805,70 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       });
   }, []);
 
-  // Toggle Tafsir Drawer for a verse (pure state updater, side effect triggered outside updater)
-  const handleToggleTafsir = useCallback((ayahNum: number) => {
-    const cur = surahDetailRef.current;
-    if (!cur) return;
-    setOpenTafsirAyah((prev) => (prev === ayahNum ? null : ayahNum));
-    const key = `${cur.number}:${ayahNum}`;
-    if (tafsirRequestedKeysRef.current.has(key)) return;
+  const loadTafsirForAyah = useCallback(
+    (surahNum: number, ayahNum: number, editionId: EnglishTafsirEditionId) => {
+      const key = `${editionId}:${surahNum}:${ayahNum}`;
+      if (tafsirRequestedKeysRef.current.has(key)) return;
 
-    tafsirRequestedKeysRef.current.add(key);
-    setTafsirDataMap((prev) => ({
-      ...prev,
-      [key]: { arabicTafsir: "", englishTafsir: "", loading: true },
-    }));
-
-    fetchAyahTafsir(cur.number, ayahNum).then((data) => {
-      setTafsirDataMap((latest) => ({
-        ...latest,
-        [key]: { ...data, loading: false },
+      const meta =
+        ENGLISH_TAFSIR_EDITIONS.find((e) => e.id === editionId) || ENGLISH_TAFSIR_EDITIONS[0];
+      tafsirRequestedKeysRef.current.add(key);
+      setTafsirDataMap((prev) => ({
+        ...prev,
+        [key]: {
+          arabicTafsir: "",
+          englishTafsir: "",
+          editionId: meta.id,
+          editionName: meta.name,
+          author: meta.author,
+          loading: true,
+        },
       }));
-    });
+
+      fetchAyahTafsir(surahNum, ayahNum, editionId).then((data) => {
+        setTafsirDataMap((latest) => ({
+          ...latest,
+          [key]: { ...data, loading: false },
+        }));
+      });
+    },
+    []
+  );
+
+  // Toggle Tafsir Drawer for a verse (pure state updater, side effect triggered outside updater)
+  const handleToggleTafsir = useCallback(
+    (ayahNum: number) => {
+      const cur = surahDetailRef.current;
+      if (!cur) return;
+      const nextOpen = openTafsirAyahRef.current === ayahNum ? null : ayahNum;
+      openTafsirAyahRef.current = nextOpen;
+      setOpenTafsirAyah(nextOpen);
+      if (nextOpen !== null) {
+        loadTafsirForAyah(cur.number, ayahNum, selectedTafsirEditionRef.current);
+      }
+    },
+    [loadTafsirForAyah]
+  );
+
+  const handleChangeTafsirEdition = useCallback(
+    (editionId: EnglishTafsirEditionId) => {
+      setSelectedTafsirEdition(editionId);
+      selectedTafsirEditionRef.current = editionId;
+      if (typeof window !== "undefined") {
+        localStorage.setItem(TAFSIR_EDITION_STORAGE_KEY, editionId);
+      }
+      const cur = surahDetailRef.current;
+      const openAyah = openTafsirAyahRef.current;
+      if (cur && openAyah !== null) {
+        loadTafsirForAyah(cur.number, openAyah, editionId);
+      }
+    },
+    [loadTafsirForAyah]
+  );
+
+  const handleCloseTafsir = useCallback(() => {
+    openTafsirAyahRef.current = null;
+    setOpenTafsirAyah(null);
   }, []);
 
   // Auto-scroll to active Ayah once Surah DOM nodes have painted
@@ -1443,6 +1499,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     const isSameSurah = surahDetailRef.current?.number === selectedSurahNumber;
     setIsLoading(true);
     if (!isSameSurah) {
+      openTafsirAyahRef.current = null;
       setOpenTafsirAyah(null);
       setRevealedAyahs({});
       if (!isAutoAdvancingNextSurahRef.current) {
@@ -2492,14 +2549,21 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                     translationName={activeTranslation.name}
                     isBookmarked={isAyahBookmarked(surahDetail.number, Math.max(1, activeAyahNumber))}
                     openTafsirAyah={openTafsirAyah}
+                    selectedTafsirEdition={selectedTafsirEdition}
                     activeNoteText={
                       verseNotes[getNoteKey(surahDetail.number, Math.max(1, activeAyahNumber))]
                         ?.text || ""
                     }
-                    tafsirEntry={tafsirDataMap[`${surahDetail.number}:${Math.max(1, activeAyahNumber)}`]}
+                    tafsirEntry={
+                      tafsirDataMap[
+                        `${selectedTafsirEdition}:${surahDetail.number}:${Math.max(1, activeAyahNumber)}`
+                      ]
+                    }
                     onSelectVerse={handleSelectVerse}
                     onToggleBookmark={handleBookmarkFromView}
                     onToggleTafsir={handleToggleTafsir}
+                    onChangeTafsirEdition={handleChangeTafsirEdition}
+                    onCloseTafsir={handleCloseTafsir}
                     onSaveNote={handleSaveVerseNote}
                   />
                 ) : (
@@ -2543,12 +2607,18 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                           }
                           hifzCurrentLoop={hifzCurrentLoop}
                           hifzRepeatTarget={hifzRepeatTarget}
-                          tafsirEntry={tafsirDataMap[`${surahDetail.number}:${ayah.numberInSurah}`]}
+                          selectedTafsirEdition={selectedTafsirEdition}
+                          tafsirEntry={
+                            tafsirDataMap[
+                              `${selectedTafsirEdition}:${surahDetail.number}:${ayah.numberInSurah}`
+                            ]
+                          }
                           onSelectCard={handleSelectVerse}
                           onToggleBookmark={handleBookmarkFromView}
                           onCopyAyah={handleCopyAyah}
                           onToggleTafsir={handleToggleTafsir}
-                          onCloseTafsir={() => setOpenTafsirAyah(null)}
+                          onChangeTafsirEdition={handleChangeTafsirEdition}
+                          onCloseTafsir={handleCloseTafsir}
                           onSaveNote={handleSaveVerseNote}
                           onPlayWordAudio={handlePlayWordAudio}
                           onToggleLoop={handleToggleLoopAyah}

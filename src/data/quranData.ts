@@ -4,8 +4,10 @@ import type {
   AyahItem,
   ArabicFontOption,
   ArabicScriptType,
+  EnglishTafsirEditionId,
   QuranSearchHit,
   QuranVerseWordsMap,
+  TafsirEntryData,
 } from "@/types";
 import { idbGet, idbGetAllByPrefix, idbSet } from "@/utils/offlineDb";
 import { SURAH_LIST, JUZ_DATA, isSurahInJuz } from "@/data/surahList";
@@ -479,56 +481,180 @@ export async function fetchSurahDetail(
   }
 }
 
-// Fetch concise Arabic & English Tafsir/Exegesis for a specific verse (with IndexedDB offline caching)
+export interface EnglishTafsirEditionMeta {
+  id: EnglishTafsirEditionId;
+  name: string;
+  shortName: string;
+  author: string;
+  description: string;
+}
+
+export const TAFSIR_EDITION_STORAGE_KEY = "noor_preferred_tafsir_edition";
+
+export const ENGLISH_TAFSIR_EDITIONS: EnglishTafsirEditionMeta[] = [
+  {
+    id: "en-tafsir-al-mukhtasar",
+    name: "Al-Mukhtasar (Concise English)",
+    shortName: "Al-Mukhtasar",
+    author: "Tafsir Center for Quranic Studies",
+    description: "Clear, scholar-reviewed concise commentary paralleling Arabic Al-Muyassar",
+  },
+  {
+    id: "en-tafisr-ibn-kathir",
+    name: "Tafsir Ibn Kathir (Full English)",
+    shortName: "Ibn Kathir",
+    author: "Hafiz Ibn Kathir",
+    description: "Complete classical exegesis with authentic Hadith and reasons for revelation",
+  },
+  {
+    id: "en-tafsir-maarif-ul-quran",
+    name: "Ma'arif al-Qur'an",
+    shortName: "Ma'arif",
+    author: "Mufti Muhammad Shafi",
+    description: "Detailed practical, spiritual, and fiqh commentary across every passage",
+  },
+  {
+    id: "en-al-jalalayn",
+    name: "Tafsir al-Jalalayn",
+    shortName: "Al-Jalalayn",
+    author: "Imams Al-Mahalli & Al-Suyuti",
+    description: "Concise classical phrase-by-phrase exegesis",
+  },
+];
+
+export function isEnglishTafsirEditionId(
+  value: string | null | undefined
+): value is EnglishTafsirEditionId {
+  return ENGLISH_TAFSIR_EDITIONS.some((e) => e.id === value);
+}
+
+/**
+ * Clean HTML tags or raw formatting from Tafsir API payloads into readable multi-paragraph plain text.
+ */
+export function cleanTafsirText(raw: string): string {
+  if (!raw || typeof raw !== "string") return "";
+  return raw
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/\s*(p|div|h[1-6]|li)\s*>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 7000): Promise<unknown> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// Fetch full scholarly English Tafsir (Al-Mukhtasar, Ibn Kathir, Ma'arif al-Qur'an, Al-Jalalayn)
+// alongside Arabic Tafsir Al-Muyassar with permanent IndexedDB offline caching.
 export async function fetchAyahTafsir(
   surahNumber: number,
-  ayahInSurah: number
-): Promise<{ arabicTafsir: string; englishTafsir: string }> {
-  const cacheKey = `noor_tafsir_v1_${surahNumber}_${ayahInSurah}`;
+  ayahInSurah: number,
+  editionId: EnglishTafsirEditionId = "en-tafsir-al-mukhtasar"
+): Promise<TafsirEntryData> {
+  const editionMeta =
+    ENGLISH_TAFSIR_EDITIONS.find((e) => e.id === editionId) || ENGLISH_TAFSIR_EDITIONS[0];
+  const fullCacheKey = `noor_tafsir_v2_${editionMeta.id}_${surahNumber}_${ayahInSurah}`;
+  const arabicCacheKey = `noor_tafsir_ar_v2_${surahNumber}_${ayahInSurah}`;
 
-  const idbSaved = await idbGet<{ arabicTafsir: string; englishTafsir: string }>(cacheKey);
-  if (idbSaved) return idbSaved;
+  const idbSaved = await idbGet<TafsirEntryData>(fullCacheKey);
+  if (idbSaved && idbSaved.englishTafsir && idbSaved.arabicTafsir) {
+    return idbSaved;
+  }
 
-  if (typeof window !== "undefined") {
+  // Load Arabic Al-Muyassar from cache if already saved for another English edition
+  let arabicTafsir = (await idbGet<string>(arabicCacheKey)) || "";
+  let englishTafsir = "";
+
+  const fetchArabic = async () => {
+    if (arabicTafsir) return;
     try {
-      const saved = localStorage.getItem(cacheKey);
-      if (saved) return JSON.parse(saved);
+      const jsd = (await fetchJsonWithTimeout(
+        `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafsir-muyassar/${surahNumber}/${ayahInSurah}.json`
+      )) as { text?: string };
+      if (jsd?.text) {
+        arabicTafsir = cleanTafsirText(jsd.text);
+        await idbSet(arabicCacheKey, arabicTafsir);
+        return;
+      }
     } catch {
-      // Ignore
+      // Fall back to AlQuran.cloud
     }
-  }
-
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-    let res: Response;
     try {
-      res = await fetch(
-        `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/editions/ar.muyassar,en.yusufali`,
-        { signal: controller.signal }
-      );
-    } finally {
-      clearTimeout(timeoutId);
+      const cloud = (await fetchJsonWithTimeout(
+        `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/editions/ar.muyassar`
+      )) as { data?: Array<{ text?: string }> };
+      const txt = cloud?.data?.[0]?.text;
+      if (txt) {
+        arabicTafsir = cleanTafsirText(txt);
+        await idbSet(arabicCacheKey, arabicTafsir);
+      }
+    } catch {
+      // Offline fallback handled below
     }
-    if (!res.ok) throw new Error("Tafsir network error");
-    const json = await res.json();
-    const arabicTafsir =
-      json?.data?.[0]?.text ||
-      "التفسير الميسر غير متوفر حالياً بدون اتصال بالإنترنت.";
-    const englishTafsir =
-      json?.data?.[1]?.text ||
-      "Commentary unavailable offline.";
+  };
 
-    const payload = { arabicTafsir, englishTafsir };
-    await idbSet(cacheKey, payload);
-    return payload;
-  } catch {
-    return {
-      arabicTafsir: "يرجى الاتصال بالإنترنت لتحميل التفسير الميسر لهذه الآية وحفظه تلقائياً.",
-      englishTafsir:
-        "Connect to the internet once to load and cache verse commentary (Tafsir Al-Muyassar & Classical Exegesis).",
-    };
+  const fetchEnglish = async () => {
+    try {
+      const jsd = (await fetchJsonWithTimeout(
+        `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/${editionMeta.id}/${surahNumber}/${ayahInSurah}.json`
+      )) as { text?: string };
+      if (jsd?.text) {
+        englishTafsir = cleanTafsirText(jsd.text);
+        return;
+      }
+    } catch {
+      // Fallback mirror for Ibn Kathir via Quran.com v4
+    }
+    if (editionMeta.id === "en-tafisr-ibn-kathir") {
+      try {
+        const qcom = (await fetchJsonWithTimeout(
+          `https://api.quran.com/api/v4/tafsirs/169/by_ayah/${surahNumber}:${ayahInSurah}`
+        )) as { tafsir?: { text?: string } };
+        if (qcom?.tafsir?.text) {
+          englishTafsir = cleanTafsirText(qcom.tafsir.text);
+        }
+      } catch {
+        // Offline fallback handled below
+      }
+    }
+  };
+
+  await Promise.all([fetchArabic(), fetchEnglish()]);
+
+  const succeeded = Boolean(englishTafsir || arabicTafsir);
+  const payload: TafsirEntryData = {
+    arabicTafsir:
+      arabicTafsir ||
+      "يرجى الاتصال بالإنترنت مرة واحدة لتحميل التفسير الميسر لهذه الآية وحفظه تلقائياً.",
+    englishTafsir:
+      englishTafsir ||
+      `Connect to the internet once to load and cache ${editionMeta.name} for Surah ${surahNumber}:${ayahInSurah}.`,
+    editionId: editionMeta.id,
+    editionName: editionMeta.name,
+    author: editionMeta.author,
+  };
+
+  if (succeeded && englishTafsir && arabicTafsir) {
+    await idbSet(fullCacheKey, payload);
   }
+  return payload;
 }
 
 export function isFullSurahReciter(reciterId: string): boolean {

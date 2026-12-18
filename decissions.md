@@ -699,3 +699,29 @@ The general theme selector previously included three dark surfaces (`emerald-dar
 
 #### Verification
 - 29/29 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, `npx cap sync` succeeded across Android and iOS, and 83/83 live headless Edge 390px mobile E2E checks passed (including `warm-light` `#faf4e8` verification and `dawn-light` verification) with 0 console errors and 0 horizontal overflows.
+
+
+---
+
+### [DEC-028] Multi-Edition Full English Scholarly Tafsir Suite (Al-Mukhtasar, Ibn Kathir, Ma'arif al-Qur'an, Al-Jalalayn)
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #quran #tafsir #english-exegesis #offline-pwa #indexeddb
+
+#### Context & Problem Statement
+Previously, `fetchAyahTafsir` paired Arabic `ar.muyassar` with `en.yusufali`, which is a verse translation rather than a scholarly commentary. Users requested full English Tafsir alongside the Arabic commentary.
+
+#### Decision
+- Upgraded [`src/data/quranData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/quranData.ts) with 4 verified, zero-key, CORS-enabled scholar-translated English Tafsir editions (`ENGLISH_TAFSIR_EDITIONS`) via jsDelivr (`spa5k/tafsir_api`) with Quran.com v4 fallback for Ibn Kathir and AlQuran.cloud fallback for Arabic Al-Muyassar:
+  1. `en-tafsir-al-mukhtasar` (Al-Mukhtasar Concise English, default)
+  2. `en-tafisr-ibn-kathir` (Tafsir Ibn Kathir Full English)
+  3. `en-tafsir-maarif-ul-quran` (Ma'arif al-Qur'an by Mufti Muhammad Shafi)
+  4. `en-al-jalalayn` (Tafsir al-Jalalayn English)
+- Cached fetched English and Arabic Tafsir entries permanently in IndexedDB (`noor_tafsir_v2_*` and `noor_tafsir_ar_v2_*`, excluded from JSON backup), while persisting the user's preferred edition under `noor_preferred_tafsir_edition` (automatically included in JSON backup).
+- Built reusable [`src/components/quran/QuranTafsirPanel.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranTafsirPanel.tsx) shared across [`src/components/quran/QuranVerseCard.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranVerseCard.tsx) and [`src/components/quran/QuranMushafView.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranMushafView.tsx), featuring edition pills, `Both / English / Arabic` display tabs, Copy Tafsir button, and a bounded scrollable reading pane.
+- Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v7` and synced Capacitor Android/iOS (`npx cap sync`).
+
+#### Verification
+- 30/30 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), targeted ESLint 0 errors, `impeccable detect --json` returned `[]`, `npx cap sync` succeeded, and 85/85 live headless Edge 390px mobile E2E checks passed with 0 console errors, 0 page errors, and 0 horizontal overflows.

@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArabicScriptType, AyahItem, SurahDetail } from "@/types";
+import {
+  ArabicScriptType,
+  AyahItem,
+  EnglishTafsirEditionId,
+  SurahDetail,
+  TafsirEntryData,
+} from "@/types";
 import { renderTajweedText } from "@/utils/tajweed";
 import { toArabicIndicDigits } from "@/data/quranData";
 import { getAyahMadaniPage } from "@/utils/quranStudy";
+import { QuranTafsirPanel } from "@/components/quran/QuranTafsirPanel";
 import { Bookmark, StickyNote } from "lucide-react";
 
 interface MushafVerseSpanProps {
@@ -54,11 +61,14 @@ interface QuranMushafViewProps {
   translationName: string;
   isBookmarked: boolean;
   openTafsirAyah: number | null;
+  selectedTafsirEdition: EnglishTafsirEditionId;
   activeNoteText?: string;
-  tafsirEntry?: { arabicTafsir: string; englishTafsir: string; loading?: boolean };
+  tafsirEntry?: TafsirEntryData;
   onSelectVerse: (ayahNum: number) => void;
   onToggleBookmark: (ayahNum: number) => void;
   onToggleTafsir: (ayahNum: number) => void;
+  onChangeTafsirEdition: (editionId: EnglishTafsirEditionId) => void;
+  onCloseTafsir: () => void;
   onSaveNote: (ayahNum: number, text: string) => void;
 }
 
@@ -75,11 +85,14 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = React.memo(
     translationName,
     isBookmarked,
     openTafsirAyah,
+    selectedTafsirEdition,
     activeNoteText = "",
     tafsirEntry,
     onSelectVerse,
     onToggleBookmark,
     onToggleTafsir,
+    onChangeTafsirEdition,
+    onCloseTafsir,
     onSaveNote,
   }) => {
     const [isNoteOpen, setIsNoteOpen] = useState(false);
@@ -225,21 +238,14 @@ export const QuranMushafView: React.FC<QuranMushafViewProps> = React.memo(
               </form>
             )}
             {openTafsirAyah === activeAyahObj.numberInSurah && (
-              <div className="mt-3 pt-3 border-t border-slate-800 space-y-2 text-xs">
-                {tafsirEntry?.loading ? (
-                  <p className="text-slate-300">Loading Tafsir Al-Muyassar...</p>
-                ) : (
-                  <>
-                    <p
-                      dir="rtl"
-                      className="font-arabic text-base text-emerald-200 leading-relaxed text-right"
-                    >
-                      {tafsirEntry?.arabicTafsir}
-                    </p>
-                    <p className="text-slate-300">{tafsirEntry?.englishTafsir}</p>
-                  </>
-                )}
-              </div>
+              <QuranTafsirPanel
+                surahNumber={surahDetail.number}
+                ayahNumber={activeAyahObj.numberInSurah}
+                selectedEditionId={selectedTafsirEdition}
+                tafsirEntry={tafsirEntry}
+                onChangeEdition={onChangeTafsirEdition}
+                onClose={onCloseTafsir}
+              />
             )}
           </div>
         )}
