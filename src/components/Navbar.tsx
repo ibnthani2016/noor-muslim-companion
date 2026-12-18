@@ -2,6 +2,7 @@
 
 import React from "react";
 import { LocationCoords, AppTheme } from "@/types";
+import { getTranslations, UiLanguage } from "@/i18n/translations";
 import { MapPin, Settings, Moon, Sun, BookOpen, Volume2, VolumeX, Smartphone } from "lucide-react";
 
 interface NavbarProps {
@@ -16,6 +17,7 @@ interface NavbarProps {
   wakeLockActive?: boolean;
   wakeLockEnabled?: boolean;
   onToggleWakeLock?: () => void;
+  uiLang?: UiLanguage;
 }
 
 const THEME_META: Record<AppTheme, { label: string; shortLabel: string; icon: React.ElementType }> = {
@@ -37,7 +39,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   wakeLockActive = false,
   wakeLockEnabled = true,
   onToggleWakeLock,
+  uiLang = "en",
 }) => {
+  const t = getTranslations(uiLang);
   const currentTheme = THEME_META[theme] || THEME_META["emerald-dark"];
   const ThemeIcon = currentTheme.icon;
 
@@ -51,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="font-bold text-base sm:text-lg text-white tracking-tight">Noor</h1>
+              <h1 className="font-bold text-base sm:text-lg text-white tracking-tight">{t.appName}</h1>
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
                 نُور
               </span>

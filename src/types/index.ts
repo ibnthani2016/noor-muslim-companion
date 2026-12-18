@@ -148,6 +148,8 @@ export interface MediaItem {
   thumbnailUrl: string;
   description: string;
   isFeatured?: boolean;
+  seriesName?: string;
+  isCustom?: boolean;
 }
 
 // App Theme & Prayer Fine-Tuning Types

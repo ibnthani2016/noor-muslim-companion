@@ -364,3 +364,28 @@ a,
 [data-theme="dawn-light"] .preserve-dark .text-emerald-100 {
   color: #d1fae5 !important;
 }
+
+/* Senior / Large-Text Accessibility Mode (scales root rem + ensures comfortable touch targets) */
+html[data-large-text="true"] {
+  font-size: 118.75%;
+}
+html[data-large-text="true"] button,
+html[data-large-text="true"] select,
+html[data-large-text="true"] input[type="text"],
+html[data-large-text="true"] input[type="number"],
+html[data-large-text="true"] input[type="date"] {
+  min-height: 44px;
+}
+
+/* Clean print formatting for Monthly Prayer Timetable & Zakat Summary */
+@media print {
+  header,
+  nav,
+  button {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

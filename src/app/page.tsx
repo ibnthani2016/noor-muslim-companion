@@ -21,6 +21,14 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   schedulePrayerNotifications,
 } from "@/utils/notifications";
+import {
+  getLanguageDirection,
+  getTranslations,
+  isSupportedUiLanguage,
+  LARGE_TEXT_STORAGE_KEY,
+  UI_LANG_STORAGE_KEY,
+  UiLanguage,
+} from "@/i18n/translations";
 
 const TabLoadingSkeleton = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
@@ -105,6 +113,8 @@ export default function Home() {
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
   const [theme, setTheme] = useState<AppTheme>("emerald-dark");
   const [themeSchedule, setThemeSchedule] = useState<ThemeScheduleMode>("manual");
+  const [uiLang, setUiLang] = useState<UiLanguage>("en");
+  const [largeTextMode, setLargeTextMode] = useState<boolean>(false);
 
   // Persistent Quran Mini-Player Bridge
   const [miniAudio, setMiniAudio] = useState<MiniAudioSnapshot>(EMPTY_MINI_SNAPSHOT);
@@ -177,6 +187,14 @@ export default function Home() {
       if (savedSched === "auto-sun" || savedSched === "manual") {
         setThemeSchedule(savedSched);
       }
+      const savedLang = localStorage.getItem(UI_LANG_STORAGE_KEY);
+      if (isSupportedUiLanguage(savedLang)) {
+        setUiLang(savedLang);
+      }
+      const savedLargeText = localStorage.getItem(LARGE_TEXT_STORAGE_KEY);
+      if (savedLargeText === "true") {
+        setLargeTextMode(true);
+      }
       const savedNotif = localStorage.getItem("noor_notification_settings");
       if (savedNotif) {
         setNotificationSettings({
@@ -199,10 +217,13 @@ export default function Home() {
     }
   }, []);
 
-  // Sync data-theme attribute and mobile browser status bar <meta name="theme-color">
+  // Sync data-theme, RTL/LTR language direction, and Senior Large-Text mode on <html>
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.setAttribute("data-theme", effectiveTheme);
+    document.documentElement.setAttribute("dir", getLanguageDirection(uiLang));
+    document.documentElement.setAttribute("lang", uiLang);
+    document.documentElement.setAttribute("data-large-text", largeTextMode ? "true" : "false");
 
     const hex = THEME_STATUS_BAR_COLORS[effectiveTheme] || "#0f172a";
     const metaTags = document.querySelectorAll('meta[name="theme-color"]');
@@ -214,7 +235,7 @@ export default function Home() {
       meta.content = hex;
       document.head.appendChild(meta);
     }
-  }, [effectiveTheme]);
+  }, [effectiveTheme, uiLang, largeTextMode]);
 
   // Mount QuranReader lazily on first visit or quick-resume jump, then keep alive for persistent background audio
   useEffect(() => {
@@ -310,6 +331,46 @@ export default function Home() {
     }
   };
 
+  const handleChangeUiLang = (nextLang: UiLanguage) => {
+    setUiLang(nextLang);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(UI_LANG_STORAGE_KEY, nextLang);
+    }
+  };
+
+  const handleToggleLargeTextMode = () => {
+    setLargeTextMode((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        localStorage.setItem(LARGE_TEXT_STORAGE_KEY, String(next));
+      }
+      return next;
+    });
+  };
+
+  const uiDict = getTranslations(uiLang);
+
+  const localizedPrayers = useMemo(() => {
+    if (uiLang === "en") return prayers;
+    const nameMap: Record<string, string> = {
+      fajr: uiDict.prayerFajr,
+      sunrise: uiDict.prayerSunrise,
+      dhuhr: uiDict.prayerDhuhr,
+      asr: uiDict.prayerAsr,
+      maghrib: uiDict.prayerMaghrib,
+      isha: uiDict.prayerIsha,
+    };
+    return prayers.map((p) => ({
+      ...p,
+      name: nameMap[p.id] || p.name,
+    }));
+  }, [prayers, uiLang, uiDict]);
+
+  const localizedNextPrayer = useMemo(() => {
+    if (!nextPrayer || uiLang === "en") return nextPrayer;
+    return localizedPrayers.find((p) => p.id === nextPrayer.id) || nextPrayer;
+  }, [nextPrayer, localizedPrayers, uiLang]);
+
   const showMiniPlayer =
     miniAudio.hasSession && (activeTab !== "quran" || !miniAudio.isReaderOpen);
 
@@ -328,10 +389,11 @@ export default function Home() {
         wakeLockActive={isWakeLocked}
         wakeLockEnabled={wakeLockEnabled}
         onToggleWakeLock={toggleWakeLockPreference}
+        uiLang={uiLang}
       />
 
       {/* Responsive Navigation Tabs (Desktop pills & mobile bottom bar) */}
-      <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} />
+      <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} uiLang={uiLang} />
 
       {/* Offline Indicator & Mobile Home-Screen Install Helper */}
       <PwaManager
@@ -347,8 +409,8 @@ export default function Home() {
       >
         {activeTab === "prayer" && (
           <PrayerTimes
-            prayers={prayers}
-            nextPrayer={nextPrayer}
+            prayers={localizedPrayers}
+            nextPrayer={localizedNextPrayer}
             nextPrayerTargetTime={nextPrayerTargetTime}
             timeRemaining={timeRemaining}
             location={location}
@@ -422,7 +484,7 @@ export default function Home() {
         >
           <div className="rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-emerald-500/40 px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-2xl">
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white truncate">Set your local prayer city</p>
+              <p className="text-xs font-bold text-white truncate">{uiDict.setupCityTitle}</p>
               <p className="text-[11px] text-slate-300 truncate">Currently showing {location.city} defaults</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -433,7 +495,7 @@ export default function Home() {
                 }}
                 className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition"
               >
-                Choose City
+                {uiDict.setupCityAction}
               </button>
               <button
                 onClick={() => {
@@ -444,7 +506,7 @@ export default function Home() {
                 }}
                 className="min-h-9 px-2 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white"
               >
-                Skip
+                {uiDict.setupCitySkip}
               </button>
             </div>
           </div>
@@ -490,6 +552,10 @@ export default function Home() {
           onChangeTheme={handleChangeTheme}
           themeSchedule={themeSchedule}
           onChangeThemeSchedule={handleChangeThemeSchedule}
+          uiLang={uiLang}
+          onChangeUiLang={handleChangeUiLang}
+          largeTextMode={largeTextMode}
+          onToggleLargeTextMode={handleToggleLargeTextMode}
         />
       )}
     </div>

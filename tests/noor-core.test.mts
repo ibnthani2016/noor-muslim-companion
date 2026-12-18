@@ -7,7 +7,33 @@ import {
   Madhab,
   HighLatitudeRule,
 } from "adhan";
-import { getHijriDate, formatHijriDate } from "@/utils/hijri";
+import {
+  getHijriDate,
+  formatHijriDate,
+  hijriToGregorian,
+  findNextIslamicEventDate,
+  generateIslamicEventsIcs,
+  ISLAMIC_EVENTS,
+} from "@/utils/hijri";
+import {
+  migrateLegacyFastingLogs,
+  summarizeFastingStore,
+} from "@/utils/fastingLogs";
+import {
+  calculateZakatSummary,
+  calculatePureGoldGrams,
+  summarizeZakatPayouts,
+} from "@/utils/zakat";
+import {
+  CURATED_MEDIA,
+  QURAN_RADIO_STREAMS,
+  extractYouTubeVideoId,
+} from "@/data/mediaData";
+import {
+  getTranslations,
+  getLanguageDirection,
+  SUPPORTED_UI_LANGUAGES,
+} from "@/i18n/translations";
 import {
   calculateQiblaDirection,
   calculateDistanceToKaaba,
@@ -18,7 +44,7 @@ import {
 import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
 import { ATHAN_VOICES } from "@/utils/athanAudio";
-import { calculateZakatSummary } from "@/utils/zakat";
+import { findNearestOfflineCity } from "@/data/cities";
 import {
   stripLeadingBismillah,
   toArabicIndicDigits,
@@ -44,9 +70,7 @@ import {
   upsertVerseNote,
 } from "@/utils/quranStudy";
 import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
-import { CURATED_MEDIA } from "@/data/mediaData";
 import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
-import { findNearestOfflineCity } from "@/data/cities";
 
 describe("Astronomical Prayer Times (adhan)", () => {
   const fixedDate = new Date("2026-03-20T12:00:00Z");
@@ -508,5 +532,90 @@ describe("Phase 8 Deep Quran & Study Suite (Search, Notes, Madani Pages, Word-by
       getSurahAudioUrl(18, "ali_jaber_haram"),
       "https://archive.org/download/ali-jaber_202205/018.mp3"
     );
+  });
+});
+
+describe("Phase 9 Lifestyle Tools, Creative Studio, Media & Localization", () => {
+  it("performs accurate two-way Hijri <-> Gregorian conversion and valid .ics calendar export", () => {
+    const sampleDate = new Date(2026, 2, 20); // March 20, 2026
+    const hijri = getHijriDate(sampleDate, 0);
+    const roundTrip = hijriToGregorian(hijri.year, hijri.month, hijri.day, 0);
+    assert.ok(roundTrip !== null);
+    assert.equal(roundTrip.getFullYear(), 2026);
+    assert.equal(roundTrip.getMonth(), 2);
+    assert.equal(roundTrip.getDate(), 20);
+
+    const nextRamadan = findNextIslamicEventDate(9, 1, sampleDate, 0);
+    assert.ok(nextRamadan !== null && nextRamadan.daysRemaining >= 0 && nextRamadan.daysRemaining <= 366);
+
+    const ics = generateIslamicEventsIcs(ISLAMIC_EVENTS.slice(0, 2), sampleDate, 0);
+    assert.ok(ics.includes("BEGIN:VCALENDAR"));
+    assert.ok(ics.includes("BEGIN:VEVENT"));
+    assert.ok(ics.includes("DTSTART;VALUE=DATE:"));
+    assert.ok(ics.includes("END:VCALENDAR"));
+  });
+
+  it("migrates legacy fasting logs and summarizes Ramadan, Sunnah, Shawwal, and Qaza counts", () => {
+    const migrated = migrateLegacyFastingLogs({
+      "2026-03-01": true,
+      "2026-03-02": false,
+    });
+    assert.equal(migrated.logs["2026-03-01"], "sunnah");
+    assert.equal(migrated.logs["2026-03-02"], undefined);
+
+    const summary = summarizeFastingStore({
+      logs: {
+        "2026-03-01": "ramadan",
+        "2026-04-02": "shawwal",
+        "2026-04-03": "shawwal",
+        "2026-04-05": "qaza",
+      },
+      qazaOwedTarget: 5,
+    });
+    assert.equal(summary.totalFasted, 4);
+    assert.equal(summary.shawwalCount, 2);
+    assert.equal(summary.qazaCompletedCount, 1);
+    assert.equal(summary.qazaRemaining, 4);
+  });
+
+  it("computes multi-karat pure gold grams and Zakat partial payout progress", () => {
+    // 24g of 24K + 24g of 18K (18g pure) + 24g of 21K (21g pure) + 24g of 22K (22g pure) = 85g pure gold
+    const pure = calculatePureGoldGrams({ k24: 24, k22: 24, k21: 24, k18: 24 });
+    assert.equal(pure, 85);
+
+    const payoutSummary = summarizeZakatPayouts(850, [
+      { id: "1", date: "2026-03-10", amount: 300, recipient: "Food Bank" },
+      { id: "2", date: "2026-03-15", amount: 125, recipient: "Orphan Fund" },
+    ]);
+    assert.equal(payoutSummary.totalPaid, 425);
+    assert.equal(payoutSummary.remainingDue, 425);
+    assert.equal(payoutSummary.percentPaid, 50);
+  });
+
+  it("extracts YouTube video IDs cleanly and exposes verified direct MP3 Quran radio streams", () => {
+    assert.equal(extractYouTubeVideoId("https://www.youtube.com/watch?v=yUvp5FblDl4&t=12s"), "yUvp5FblDl4");
+    assert.equal(extractYouTubeVideoId("https://youtu.be/ifGIMi82aFE"), "ifGIMi82aFE");
+    assert.equal(extractYouTubeVideoId("https://www.youtube.com/shorts/6rXG_fPTbl8"), "6rXG_fPTbl8");
+    assert.equal(extractYouTubeVideoId("not-a-valid-url"), null);
+
+    assert.ok(QURAN_RADIO_STREAMS.length >= 4);
+    for (const ch of QURAN_RADIO_STREAMS) {
+      assert.match(ch.streamUrl, /^https:\/\/server\d+\.mp3quran\.net\/.+\.mp3$/);
+    }
+  });
+
+  it("provides English, Arabic (RTL), and French UI dictionaries with matching keys", () => {
+    assert.equal(SUPPORTED_UI_LANGUAGES.length, 3);
+    assert.equal(getLanguageDirection("ar"), "rtl");
+    assert.equal(getLanguageDirection("en"), "ltr");
+    assert.equal(getLanguageDirection("fr"), "ltr");
+
+    const en = getTranslations("en");
+    const ar = getTranslations("ar");
+    const fr = getTranslations("fr");
+    assert.equal(ar.navPrayer, "الصلاة");
+    assert.equal(fr.navPrayer, "Prière");
+    assert.deepEqual(Object.keys(en).sort(), Object.keys(ar).sort());
+    assert.deepEqual(Object.keys(en).sort(), Object.keys(fr).sort());
   });
 });

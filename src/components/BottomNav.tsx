@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { getTranslations, UiLanguage } from "@/i18n/translations";
 import {
   Clock,
   Compass,
@@ -19,37 +20,41 @@ export type NavTab = "prayer" | "quran" | "adhkar" | "qibla" | "media" | "cards"
 interface BottomNavProps {
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
+  uiLang?: UiLanguage;
 }
 
-// Primary high-frequency daily worship utilities in the mobile thumb zone
-const PRIMARY_MOBILE_ITEMS: { id: NavTab; label: string; icon: React.ElementType }[] = [
-  { id: "prayer", label: "Prayer", icon: Clock },
-  { id: "quran", label: "Quran", icon: BookOpen },
-  { id: "adhkar", label: "Adhkar", icon: Sparkles },
-  { id: "qibla", label: "Qibla", icon: Compass },
-];
-
-// Secondary discovery & planning tools in the More bottom sheet
-const SECONDARY_ITEMS: { id: NavTab; label: string; arabicLabel: string; desc: string; icon: React.ElementType }[] = [
-  { id: "calendar", label: "Hijri Calendar", arabicLabel: "التقويم الهجري", desc: "Monthly grid & Sunnah fasts", icon: Calendar },
-  { id: "zakat", label: "Zakat & Fitrana", arabicLabel: "حاسبة الزكاة", desc: "Nisab, wealth & Fitrana", icon: Calculator },
-  { id: "cards", label: "Card Studio", arabicLabel: "بطاقات الدعوة", desc: "Design & share Ayah posters", icon: Palette },
-  { id: "media", label: "Media Hub", arabicLabel: "المحتوى المرئي", desc: "Lectures, Tafseer & Nasheeds", icon: Tv },
-];
-
-const ALL_DESKTOP_ITEMS: { id: NavTab; label: string; arabicLabel: string; icon: React.ElementType }[] = [
-  { id: "prayer", label: "Prayer", arabicLabel: "الصلاة", icon: Clock },
-  { id: "quran", label: "Quran", arabicLabel: "القرآن", icon: BookOpen },
-  { id: "adhkar", label: "Adhkar", arabicLabel: "الأذكار", icon: Sparkles },
-  { id: "qibla", label: "Qibla", arabicLabel: "القبلة", icon: Compass },
-  { id: "calendar", label: "Calendar", arabicLabel: "التقويم", icon: Calendar },
-  { id: "zakat", label: "Zakat", arabicLabel: "الزكاة", icon: Calculator },
-  { id: "cards", label: "Studio", arabicLabel: "البطاقات", icon: Palette },
-  { id: "media", label: "Media", arabicLabel: "المحتوى", icon: Tv },
-];
-
-export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) => {
+export const BottomNav: React.FC<BottomNavProps> = ({
+  activeTab,
+  onChangeTab,
+  uiLang = "en",
+}) => {
+  const t = getTranslations(uiLang);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
+
+  const primaryMobileItems: { id: NavTab; label: string; icon: React.ElementType }[] = [
+    { id: "prayer", label: t.navPrayer, icon: Clock },
+    { id: "quran", label: t.navQuran, icon: BookOpen },
+    { id: "adhkar", label: t.navAdhkar, icon: Sparkles },
+    { id: "qibla", label: t.navQibla, icon: Compass },
+  ];
+
+  const secondaryItems: { id: NavTab; label: string; arabicLabel: string; desc: string; icon: React.ElementType }[] = [
+    { id: "calendar", label: t.calendarLabel, arabicLabel: "التقويم الهجري", desc: t.calendarDesc, icon: Calendar },
+    { id: "zakat", label: t.zakatLabel, arabicLabel: "حاسبة الزكاة", desc: t.zakatDesc, icon: Calculator },
+    { id: "cards", label: t.cardsLabel, arabicLabel: "بطاقات الدعوة", desc: t.cardsDesc, icon: Palette },
+    { id: "media", label: t.mediaLabel, arabicLabel: "المحتوى المرئي", desc: t.mediaDesc, icon: Tv },
+  ];
+
+  const allDesktopItems: { id: NavTab; label: string; arabicLabel: string; icon: React.ElementType }[] = [
+    { id: "prayer", label: t.navPrayer, arabicLabel: "الصلاة", icon: Clock },
+    { id: "quran", label: t.navQuran, arabicLabel: "القرآن", icon: BookOpen },
+    { id: "adhkar", label: t.navAdhkar, arabicLabel: "الأذكار", icon: Sparkles },
+    { id: "qibla", label: t.navQibla, arabicLabel: "القبلة", icon: Compass },
+    { id: "calendar", label: t.navCalendar, arabicLabel: "التقويم", icon: Calendar },
+    { id: "zakat", label: t.navZakat, arabicLabel: "الزكاة", icon: Calculator },
+    { id: "cards", label: t.navCards, arabicLabel: "البطاقات", icon: Palette },
+    { id: "media", label: t.navMedia, arabicLabel: "المحتوى", icon: Tv },
+  ];
 
   const isMoreActive = ["media", "cards", "zakat", "calendar"].includes(activeTab);
 
@@ -70,7 +75,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
         className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-white/[0.08] px-2 pt-1 md:hidden safe-area-pb shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
       >
         <div className="grid grid-cols-5 items-center">
-          {PRIMARY_MOBILE_ITEMS.map((item) => {
+          {primaryMobileItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -91,7 +96,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                 >
                   <Icon className="w-4 h-4" />
                 </div>
-                <span className="text-[11px] tracking-tight mt-0.5">{item.label}</span>
+                <span className="text-[11px] tracking-tight mt-0.5 truncate max-w-full">{item.label}</span>
               </button>
             );
           })}
@@ -115,7 +120,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
             >
               <Grid className="w-4 h-4" />
             </div>
-            <span className="text-[11px] tracking-tight mt-0.5">More</span>
+            <span className="text-[11px] tracking-tight mt-0.5 truncate max-w-full">{t.navMore}</span>
           </button>
         </div>
       </nav>
@@ -136,7 +141,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
             <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto" />
 
             <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
-              <h4 className="text-sm font-bold text-white tracking-tight">More Tools & Media</h4>
+              <h4 className="text-sm font-bold text-white tracking-tight">{t.moreToolsTitle}</h4>
               <button
                 onClick={() => setIsMoreSheetOpen(false)}
                 aria-label="Close More Menu"
@@ -147,7 +152,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              {SECONDARY_ITEMS.map((item) => {
+              {secondaryItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
                 return (
@@ -167,7 +172,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
                       <div className={`p-2 rounded-xl ${isActive ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-emerald-400"}`}>
                         <Icon className="w-4 h-4" />
                       </div>
-                      <span className="font-arabic text-xs text-emerald-300/80">{item.arabicLabel}</span>
+                      {uiLang !== "ar" && (
+                        <span className="font-arabic text-xs text-emerald-300/80">{item.arabicLabel}</span>
+                      )}
                     </div>
 
                     <div>
@@ -185,7 +192,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
       {/* Desktop / Tablet Sub-Navbar */}
       <div className="hidden md:flex justify-center border-b border-white/[0.06] bg-slate-950/40 backdrop-blur-md px-4 py-2.5">
         <div className="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-2xl border border-white/[0.08] shadow-inner flex-wrap justify-center">
-          {ALL_DESKTOP_ITEMS.map((item) => {
+          {allDesktopItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -200,7 +207,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) 
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
-                <span className="text-[11px] opacity-60 font-arabic">{item.arabicLabel}</span>
+                {uiLang !== "ar" && (
+                  <span className="text-[11px] opacity-60 font-arabic">{item.arabicLabel}</span>
+                )}
               </button>
             );
           })}

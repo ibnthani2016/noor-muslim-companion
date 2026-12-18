@@ -35,6 +35,11 @@ import {
   importNoorBackupJson,
   requestPersistentStorage,
 } from "@/utils/offlineDb";
+import {
+  getTranslations,
+  SUPPORTED_UI_LANGUAGES,
+  UiLanguage,
+} from "@/i18n/translations";
 import { showToast } from "@/components/ToastHost";
 import {
   X,
@@ -59,6 +64,8 @@ import {
   ChevronRight,
   Globe,
   Search,
+  Languages,
+  Type,
 } from "lucide-react";
 
 interface SettingsModalProps {
@@ -82,6 +89,10 @@ interface SettingsModalProps {
   onChangeTheme: (theme: AppTheme) => void;
   themeSchedule?: ThemeScheduleMode;
   onChangeThemeSchedule?: (mode: ThemeScheduleMode) => void;
+  uiLang?: UiLanguage;
+  onChangeUiLang?: (lang: UiLanguage) => void;
+  largeTextMode?: boolean;
+  onToggleLargeTextMode?: () => void;
 }
 
 const METHODS: { key: CalculationMethodKey; name: string; region: string }[] = [
@@ -135,7 +146,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeTheme,
   themeSchedule = "manual",
   onChangeThemeSchedule,
+  uiLang = "en",
+  onChangeUiLang,
+  largeTextMode = false,
+  onToggleLargeTextMode,
 }) => {
+  const dict = getTranslations(uiLang);
   const [citySearch, setCitySearch] = useState("");
   const [selectedRegion, setSelectedRegion] = useState<"All" | WorldRegion>("All");
   const [expandedCountry, setExpandedCountry] = useState<string>(location.country || "Saudi Arabia");
@@ -371,7 +387,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <Sliders className="w-4 h-4 text-emerald-400" />
-              <h2 className="font-bold text-base sm:text-lg text-white">Settings & Preferences</h2>
+              <h2 className="font-bold text-base sm:text-lg text-white">{dict.settingsTitle}</h2>
             </div>
             <button
               onClick={onClose}
@@ -386,11 +402,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Horizontal Momentum Setting Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-2 bg-slate-950/60 border-b border-slate-800 text-xs font-semibold shrink-0">
           {[
-            { id: "location", label: "Location" },
-            { id: "calculation", label: "Calculation" },
-            { id: "adjustments", label: "Theme & Offsets" },
-            { id: "notifications", label: "Alarms" },
-            { id: "backup", label: "Data & Backup" },
+            { id: "location", label: dict.tabLocation },
+            { id: "calculation", label: dict.tabCalculation },
+            { id: "adjustments", label: dict.tabThemeOffsets },
+            { id: "notifications", label: dict.tabAlarms },
+            { id: "backup", label: dict.tabDataBackup },
           ].map((t) => (
             <button
               key={t.id}
@@ -725,12 +741,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === "adjustments" && (
             <div className="space-y-5">
+              {/* UI Language Switcher (English, Arabic RTL, French) */}
+              {onChangeUiLang && (
+                <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                    <Languages className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{dict.languageSection}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">{dict.languageHelp}</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {SUPPORTED_UI_LANGUAGES.map((lang) => {
+                      const active = uiLang === lang.code;
+                      return (
+                        <button
+                          key={lang.code}
+                          type="button"
+                          onClick={() => onChangeUiLang(lang.code)}
+                          className={`min-h-11 py-2 px-2.5 rounded-xl border text-xs font-semibold transition text-center ${
+                            active
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          <span className={lang.code === "ar" ? "font-arabic text-sm block" : "block"}>
+                            {lang.nativeLabel}
+                          </span>
+                          <span className="text-[10px] opacity-80">{lang.dir.toUpperCase()}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Senior / Large-Text Accessibility Mode */}
+              {onToggleLargeTextMode && (
+                <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Type className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-white">{dict.largeTextTitle}</div>
+                      <div className="text-[11px] text-slate-400">{dict.largeTextDesc}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleLargeTextMode}
+                    aria-label="Toggle Senior Large-Text Mode"
+                    className={`min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 transition ${
+                      largeTextMode
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    {largeTextMode ? "ON" : "OFF"}
+                  </button>
+                </div>
+              )}
+
               {/* 4-Theme Engine + Auto Sunrise/Maghrib Schedule */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
                     <Palette className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Display Theme</span>
+                    <span>{dict.displayTheme}</span>
                   </h4>
                   {onChangeThemeSchedule && (
                     <button

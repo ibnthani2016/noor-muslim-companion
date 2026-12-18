@@ -4,6 +4,16 @@ import React, { useState, useEffect, useMemo } from "react";
 import { PrayerTimeItem, LocationCoords, RamadanDua } from "@/types";
 import { RAMADAN_DUAS, RAMADAN_ASHRA_INFO } from "@/data/ramadanData";
 import { getHijriDateDetails } from "@/utils/hijri";
+import {
+  FAST_TAG_META,
+  FASTING_UPDATED_EVENT,
+  FastTagType,
+  loadUnifiedFastingStore,
+  saveUnifiedFastingStore,
+  summarizeFastingStore,
+  toLocalDateKey,
+  UnifiedFastingStore,
+} from "@/utils/fastingLogs";
 import { showToast } from "@/components/ToastHost";
 import {
   Moon,
@@ -33,48 +43,48 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [selectedDuaIndex, setSelectedDuaIndex] = useState(0);
   const [hasCopiedDua, setHasCopiedDua] = useState(false);
-  const [fastingLogs, setFastingLogs] = useState<Record<string, boolean>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("noor_fasting_logs");
-        return saved ? JSON.parse(saved) : {};
-      } catch {
-        return {};
-      }
-    }
-    return {};
-  });
+  const [fastingStore, setFastingStore] = useState<UnifiedFastingStore>(() =>
+    loadUnifiedFastingStore()
+  );
 
-  // Live tick every second
+  // Live tick every second & sync with HijriCalendar fasting changes
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
+    const onFastingSync = () => setFastingStore(loadUnifiedFastingStore());
+    window.addEventListener(FASTING_UPDATED_EVENT, onFastingSync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(FASTING_UPDATED_EVENT, onFastingSync);
+    };
   }, []);
 
-  const todayKey = useMemo(() => {
-    const y = currentTime.getFullYear();
-    const m = String(currentTime.getMonth() + 1).padStart(2, "0");
-    const d = String(currentTime.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }, [currentTime]);
-
-  const isFastingToday = !!fastingLogs[todayKey];
-
-  const toggleFastingToday = () => {
-    const updated = { ...fastingLogs, [todayKey]: !isFastingToday };
-    setFastingLogs(updated);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("noor_fasting_logs", JSON.stringify(updated));
-    }
-  };
-
-  const totalFastedDays = useMemo(() => {
-    return Object.values(fastingLogs).filter(Boolean).length;
-  }, [fastingLogs]);
-
-  // Hijri details
+  const todayKey = useMemo(() => toLocalDateKey(currentTime), [currentTime]);
   const hijri = useMemo(() => getHijriDateDetails(currentTime, hijriOffset), [currentTime, hijriOffset]);
   const isRamadanMonth = hijri.month === 9;
+
+  const todayFastTag: FastTagType | null = fastingStore.logs[todayKey] || null;
+  const isFastingToday = Boolean(todayFastTag);
+
+  const toggleFastingToday = (preferredTag?: FastTagType) => {
+    const nextLogs = { ...fastingStore.logs };
+    if (preferredTag) {
+      if (nextLogs[todayKey] === preferredTag) {
+        delete nextLogs[todayKey];
+      } else {
+        nextLogs[todayKey] = preferredTag;
+      }
+    } else if (nextLogs[todayKey]) {
+      delete nextLogs[todayKey];
+    } else {
+      nextLogs[todayKey] = isRamadanMonth ? "ramadan" : hijri.month === 10 ? "shawwal" : "sunnah";
+    }
+    const nextStore: UnifiedFastingStore = { ...fastingStore, logs: nextLogs };
+    setFastingStore(nextStore);
+    saveUnifiedFastingStore(nextStore);
+  };
+
+  const fastingSummary = useMemo(() => summarizeFastingStore(fastingStore), [fastingStore]);
+  const totalFastedDays = fastingSummary.totalFasted;
 
   // Ashra info
   const currentAshra = useMemo(() => {
@@ -202,18 +212,45 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
               </div>
             </div>
 
-            {/* Daily Fast Tracker Checkbox */}
+            {/* Daily Fast Tracker Button */}
             <button
-              onClick={toggleFastingToday}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              onClick={() => toggleFastingToday()}
+              className={`flex items-center gap-2 min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
                 isFastingToday
                   ? "bg-emerald-600/30 border-emerald-500 text-emerald-200 shadow-sm shadow-emerald-500/20"
                   : "bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500"
               }`}
             >
               <CheckCircle2 className={`w-4 h-4 ${isFastingToday ? "text-emerald-400" : "text-slate-500"}`} />
-              <span>{isFastingToday ? "Fasting Logged Today" : "Log Fast Today"}</span>
+              <span>
+                {todayFastTag ? `Logged: ${FAST_TAG_META[todayFastTag].label}` : "Log Fast Today"}
+              </span>
             </button>
+          </div>
+
+          {/* Unified Fast Tag Selector + Shawwal 6 & Qaza Sync Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800/80 rounded-2xl px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["ramadan", "sunnah", "shawwal", "qaza"] as FastTagType[]).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => toggleFastingToday(tag)}
+                  className={`min-h-8 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    todayFastTag === tag
+                      ? FAST_TAG_META[tag].badgeClass
+                      : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {FAST_TAG_META[tag].label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-300">
+              <span>Shawwal: <strong className="text-sky-300">{Math.min(6, fastingSummary.shawwalCount)}/6</strong></span>
+              <span>•</span>
+              <span>Qaza left: <strong className="text-amber-300">{fastingSummary.qazaRemaining}</strong></span>
+            </div>
           </div>
 
           {/* Main Countdown Centerpiece */}

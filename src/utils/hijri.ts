@@ -173,3 +173,133 @@ export function formatHijriDate(date: Date = new Date(), dayAdjustment = 0): str
   const info = getHijriDate(date, dayAdjustment);
   return info.formattedEn;
 }
+
+/**
+ * Convert any Hijri (year, month 1-12, day 1-30) date to its exact Gregorian Date offline
+ * by inverting Intl Umm al-Qura with a fast bounded search.
+ */
+export function hijriToGregorian(
+  hijriYear: number,
+  hijriMonth: number,
+  hijriDay: number,
+  dayAdjustment = 0
+): Date | null {
+  if (
+    !Number.isFinite(hijriYear) ||
+    hijriYear < 1300 ||
+    hijriYear > 1600 ||
+    hijriMonth < 1 ||
+    hijriMonth > 12 ||
+    hijriDay < 1 ||
+    hijriDay > 30
+  ) {
+    return null;
+  }
+
+  // Approximate Gregorian date for the target Hijri date
+  const approxDaysSinceHijrah = (hijriYear - 1) * 354.36667 + (hijriMonth - 1) * 29.530588 + (hijriDay - 1);
+  // 1 Muharram 1 AH ≈ July 16, 622 CE (proleptic Gregorian ~ July 19, 622)
+  const hijrahEpochMs = Date.UTC(622, 6, 19);
+  const approxDate = new Date(hijrahEpochMs + approxDaysSinceHijrah * 86400_000);
+  const anchor = new Date(approxDate.getUTCFullYear(), approxDate.getUTCMonth(), approxDate.getUTCDate(), 12, 0, 0);
+
+  const compareHijri = (h: HijriDateInfo): number => {
+    if (h.year !== hijriYear) return h.year - hijriYear;
+    if (h.month !== hijriMonth) return h.month - hijriMonth;
+    return h.day - hijriDay;
+  };
+
+  let bestExact: Date | null = null;
+  for (let delta = -45; delta <= 45; delta++) {
+    const candidate = new Date(anchor);
+    candidate.setDate(anchor.getDate() + delta);
+    const h = getHijriDate(candidate, dayAdjustment);
+    if (compareHijri(h) === 0) {
+      bestExact = new Date(candidate.getFullYear(), candidate.getMonth(), candidate.getDate());
+      break;
+    }
+  }
+
+  // Handle 29-day Hijri months gracefully if user requested day 30
+  if (!bestExact && hijriDay === 30) {
+    return hijriToGregorian(hijriYear, hijriMonth, 29, dayAdjustment);
+  }
+  return bestExact;
+}
+
+/**
+ * Find the next upcoming Gregorian occurrence of a Hijri holiday and exact days remaining.
+ */
+export function findNextIslamicEventDate(
+  hijriMonth: number,
+  hijriDay: number,
+  fromDate: Date = new Date(),
+  dayAdjustment = 0
+): { date: Date; daysRemaining: number; hijriYear: number } | null {
+  const start = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+  for (let offset = 0; offset <= 366; offset++) {
+    const candidate = new Date(start);
+    candidate.setDate(start.getDate() + offset);
+    const h = getHijriDate(candidate, dayAdjustment);
+    if (h.month === hijriMonth && h.day === hijriDay) {
+      return {
+        date: candidate,
+        daysRemaining: offset,
+        hijriYear: h.year,
+      };
+    }
+  }
+  return null;
+}
+
+function formatIcsDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+function escapeIcsText(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+
+/**
+ * Generate a standard RFC 5545 `.ics` calendar file for one or more upcoming Islamic occasions.
+ */
+export function generateIslamicEventsIcs(
+  events: IslamicEvent[],
+  fromDate: Date = new Date(),
+  dayAdjustment = 0
+): string {
+  const lines: string[] = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Noor Muslim Companion//Hijri Calendar//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+  ];
+
+  const dtStamp = `${formatIcsDate(fromDate)}T000000Z`;
+
+  for (const ev of events) {
+    const next = findNextIslamicEventDate(ev.hijriMonth, ev.hijriDay, fromDate, dayAdjustment);
+    if (!next) continue;
+    const endDate = new Date(next.date);
+    endDate.setDate(endDate.getDate() + 1);
+    const uid = `noor-${ev.hijriMonth}-${ev.hijriDay}-${next.hijriYear}@noor-companion.local`;
+
+    lines.push("BEGIN:VEVENT");
+    lines.push(`UID:${uid}`);
+    lines.push(`DTSTAMP:${dtStamp}`);
+    lines.push(`DTSTART;VALUE=DATE:${formatIcsDate(next.date)}`);
+    lines.push(`DTEND;VALUE=DATE:${formatIcsDate(endDate)}`);
+    lines.push(
+      `SUMMARY:${escapeIcsText(`${ev.title} (${ev.hijriDay} ${ev.hijriMonthName} ${next.hijriYear} AH)`)}`
+    );
+    lines.push(`DESCRIPTION:${escapeIcsText(ev.description)}`);
+    lines.push("END:VEVENT");
+  }
+
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}

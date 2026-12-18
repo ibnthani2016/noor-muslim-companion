@@ -647,3 +647,34 @@ Following the approved Phase 8 blueprint for Area 2 (Quran Reader & Study Suite)
 
 #### Verification
 - 24/24 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, and 69/69 live headless Edge 390px mobile E2E checks passing with 0 console errors, 0 page errors, and 0 horizontal overflows.
+
+
+---
+
+### [DEC-026] Phase 9: Lifestyle Tools, Creative Studio, Media, Localization, Accessibility & Capacitor Native Sync
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #phase-9 #hijri #fasting #zakat #card-studio #media-hub #i18n #rtl #accessibility #capacitor
+
+#### Context & Problem Statement
+To complete the 9-area enhancement roadmap approved via `/grill-me`, Phase 9 expands Noor's seasonal worship tools, creative card studio, distraction-free media hub, accessibility and multilingual support, and synchronizes the verified static web build plus offline native notification audio into the Android and iOS Capacitor shells.
+
+#### Decision
+1. **Area 5 — Hijri Calendar & Unified Fasting Sync:**
+   - Extended [`src/utils/hijri.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/hijri.ts) with exact offline `hijriToGregorian`, `findNextIslamicEventDate`, and RFC 5545 `generateIslamicEventsIcs` (`.ics` export for Apple and Google Calendar).
+   - Created [`src/utils/fastingLogs.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/fastingLogs.ts) (`noor_fasting_logs_v2`, auto-migrating legacy `noor_fasting_logs`) shared live between [`src/components/HijriCalendar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/HijriCalendar.tsx) and [`src/components/FastingTracker.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/FastingTracker.tsx) for Ramadan, Sunnah, Shawwal (6-day counter), and Qaza Makeup fast tracking.
+2. **Area 6 — Zakat, Multi-Karat Gold, Live Spot Rates & Hawl Payout Log:**
+   - Extended [`src/utils/zakat.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/zakat.ts) and [`src/components/ZakatCalculator.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/ZakatCalculator.tsx) with 24K/22K/21K/18K pure gold conversion (`calculatePureGoldGrams`), zero-key optional live XAU/XAG spot price refresh (`fetchLiveMetalSpotPrices`), annual Hawl anniversary tracking, partial Zakat payout history (`noor_zakat_history_v1`), dated snapshots, and print-ready summary formatting.
+3. **Area 7 — Card Studio Enhancements:**
+   - Upgraded [`src/components/CardStudio.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/CardStudio.tsx) with a built-in Surah and Ayah loader (offline IndexedDB + online), offline procedural Canvas 2D vector overlays (Eight-Point Star lattice, Mihrab Arch, Minimal Clean), device-only local photo background with automatic dark readability scrim, Arabic/English font-size scale sliders, and a 1920x1080 (16:9) Wallpaper preset alongside Square (1:1) and Story (9:16).
+4. **Area 8 — Media Hub Personal Library, Series, Watched & Quran Radio:**
+   - Extended [`src/data/mediaData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/mediaData.ts) and [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) with a Personal YouTube library (`noor_custom_media_v1`, oEmbed auto-title + manual fallback), Watched toggle (`noor_watched_media_v1`), Series grouping view, and a direct MP3 Quran Audio Radio strip (`QURAN_RADIO_STREAMS`) that plays even when YouTube embeds are restricted.
+5. **Area 9 — Localization, Senior Accessibility, Service Worker v5 & Capacitor Sync:**
+   - Created [`src/i18n/translations.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/i18n/translations.ts) supporting English (LTR), Arabic (RTL), and French (LTR) under `noor_ui_lang`, wired into [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx), [`src/components/Navbar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/Navbar.tsx), [`src/components/BottomNav.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/BottomNav.tsx), and [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx).
+   - Added Senior / Large-Text Accessibility Mode (`noor_large_text_mode`, `data-large-text="true"`) and clean print rules in [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css).
+   - Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) app-shell cache to `noor-app-shell-v5`, bundled offline `athan.wav` into `android/app/src/main/res/raw/athan.wav` and `ios/App/App/athan.wav`, and ran `npx cap sync`.
+
+#### Verification
+- 29/29 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, `npx cap sync` succeeded across Android and iOS, and 81/81 live headless Edge 390px mobile E2E checks passed with 0 console errors, 0 page errors, and 0 horizontal overflows.

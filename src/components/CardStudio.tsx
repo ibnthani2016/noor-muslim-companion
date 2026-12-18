@@ -4,8 +4,11 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { CardTemplate, CardPalette } from "@/types";
 import { ALL_OPTIONAL_ARABIC_VARIABLES } from "@/app/fonts";
 import { DEFAULT_CARD_TEMPLATES } from "@/data/cardTemplates";
+import { fetchSurahDetail, SURAH_LIST } from "@/data/quranData";
+import { stripTajweedTags } from "@/utils/tajweedRules";
 import { showToast } from "@/components/ToastHost";
 import {
+  BookOpen,
   Download,
   Share2,
   Copy,
@@ -13,8 +16,15 @@ import {
   Sparkles,
   Smartphone,
   Square,
+  Monitor,
   CheckCircle2,
+  Image as ImageIcon,
+  Loader2,
+  X,
 } from "lucide-react";
+
+type CardAspectRatio = "square" | "story" | "wallpaper";
+type GeometricPattern = "stars" | "arch" | "minimal";
 
 const CANVAS_ARABIC_FONT_VARS: Record<string, string> = {
   amiri: "--font-amiri",
@@ -77,15 +87,74 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
   const [englishText, setEnglishText] = useState(initialAyah?.english || DEFAULT_CARD_TEMPLATES[0].englishText);
   const [attribution, setAttribution] = useState(initialAyah?.reference || DEFAULT_CARD_TEMPLATES[0].attribution);
   const [palette, setPalette] = useState<CardPalette>(DEFAULT_CARD_TEMPLATES[0].palette);
-  const [aspectRatio, setAspectRatio] = useState<"square" | "story">("square");
+  const [aspectRatio, setAspectRatio] = useState<CardAspectRatio>("square");
+  const [geometricPattern, setGeometricPattern] = useState<GeometricPattern>("stars");
+  const [arabicScale, setArabicScale] = useState<number>(100);
+  const [englishScale, setEnglishScale] = useState<number>(100);
   const [arabicCanvasFont, setArabicCanvasFont] = useState<string>("amiri");
   const [includeWatermark, setIncludeWatermark] = useState(true);
   const [copiedStatus, setCopiedStatus] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [fontRevision, setFontRevision] = useState(0);
 
+  // Built-in Surah & Ayah picker state
+  const [pickerSurah, setPickerSurah] = useState<number>(112);
+  const [pickerAyah, setPickerAyah] = useState<number>(1);
+  const [isLoadingAyah, setIsLoadingAyah] = useState<boolean>(false);
+
+  // Optional local photo background (stays 100% on device, never uploaded)
+  const [bgPhotoName, setBgPhotoName] = useState<string>("");
+  const bgPhotoImgRef = useRef<HTMLImageElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const studioContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedSurahMeta = SURAH_LIST.find((s) => s.number === pickerSurah) || SURAH_LIST[0];
+
+  const handleLoadPickedAyah = async () => {
+    if (isLoadingAyah) return;
+    setIsLoadingAyah(true);
+    try {
+      const detail = await fetchSurahDetail(pickerSurah, "en.sahih", "alafasy", "quran-uthmani");
+      const clampedAyah = Math.max(1, Math.min(detail.totalAyahs, pickerAyah));
+      const found = detail.ayahs.find((a) => a.numberInSurah === clampedAyah) || detail.ayahs[0];
+      if (found) {
+        setArabicText(stripTajweedTags(found.textArabic));
+        setEnglishText(found.textEnglish);
+        setAttribution(`Surah ${detail.transliteration} (${detail.number}:${found.numberInSurah})`);
+        showToast(`Loaded Surah ${detail.transliteration} ${detail.number}:${found.numberInSurah}`, "success");
+      }
+    } catch {
+      showToast("Unable to load verse right now. Connect once or pick an offline Surah.", "error");
+    } finally {
+      setIsLoadingAyah(false);
+    }
+  };
+
+  const handleSelectLocalPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        bgPhotoImgRef.current = img;
+        setBgPhotoName(file.name);
+        setFontRevision((r) => r + 1);
+        showToast("Local photo applied with automatic readability scrim.", "success");
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const handleClearLocalPhoto = () => {
+    bgPhotoImgRef.current = null;
+    setBgPhotoName("");
+    setFontRevision((r) => r + 1);
+  };
 
   // If initialAyah is provided, load it
   useEffect(() => {
@@ -144,9 +213,9 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     const resolvedArabicFont = resolveFontFamily(cssVar, "serif");
     const resolvedSansFont = resolveFontFamily("--font-geist-sans", "system-ui, sans-serif");
 
-    // Dimensions: 1080x1080 (Square) or 1080x1920 (Story 9:16)
-    const width = 1080;
-    const height = aspectRatio === "square" ? 1080 : 1920;
+    // Dimensions: 1080x1080 (Square), 1080x1920 (Story 9:16), or 1920x1080 (Wallpaper 16:9)
+    const width = aspectRatio === "wallpaper" ? 1920 : 1080;
+    const height = aspectRatio === "story" ? 1920 : 1080;
     canvas.width = width;
     canvas.height = height;
 
@@ -160,8 +229,67 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
 
+    // Optional Local Device Photo Background with automatic dark readability scrim
+    const bgPhoto = bgPhotoImgRef.current;
+    if (bgPhoto && bgPhoto.naturalWidth > 0 && bgPhoto.naturalHeight > 0) {
+      const coverScale = Math.max(width / bgPhoto.naturalWidth, height / bgPhoto.naturalHeight);
+      const drawW = bgPhoto.naturalWidth * coverScale;
+      const drawH = bgPhoto.naturalHeight * coverScale;
+      const drawX = (width - drawW) / 2;
+      const drawY = (height - drawH) / 2;
+      ctx.drawImage(bgPhoto, drawX, drawY, drawW, drawH);
+
+      const scrim = ctx.createLinearGradient(0, 0, 0, height);
+      scrim.addColorStop(0, "rgba(2, 12, 10, 0.72)");
+      scrim.addColorStop(0.5, "rgba(2, 12, 10, 0.58)");
+      scrim.addColorStop(1, "rgba(2, 12, 10, 0.78)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Procedural Offline Vector Islamic Geometric Pattern Overlay
+    const padding = aspectRatio === "wallpaper" ? 56 : 60;
+    if (geometricPattern === "stars") {
+      ctx.save();
+      ctx.strokeStyle = currentPal.accentColor;
+      ctx.globalAlpha = 0.09;
+      ctx.lineWidth = 1.5;
+      const step = 120;
+      const r = 34;
+      for (let gx = step / 2; gx < width; gx += step) {
+        for (let gy = step / 2; gy < height; gy += step) {
+          // Two rotated squares forming an 8-point Rub el Hizb star
+          ctx.strokeRect(gx - r, gy - r, r * 2, r * 2);
+          ctx.save();
+          ctx.translate(gx, gy);
+          ctx.rotate(Math.PI / 4);
+          ctx.strokeRect(-r, -r, r * 2, r * 2);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    } else if (geometricPattern === "arch") {
+      ctx.save();
+      ctx.strokeStyle = currentPal.accentColor;
+      ctx.globalAlpha = 0.24;
+      ctx.lineWidth = 3;
+      const archLeft = padding + 42;
+      const archRight = width - padding - 42;
+      const archBottom = height - padding - 42;
+      const archSpringY = padding + Math.min(280, height * 0.26);
+      const archTopY = padding + 32;
+      ctx.beginPath();
+      ctx.moveTo(archLeft, archBottom);
+      ctx.lineTo(archLeft, archSpringY);
+      ctx.quadraticCurveTo(archLeft, archTopY + 30, width / 2, archTopY);
+      ctx.quadraticCurveTo(archRight, archTopY + 30, archRight, archSpringY);
+      ctx.lineTo(archRight, archBottom);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Decorative Islamic Border Frame
-    const padding = 60;
     ctx.lineWidth = 4;
     ctx.strokeStyle = currentPal.border;
     ctx.strokeRect(padding, padding, width - padding * 2, height - padding * 2);
@@ -262,9 +390,11 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
       return lines;
     };
 
-    // Dynamically scale down font sizes until total block fits inside contentMaxHeight
-    let arabicFontSize = arabicText.length > 140 ? 38 : arabicText.length > 70 ? 46 : 56;
-    let englishFontSize = englishText.length > 200 ? 24 : englishText.length > 100 ? 28 : 32;
+    // Dynamically scale down font sizes until total block fits inside contentMaxHeight (respecting user sliders)
+    const baseArabic = arabicText.length > 140 ? 38 : arabicText.length > 70 ? 46 : 56;
+    const baseEnglish = englishText.length > 200 ? 24 : englishText.length > 100 ? 28 : 32;
+    let arabicFontSize = Math.round(baseArabic * (arabicScale / 100));
+    let englishFontSize = Math.round(baseEnglish * (englishScale / 100));
     let arabicLines: string[] = [];
     let englishLines: string[] = [];
     const englishDisplay = englishText.trim() ? `"${englishText.trim()}"` : "";
@@ -343,6 +473,9 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     attribution,
     palette,
     aspectRatio,
+    geometricPattern,
+    arabicScale,
+    englishScale,
     arabicCanvasFont,
     includeWatermark,
     resolveFontFamily,
@@ -503,6 +636,62 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
             </div>
           </div>
 
+          {/* Built-in Quran Surah & Ayah Picker */}
+          <div className="bg-slate-900/80 p-4 rounded-3xl border border-emerald-500/30 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                <BookOpen className="w-4 h-4 text-emerald-400" />
+                <span>Load Any Quran Verse Directly</span>
+              </div>
+              <span className="text-[11px] text-slate-400">Offline cache + Online</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <select
+                value={pickerSurah}
+                onChange={(e) => {
+                  const s = parseInt(e.target.value, 10);
+                  setPickerSurah(s);
+                  setPickerAyah(1);
+                }}
+                aria-label="Select Surah for Card"
+                className="sm:col-span-6 min-h-10 rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              >
+                {SURAH_LIST.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {s.number}. {s.transliteration} ({s.totalAyahs})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={selectedSurahMeta.totalAyahs}
+                value={pickerAyah}
+                onChange={(e) =>
+                  setPickerAyah(
+                    Math.max(1, Math.min(selectedSurahMeta.totalAyahs, parseInt(e.target.value, 10) || 1))
+                  )
+                }
+                aria-label="Ayah number for Card"
+                className="sm:col-span-3 min-h-10 rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={handleLoadPickedAyah}
+                disabled={isLoadingAyah}
+                className={`sm:col-span-3 min-h-10 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                  isLoadingAyah
+                    ? "bg-slate-800 text-slate-400 cursor-wait"
+                    : "bg-emerald-700 hover:bg-emerald-600 text-white"
+                }`}
+              >
+                {isLoadingAyah ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+                <span>Load Ayah</span>
+              </button>
+            </div>
+          </div>
+
           {/* Text Editor Form */}
           <div className="space-y-4 bg-slate-900/80 p-5 rounded-3xl border border-slate-800">
             {/* Arabic Text Area */}
@@ -609,25 +798,142 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
               {/* Format / Aspect Ratio Selector */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-300 block">Card Aspect Ratio</label>
-                <div className="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <div className="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
                   <button
+                    type="button"
                     onClick={() => setAspectRatio("square")}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      aspectRatio === "square" ? "bg-emerald-500 text-white" : "text-slate-400 hover:text-white"
+                    className={`flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      aspectRatio === "square" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
                     }`}
                   >
                     <Square className="w-3.5 h-3.5" />
                     <span>Square (1:1)</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setAspectRatio("story")}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      aspectRatio === "story" ? "bg-emerald-500 text-white" : "text-slate-400 hover:text-white"
+                    className={`flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      aspectRatio === "story" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
                     }`}
                   >
                     <Smartphone className="w-3.5 h-3.5" />
                     <span>Story (9:16)</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setAspectRatio("wallpaper")}
+                    className={`flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      aspectRatio === "wallpaper" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>Wallpaper (16:9)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Geometric Vector Pattern Overlay, Local Photo Background & Font Size Sliders */}
+            <div className="pt-3 border-t border-slate-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 block">Islamic Pattern Overlay</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "stars", label: "8-Point Stars" },
+                        { id: "arch", label: "Mihrab Arch" },
+                        { id: "minimal", label: "Minimal Clean" },
+                      ] as const
+                    ).map((pat) => (
+                      <button
+                        key={pat.id}
+                        type="button"
+                        onClick={() => setGeometricPattern(pat.id)}
+                        className={`min-h-9 px-3 py-1 rounded-xl text-xs font-semibold border transition ${
+                          geometricPattern === pat.id
+                            ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                            : "bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {pat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Local Photo Background Picker */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 block">Local Photo Background</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSelectLocalPhoto}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      className="min-h-9 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="truncate max-w-[140px]">
+                        {bgPhotoName || "Choose Photo"}
+                      </span>
+                    </button>
+                    {bgPhotoName && (
+                      <button
+                        type="button"
+                        onClick={handleClearLocalPhoto}
+                        aria-label="Remove local background photo"
+                        className="min-h-9 min-w-9 p-2 rounded-xl bg-slate-800 hover:bg-rose-500/20 text-rose-300 flex items-center justify-center transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Arabic & English Font Size Sliders */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="card-arabic-scale" className="text-slate-300 font-semibold">
+                      Arabic Font Scale
+                    </label>
+                    <span className="font-mono text-emerald-300">{arabicScale}%</span>
+                  </div>
+                  <input
+                    id="card-arabic-scale"
+                    type="range"
+                    min={70}
+                    max={135}
+                    step={5}
+                    value={arabicScale}
+                    onChange={(e) => setArabicScale(parseInt(e.target.value, 10) || 100)}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
+                </div>
+                <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="card-english-scale" className="text-slate-300 font-semibold">
+                      English Font Scale
+                    </label>
+                    <span className="font-mono text-emerald-300">{englishScale}%</span>
+                  </div>
+                  <input
+                    id="card-english-scale"
+                    type="range"
+                    min={70}
+                    max={135}
+                    step={5}
+                    value={englishScale}
+                    onChange={(e) => setEnglishScale(parseInt(e.target.value, 10) || 100)}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
                 </div>
               </div>
             </div>
@@ -635,7 +941,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
 
           {/* Quick Ayah Presets Chips */}
           <div className="space-y-1.5">
-            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Quick Ayah & Reflection Chips</label>
+            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Quick Ayah &amp; Reflection Chips</label>
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
                 {
@@ -676,9 +982,10 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
                     setAttribution(chip.reference);
                     setPalette(chip.palette);
                   }}
-                  className="px-2.5 py-1 rounded-xl bg-slate-950 border border-white/[0.08] hover:border-emerald-500/60 text-[11px] text-slate-300 hover:text-emerald-300 font-medium transition active:scale-95"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950 border border-white/[0.08] hover:border-emerald-500/60 text-[11px] text-slate-300 hover:text-emerald-300 font-medium transition active:scale-95"
                 >
-                  ✨ {chip.title}
+                  <Sparkles className="w-3 h-3 text-emerald-400" />
+                  <span>{chip.title}</span>
                 </button>
               ))}
             </div>
@@ -689,7 +996,13 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
         <div className="lg:col-span-5 space-y-4 flex flex-col items-center">
           <div className="w-full flex items-center justify-between text-xs text-slate-400 px-1">
             <span className="font-bold uppercase tracking-wider text-slate-300">Live Framed Preview</span>
-            <span className="font-mono">{aspectRatio === "square" ? "1080 × 1080" : "1080 × 1920"}</span>
+            <span className="font-mono">
+              {aspectRatio === "square"
+                ? "1080 × 1080"
+                : aspectRatio === "story"
+                ? "1080 × 1920"
+                : "1920 × 1080"}
+            </span>
           </div>
 
           {/* Elevated Device Mockup Frame */}
@@ -698,7 +1011,11 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
             <canvas
               ref={canvasRef}
               className={`rounded-2xl shadow-2xl border border-white/[0.08] max-w-full max-h-[500px] ${
-                aspectRatio === "square" ? "w-full aspect-square" : "h-[480px] w-auto aspect-[9/16]"
+                aspectRatio === "square"
+                  ? "w-full aspect-square"
+                  : aspectRatio === "story"
+                  ? "h-[480px] w-auto aspect-[9/16]"
+                  : "w-full aspect-video"
               }`}
             />
           </div>
