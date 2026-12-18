@@ -1,16 +1,51 @@
-import { DhikrItem } from "@/types";
+import type { DhikrItem } from "@/types";
+
+export type AdhkarCategoryId =
+  | "morning"
+  | "evening"
+  | "after-salah"
+  | "sleep"
+  | "waking"
+  | "masjid"
+  | "travel"
+  | "anxiety"
+  | "istikhara"
+  | "eating"
+  | "rain"
+  | "ruqyah";
 
 export interface AdhkarCategory {
-  id: "morning" | "evening" | "after-salah" | "sleep" | "daily";
+  id: AdhkarCategoryId;
   title: string;
+  shortLabel: string;
   arabicTitle: string;
+  isHisnDaily?: boolean;
   items: DhikrItem[];
 }
+
+const THREE_QULS_AUDIO_REF: { surah: number; ayah: number }[] = [
+  { surah: 112, ayah: 1 },
+  { surah: 112, ayah: 2 },
+  { surah: 112, ayah: 3 },
+  { surah: 112, ayah: 4 },
+  { surah: 113, ayah: 1 },
+  { surah: 113, ayah: 2 },
+  { surah: 113, ayah: 3 },
+  { surah: 113, ayah: 4 },
+  { surah: 113, ayah: 5 },
+  { surah: 114, ayah: 1 },
+  { surah: 114, ayah: 2 },
+  { surah: 114, ayah: 3 },
+  { surah: 114, ayah: 4 },
+  { surah: 114, ayah: 5 },
+  { surah: 114, ayah: 6 },
+];
 
 export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
   {
     id: "morning",
     title: "Morning Adhkar (Adhkar as-Sabah)",
+    shortLabel: "Morning",
     arabicTitle: "أَذْكَارُ الصَّبَاحِ",
     items: [
       {
@@ -22,6 +57,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
         reference: "Surah Al-Baqarah 2:255 | Hakim (Authentic)",
         benefit: "Whoever recites this when he rises in the morning will be protected from jinn and harm until evening.",
         targetCount: 1,
+        quranAudioRef: [{ surah: 2, ayah: 255 }],
       },
       {
         id: "m-2",
@@ -78,6 +114,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
   {
     id: "evening",
     title: "Evening Adhkar (Adhkar al-Masaa)",
+    shortLabel: "Evening",
     arabicTitle: "أَذْكَارُ المَسَاءِ",
     items: [
       {
@@ -94,11 +131,12 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
         id: "e-2",
         title: "Ayat al-Kursi",
         arabic: "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ مَن ذَا الَّذِي يَشْفَعُ عِندَهُ إِلَّا بِإِذْنِهِ ۚ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ ۖ وَلَا يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلَّا بِمَا شَاءَ ۚ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهُوَ الْعَلِيُّ الْعَظِيمُ",
-        transliteration: "Allahu la ilaha illa Huwa, Al-Hayyul-Qayyum...",
-        translation: "Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence...",
+        transliteration: "Allahu la ilaha illa Huwa, Al-Hayyul-Qayyum. La ta'khudhuhu sinatun wa la nawm...",
+        translation: "Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence. Neither drowsiness overtakes Him nor sleep...",
         reference: "Surah Al-Baqarah 2:255",
         benefit: "Protection from harm and evil spirits through the night until morning.",
         targetCount: 1,
+        quranAudioRef: [{ surah: 2, ayah: 255 }],
       },
       {
         id: "e-3",
@@ -125,6 +163,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
   {
     id: "after-salah",
     title: "After Prayer Adhkar (Ba'd as-Salah)",
+    shortLabel: "After Salah",
     arabicTitle: "أَذْكَارُ بَعْدَ الصَّلَاةِ",
     items: [
       {
@@ -182,6 +221,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
   {
     id: "sleep",
     title: "Before Sleep Adhkar (Adhkar an-Nawm)",
+    shortLabel: "Before Sleep",
     arabicTitle: "أَذْكَارُ النَّوْمِ",
     items: [
       {
@@ -203,6 +243,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
         reference: "Sahih al-Bukhari (5017)",
         benefit: "Prophetic nightly Sunnah for complete physical and spiritual protection while sleeping.",
         targetCount: 3,
+        quranAudioRef: THREE_QULS_AUDIO_REF,
       },
       {
         id: "n-3",
@@ -226,7 +267,285 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
       },
     ],
   },
+  // --- 8 Hisn al-Muslim Daily Situation Categories ---
+  {
+    id: "waking",
+    title: "Waking Up (Adhkar al-Istiqadh)",
+    shortLabel: "Waking Up",
+    arabicTitle: "الاستيقاظ",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "w-1",
+        title: "Praise upon Waking from Sleep",
+        arabic: "الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ",
+        transliteration: "Al-hamdu lillahil-ladhi ahyana ba'da ma amatana wa ilayhin-nushur.",
+        translation: "All praise is for Allah who gave us life after having taken it from us and unto Him is the resurrection.",
+        reference: "Sahih al-Bukhari (6312)",
+        benefit: "Begins every waking moment with gratitude for a new day of life.",
+        targetCount: 1,
+      },
+      {
+        id: "w-2",
+        title: "Gratitude for Health & Soul Returned",
+        arabic: "الْحَمْدُ لِلَّهِ الَّذِي عَافَانِي فِي جَسَدِي، وَرَدَّ عَلَيَّ رُوحِي، وَأَذِنَ لِي بِذِكْرِهِ",
+        transliteration: "Al-hamdu lillahil-ladhi 'afani fi jasadi, wa radda 'alayya ruhi, wa adhina li bidhikrih.",
+        translation: "All praise is for Allah who restored to me my health, returned my soul, and permitted me to remember Him.",
+        reference: "At-Tirmidhi (3401)",
+        benefit: "Acknowledges physical wellbeing and the privilege of remembering Allah.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "masjid",
+    title: "Masjid Duas (Entering & Leaving)",
+    shortLabel: "Masjid",
+    arabicTitle: "المسجد",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "mj-1",
+        title: "Upon Entering the Masjid (Right Foot First)",
+        arabic: "بِسْمِ اللَّهِ، وَالصَّلَاةُ وَالسَّلَامُ عَلَى رَسُولِ اللَّهِ، اللَّهُمَّ افْتَحْ لِي أَبْوَابَ رَحْمَتِكَ",
+        transliteration: "Bismillah, was-salatu was-salamu 'ala Rasulillah. Allahummaf-tah li abwaba rahmatik.",
+        translation: "In the Name of Allah, and prayers and peace be upon the Messenger of Allah. O Allah, open for me the gates of Your mercy.",
+        reference: "Sahih Muslim (713), Ibn Majah (771)",
+        benefit: "Sunnah supplication asking for Allah's mercy upon entering His house.",
+        targetCount: 1,
+      },
+      {
+        id: "mj-2",
+        title: "Upon Leaving the Masjid (Left Foot First)",
+        arabic: "بِسْمِ اللَّهِ، وَالصَّلَاةُ وَالسَّلَامُ عَلَى رَسُولِ اللَّهِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ مِنْ فَضْلِكَ",
+        transliteration: "Bismillah, was-salatu was-salamu 'ala Rasulillah. Allahumma inni as'aluka min fadlik.",
+        translation: "In the Name of Allah, and prayers and peace be upon the Messenger of Allah. O Allah, I ask You from Your bounty.",
+        reference: "Sahih Muslim (713)",
+        benefit: "Seeks lawful provision and blessing as you return to daily life.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "travel",
+    title: "Travel & Commute (Dua as-Safar)",
+    shortLabel: "Travel",
+    arabicTitle: "السفر",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "tr-1",
+        title: "Boarding a Vehicle / Starting a Journey",
+        arabic: "سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَٰذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ ۝ وَإِنَّا إِلَىٰ رَبِّنَا لَمُنقَلِبُونَ",
+        transliteration: "Subhanal-ladhi sakhkhara lana hadha wa ma kunna lahu muqrinin, wa inna ila Rabbina lamunqalibun.",
+        translation: "Glory to Him who has brought this vehicle under our control, though we were unable to control it ourselves. Indeed, to our Lord we will surely return.",
+        reference: "Surah Az-Zukhruf 43:13-14 | Sahih Muslim (1342)",
+        benefit: "Recited by the Prophet ﷺ whenever mounting or starting travel.",
+        targetCount: 1,
+        quranAudioRef: [
+          { surah: 43, ayah: 13 },
+          { surah: 43, ayah: 14 },
+        ],
+      },
+      {
+        id: "tr-2",
+        title: "Asking Ease & Protection in Travel",
+        arabic: "اللَّهُمَّ إِنَّا نَسْأَلُكَ فِي سَفَرِنَا هَذَا الْبِرَّ وَالتَّقْوَى، وَمِنَ الْعَمَلِ مَا تَرْضَى، اللَّهُمَّ هَوِّنْ عَلَيْنَا سَفَرَنَا هَذَا وَاطْوِ عَنَّا بُعْدَهُ",
+        transliteration: "Allahumma inna nas'aluka fi safarina hadhal-birra wat-taqwa, wa minal-'amali ma tarda. Allahumma hawwin 'alayna safarana hadha watwi 'anna bu'dah.",
+        translation: "O Allah, we ask You on this journey for righteousness, piety, and deeds pleasing to You. O Allah, make this journey easy for us and shorten its distance for us.",
+        reference: "Sahih Muslim (1342)",
+        benefit: "Places your journey, family, and belongings in Allah's safekeeping.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "anxiety",
+    title: "Anxiety, Grief & Distress",
+    shortLabel: "Anxiety",
+    arabicTitle: "الهم والكرب",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "ax-1",
+        title: "Supplication of Prophet Yunus in Distress",
+        arabic: "لَا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ",
+        transliteration: "La ilaha illa Anta, Subhanaka inni kuntu minadh-dhalimin.",
+        translation: "There is no deity except You; exalted are You. Indeed, I have been of the wrongdoers.",
+        reference: "Surah Al-Anbiya 21:87 | At-Tirmidhi (3505)",
+        benefit: "No Muslim supplicates with these words for any matter except that Allah responds to him.",
+        targetCount: 3,
+      },
+      {
+        id: "ax-2",
+        title: "Seeking Relief from Worry & Sorrow",
+        arabic: "اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْهَمِّ وَالْحَزَنِ، وَالْعَجْزِ وَالْكَسَلِ، وَالْبُخْلِ وَالْجُبْنِ، وَضَلَعِ الدَّيْنِ وَغَلَبَةِ الرِّجَالِ",
+        transliteration: "Allahumma inni a'udhu bika minal-hammi wal-hazan, wal-'ajzi wal-kasal, wal-bukhli wal-jubn, wa dala'id-dayni wa ghalabatir-rijal.",
+        translation: "O Allah, I seek refuge in You from anxiety and sorrow, weakness and laziness, miserliness and cowardice, the burden of debts and from being overpowered by men.",
+        reference: "Sahih al-Bukhari (6369)",
+        benefit: "Comprehensive prophetic refuge against emotional weight and financial pressure.",
+        targetCount: 1,
+      },
+      {
+        id: "ax-3",
+        title: "Calling upon the Ever-Living Sustainer",
+        arabic: "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ، أَصْلِحْ لِي شَأْنِي كُلَّهُ وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ",
+        transliteration: "Ya Hayyu ya Qayyumu birahmatika astaghith, aslih li sha'ni kullahu wa la takilni ila nafsi tarfata 'ayn.",
+        translation: "O Ever-Living, O Sustainer, in Your mercy I seek relief. Set right all of my affairs and do not leave me to myself even for the blink of an eye.",
+        reference: "An-Nasa'i, Al-Hakim (Authentic)",
+        benefit: "Anchors the heart in total reliance on Allah during moments of overwhelm.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "istikhara",
+    title: "Istikhara (Seeking Guidance)",
+    shortLabel: "Istikhara",
+    arabicTitle: "الاستخارة",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "is-1",
+        title: "Dua al-Istikhara (After 2 Voluntary Rak'ahs)",
+        arabic: "اللَّهُمَّ إِنِّي أَسْتَخِيرُكَ بِعِلْمِكَ، وَأَسْتَقْدِرُكَ بِقُدْرَتِكَ، وَأَسْأَلُكَ مِنْ فَضْلِكَ الْعَظِيمِ، فَإِنَّكَ تَقْدِرُ وَلَا أَقْدِرُ، وَتَعْلَمُ وَلَا أَعْلَمُ، وَأَنْتَ عَلَّامُ الْغُيُوبِ",
+        transliteration: "Allahumma inni astakhiruka bi'ilmika, wa astaqdiruka biqudratika, wa as'aluka min fadlikal-'adhim, fa-innaka taqdiru wa la aqdir, wa ta'lamu wa la a'lam, wa Anta 'Allamul-ghuyub.",
+        translation: "O Allah, I seek Your counsel by Your knowledge and by Your power I seek strength, and I ask You from Your immense favor. For surely You are able while I am not, and You know while I do not, and You are the Knower of the unseen.",
+        reference: "Sahih al-Bukhari (1162)",
+        benefit: "Opening half of the prophetic guidance prayer before making any major life decision.",
+        targetCount: 1,
+      },
+      {
+        id: "is-2",
+        title: "Dua al-Istikhara (Decree & Contentment)",
+        arabic: "اللَّهُمَّ إِنْ كُنْتَ تَعْلَمُ أَنَّ هَذَا الْأَمْرَ خَيْرٌ لِي فِي دِينِي وَمَعَاشِي وَعَاقِبَةِ أَمْرِي فَاقْدُرْهُ لِي وَيَسِّرْهُ لِي ثُمَّ بَارِكْ لِي فِيهِ، وَإِنْ كُنْتَ تَعْلَمُ أَنَّ هَذَا الْأَمْرَ شَرٌّ لِي فِي دِينِي وَمَعَاشِي وَعَاقِبَةِ أَمْرِي فَاصْرِفْهُ عَنِّي وَاصْرِفْنِي عَنْهُ وَاقْدُرْ لِي الْخَيْرَ حَيْثُ كَانَ ثُمَّ أَرْضِنِي بِهِ",
+        transliteration: "Allahumma in kunta ta'lamu anna hadhal-amra khayrun li fi dini wa ma'ashi wa 'aqibati amri faqdurhu li wa yassirhu li thumma barik li fih; wa in kunta ta'lamu anna hadhal-amra sharrun li fi dini wa ma'ashi wa 'aqibati amri fasrifhu 'anni wasrifni 'anhu waqdur liyal-khayra haythu kana thumma ardini bih.",
+        translation: "O Allah, if You know that this matter (mention your need) is good for me in my religion, my livelihood, and the outcome of my affairs, then decree it for me, make it easy for me, and bless me in it. And if You know it is harmful for me, then turn it away from me and turn me away from it, and decree for me what is good wherever it may be, and make me pleased with it.",
+        reference: "Sahih al-Bukhari (1162)",
+        benefit: "Entrusts the outcome to Allah's wisdom and asks for inner peace with what He chooses.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "eating",
+    title: "Before & After Eating",
+    shortLabel: "Eating",
+    arabicTitle: "الطعام",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "et-1",
+        title: "Before Eating (or if Forgotten Mid-Meal)",
+        arabic: "بِسْمِ اللَّهِ ۝ بِسْمِ اللَّهِ فِي أَوَّلِهِ وَآخِرِهِ",
+        transliteration: "Bismillah. (If forgotten at the start: Bismillahi fi awwalihi wa akhirih.)",
+        translation: "In the Name of Allah. (If forgotten at the start: In the Name of Allah at its beginning and its end.)",
+        reference: "Abu Dawud (3767), At-Tirmidhi (1858)",
+        benefit: "Brings barakah (blessing) to the meal and keeps Shaytan from sharing in it.",
+        targetCount: 1,
+      },
+      {
+        id: "et-2",
+        title: "Praise After Finishing a Meal",
+        arabic: "الْحَمْدُ لِلَّهِ الَّذِي أَطْعَمَنِي هَذَا وَرَزَقَنِيهِ مِنْ غَيْرِ حَوْلٍ مِنِّي وَلَا قُوَّةٍ",
+        transliteration: "Al-hamdu lillahil-ladhi at'amani hadha wa razaqanihi min ghayri hawlin minni wa la quwwah.",
+        translation: "All praise is for Allah who fed me this and provided it for me without any might or power from myself.",
+        reference: "Abu Dawud (4023), At-Tirmidhi (3458)",
+        benefit: "Whoever says this after eating has their past minor sins forgiven.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "rain",
+    title: "Rain & Wind Duas",
+    shortLabel: "Rain",
+    arabicTitle: "المطر",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "rn-1",
+        title: "When Rain Begins to Fall",
+        arabic: "اللَّهُمَّ صَيِّبًا نَافِعًا",
+        transliteration: "Allahumma sayyiban nafi'a.",
+        translation: "O Allah, make it a beneficial and plentiful rain.",
+        reference: "Sahih al-Bukhari (1032)",
+        benefit: "Supplications made while rain is falling are among the times when Dua is answered.",
+        targetCount: 1,
+      },
+      {
+        id: "rn-2",
+        title: "After Rain Has Fallen",
+        arabic: "مُطِرْنَا بِفَضْلِ اللَّهِ وَرَحْمَتِهِ",
+        transliteration: "Mutirna bifadlillahi wa rahmatih.",
+        translation: "We have been given rain by the grace and mercy of Allah.",
+        reference: "Sahih al-Bukhari (846), Sahih Muslim (71)",
+        benefit: "Attributes every drop of provision directly to Allah's mercy.",
+        targetCount: 1,
+      },
+    ],
+  },
+  {
+    id: "ruqyah",
+    title: "Prophetic Ruqyah (Healing & Shielding)",
+    shortLabel: "Ruqyah",
+    arabicTitle: "الرقية",
+    isHisnDaily: true,
+    items: [
+      {
+        id: "rq-1",
+        title: "Surah Al-Fatihah (The Opening Cure)",
+        arabic: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ ۝ الرَّحْمَٰنِ الرَّحِيمِ ۝ مَالِكِ يَوْمِ الدِّينِ ۝ إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ ۝ اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ ۝ صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ",
+        transliteration: "Bismillahir-Rahmanir-Rahim. Al-hamdu lillahi Rabbil-'alamin...",
+        translation: "In the name of Allah, the Entirely Merciful, the Especially Merciful. All praise is due to Allah, Lord of the worlds...",
+        reference: "Surah Al-Fatihah 1:1-7 | Sahih al-Bukhari (2276)",
+        benefit: "Confirmed by the Prophet ﷺ as the greatest Surah and a prophetic Ruqyah for healing.",
+        targetCount: 1,
+        quranAudioRef: [
+          { surah: 1, ayah: 1 },
+          { surah: 1, ayah: 2 },
+          { surah: 1, ayah: 3 },
+          { surah: 1, ayah: 4 },
+          { surah: 1, ayah: 5 },
+          { surah: 1, ayah: 6 },
+          { surah: 1, ayah: 7 },
+        ],
+      },
+      {
+        id: "rq-2",
+        title: "Prophetic Healing Supplication",
+        arabic: "أَذْهِبِ الْبَأْسَ رَبَّ النَّاسِ، وَاشْفِ أَنْتَ الشَّافِي، لَا شِفَاءَ إِلَّا شِفَاؤُكَ، شِفَاءً لَا يُغَادِرُ سَقَمًا",
+        transliteration: "Adh-hibil-ba'sa Rabban-nas, washfi Antash-Shafi, la shifa'a illa shifa'uk, shifa'an la yughadiru saqama.",
+        translation: "Remove the harm, O Lord of mankind, and heal, for You are the Healer. There is no healing except Your healing, a healing that leaves behind no illness.",
+        reference: "Sahih al-Bukhari (5675), Sahih Muslim (2191)",
+        benefit: "Recited by the Prophet ﷺ while wiping gently over an area of pain or visiting the sick.",
+        targetCount: 3,
+      },
+      {
+        id: "rq-3",
+        title: "Final Two Verses of Surah Al-Baqarah",
+        arabic: "آمَنَ الرَّسُولُ بِمَا أُنزِلَ إِلَيْهِ مِن رَّبِّهِ وَالْمُؤْمِنُونَ ۚ كُلٌّ آمَنَ بِاللَّهِ وَمَلَائِكَتِهِ وَكُتُبِهِ وَرُسُلِهِ لَا نُفَرِّقُ بَيْنَ أَحَدٍ مِّن رُّسُلِهِ ۚ وَقَالُوا سَمِعْنَا وَأَطَعْنَا ۖ غُفْرَانَكَ رَبَّنَا وَإِلَيْكَ الْمَصِيرُ",
+        transliteration: "Amanar-Rasulu bima unzila ilayhi min Rabbihi wal-mu'minun... Rabbana la tu'akhidhna in nasina aw akhta'na...",
+        translation: "The Messenger has believed in what was revealed to him from his Lord, and so have the believers... Our Lord, do not impose blame upon us if we have forgotten or erred...",
+        reference: "Surah Al-Baqarah 2:285-286 | Sahih al-Bukhari (5009)",
+        benefit: "Whoever recites the last two verses of Surah Al-Baqarah at night, they will suffice him for protection.",
+        targetCount: 1,
+        quranAudioRef: [
+          { surah: 2, ayah: 285 },
+          { surah: 2, ayah: 286 },
+        ],
+      },
+    ],
+  },
 ];
+
+export const HISN_DAILY_CATEGORIES: AdhkarCategory[] = ADHKAR_CATEGORIES.filter(
+  (c) => c.isHisnDaily
+);
+
+export function getAdhkarCategoryById(id: AdhkarCategoryId): AdhkarCategory | undefined {
+  return ADHKAR_CATEGORIES.find((c) => c.id === id);
+}
 
 export const MORNING_ADHKAR: DhikrItem[] =
   ADHKAR_CATEGORIES.find((c) => c.id === "morning")?.items || [];

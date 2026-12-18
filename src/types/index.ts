@@ -63,6 +63,7 @@ export interface DhikrItem {
   benefit: string;
   targetCount: number;
   currentCount?: number;
+  quranAudioRef?: { surah: number; ayah: number }[];
 }
 
 export interface IslamicEvent {
@@ -204,6 +205,38 @@ export interface QuranJumpRequest {
   ayah: number;
   autoPlay?: boolean;
   nonce: number;
+}
+
+// Phase 7: Muezzin Athan Voices, Sunnah Prayers, Custom Tasbih & Home Masjid Iqamah
+export type AthanVoiceId = "makkah" | "madinah" | "aqsa" | "chime";
+
+export interface DailySunnahRecord {
+  duha: boolean;
+  rawatib: boolean;
+  witr: boolean;
+  tahajjud: boolean;
+}
+
+export interface CustomTasbihPreset {
+  id: string;
+  label: string;
+  arabic: string;
+  target: number;
+}
+
+export interface HomeMasjidConfig {
+  name: string;
+  address?: string;
+  lat?: number;
+  lon?: number;
+  iqamah: {
+    fajr: string;
+    dhuhr: string;
+    asr: string;
+    maghrib: string;
+    isha: string;
+    jumuah: string;
+  };
 }
 
 

@@ -3,13 +3,10 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Coordinates,
-  CalculationMethod,
   CalculationParameters,
   PrayerTimes,
-  Madhab,
   SunnahTimes,
   Prayer,
-  HighLatitudeRule,
 } from "adhan";
 import {
   LocationCoords,
@@ -20,6 +17,7 @@ import {
   HighLatitudeRuleKey,
 } from "@/types";
 import { formatHijriDate } from "@/utils/hijri";
+import { buildCalculationParameters } from "@/utils/prayerSchedule";
 import { showToast } from "@/components/ToastHost";
 
 const MAKKAH_DEFAULT_LOCATION: LocationCoords = {
@@ -94,62 +92,10 @@ export function usePrayerTimes() {
   }, []);
 
   // Resolve calculation method parameters including minute adjustments & high-latitude rules
-  const calculationParameters = useMemo<CalculationParameters>(() => {
-    let params: CalculationParameters;
-    switch (methodKey) {
-      case "MuslimWorldLeague":
-        params = CalculationMethod.MuslimWorldLeague();
-        break;
-      case "Egyptian":
-        params = CalculationMethod.Egyptian();
-        break;
-      case "Karachi":
-        params = CalculationMethod.Karachi();
-        break;
-      case "UmmAlQura":
-        params = CalculationMethod.UmmAlQura();
-        break;
-      case "Dubai":
-        params = CalculationMethod.Dubai();
-        break;
-      case "Qatar":
-        params = CalculationMethod.Qatar();
-        break;
-      case "Kuwait":
-        params = CalculationMethod.Kuwait();
-        break;
-      case "Singapore":
-        params = CalculationMethod.Singapore();
-        break;
-      case "NorthAmerica":
-      case "ISNA":
-      default:
-        params = CalculationMethod.NorthAmerica();
-        break;
-    }
-
-    // Set Madhab for Asr
-    params.madhab = madhabKey === "hanafi" ? Madhab.Hanafi : Madhab.Shafi;
-
-    // Set High-Latitude Rule
-    if (highLatRule === "SeventhOfTheNight") {
-      params.highLatitudeRule = HighLatitudeRule.SeventhOfTheNight;
-    } else if (highLatRule === "TwilightAngle") {
-      params.highLatitudeRule = HighLatitudeRule.TwilightAngle;
-    } else {
-      params.highLatitudeRule = HighLatitudeRule.MiddleOfTheNight;
-    }
-
-    // Apply per-prayer manual minute adjustments
-    params.adjustments.fajr = prayerOffsets.fajr || 0;
-    params.adjustments.sunrise = prayerOffsets.sunrise || 0;
-    params.adjustments.dhuhr = prayerOffsets.dhuhr || 0;
-    params.adjustments.asr = prayerOffsets.asr || 0;
-    params.adjustments.maghrib = prayerOffsets.maghrib || 0;
-    params.adjustments.isha = prayerOffsets.isha || 0;
-
-    return params;
-  }, [methodKey, madhabKey, highLatRule, prayerOffsets]);
+  const calculationParameters = useMemo<CalculationParameters>(
+    () => buildCalculationParameters(methodKey, madhabKey, highLatRule, prayerOffsets),
+    [methodKey, madhabKey, highLatRule, prayerOffsets]
+  );
 
   // Compute offline astronomical prayer times
   const prayerTimes = useMemo(() => {

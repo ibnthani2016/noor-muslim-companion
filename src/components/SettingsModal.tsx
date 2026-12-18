@@ -9,7 +9,14 @@ import {
   HighLatitudeRuleKey,
   AppTheme,
   ThemeScheduleMode,
+  AthanVoiceId,
 } from "@/types";
+import {
+  ATHAN_VOICES,
+  cacheAthanVoice,
+  getAthanVoiceMeta,
+  playSoftOfflineChime,
+} from "@/utils/athanAudio";
 import {
   COUNTRY_DIRECTORY,
   WORLD_CITIES,
@@ -139,6 +146,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     "location" | "calculation" | "adjustments" | "notifications" | "backup"
   >("location");
   const [notifPermission, setNotifPermission] = useState<string>("default");
+  const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | null>(null);
+  const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -150,7 +159,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (athanPreviewRef.current) {
+        athanPreviewRef.current.pause();
+        athanPreviewRef.current = null;
+      }
+      setPreviewingVoice(null);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -201,6 +217,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const toggleNotificationItem = (key: keyof NotificationSettings) => {
     const updated = { ...notificationSettings, [key]: !notificationSettings[key] };
     onUpdateNotifications(updated);
+  };
+
+  const handleSelectAthanVoice = async (voiceId: AthanVoiceId) => {
+    onUpdateNotifications({ ...notificationSettings, athanVoice: voiceId });
+    const meta = getAthanVoiceMeta(voiceId);
+    const cached = await cacheAthanVoice(voiceId);
+    showToast(
+      cached
+        ? `${meta.name} selected and ready offline.`
+        : `${meta.name} selected.`,
+      "success"
+    );
+  };
+
+  const handlePreviewVoice = (voiceId: AthanVoiceId) => {
+    if (athanPreviewRef.current) {
+      athanPreviewRef.current.pause();
+      athanPreviewRef.current = null;
+    }
+    if (previewingVoice === voiceId) {
+      setPreviewingVoice(null);
+      return;
+    }
+    const meta = getAthanVoiceMeta(voiceId);
+    if (!meta.url) {
+      playSoftOfflineChime();
+      setPreviewingVoice(voiceId);
+      setTimeout(() => setPreviewingVoice(null), 1600);
+      return;
+    }
+    cacheAthanVoice(voiceId);
+    const audio = new Audio(meta.url);
+    athanPreviewRef.current = audio;
+    setPreviewingVoice(voiceId);
+    audio.onended = () => setPreviewingVoice(null);
+    audio.onerror = () => {
+      setPreviewingVoice(null);
+      showToast("Could not play this Muezzin preview offline yet.", "error");
+    };
+    audio.play().catch(() => setPreviewingVoice(null));
   };
 
   const handleRequestPermission = async () => {
@@ -873,6 +929,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={() => toggleNotificationItem("enabled")}
                   className="w-5 h-5 accent-emerald-500 cursor-pointer"
                 />
+              </div>
+
+              {/* Pre-Prayer Reminder Lead Time */}
+              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
+                <h4 className="text-xs font-bold text-slate-200">Pre-Prayer Reminder Offset</h4>
+                <div className="grid grid-cols-4 gap-1.5 text-xs">
+                  {([0, 5, 10, 15] as const).map((mins) => {
+                    const active = (notificationSettings.prePrayerMinutes || 0) === mins;
+                    return (
+                      <button
+                        type="button"
+                        key={mins}
+                        disabled={!notificationSettings.enabled}
+                        onClick={() =>
+                          onUpdateNotifications({
+                            ...notificationSettings,
+                            prePrayerMinutes: mins,
+                          })
+                        }
+                        className={`py-2 px-2 rounded-xl border font-semibold transition active:scale-95 ${
+                          active
+                            ? "bg-emerald-600 border-emerald-400 text-white"
+                            : "bg-slate-950/50 border-slate-800 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {mins === 0 ? "At Time" : `${mins}m Early`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Selectable Muezzin Athan Voice (Offline Cached) */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-slate-200">Muezzin Athan Voice</h4>
+                <div className="space-y-2 text-xs">
+                  {ATHAN_VOICES.map((voice) => {
+                    const isSelected = (notificationSettings.athanVoice || "makkah") === voice.id;
+                    const isPlaying = previewingVoice === voice.id;
+                    return (
+                      <div
+                        key={voice.id}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition ${
+                          isSelected
+                            ? "bg-emerald-950/50 border-emerald-500 text-emerald-200"
+                            : "bg-slate-950/50 border-slate-800 text-slate-300"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAthanVoice(voice.id)}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="font-bold text-white flex items-center gap-1.5">
+                            <span className="truncate">{voice.name}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">{voice.subtitle}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewVoice(voice.id)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 active:scale-95 transition ${
+                            isPlaying
+                              ? "bg-rose-600 border-rose-500 text-white"
+                              : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
+                          }`}
+                        >
+                          {isPlaying ? "Stop" : "Test"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>

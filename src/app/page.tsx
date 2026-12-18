@@ -179,7 +179,10 @@ export default function Home() {
       }
       const savedNotif = localStorage.getItem("noor_notification_settings");
       if (savedNotif) {
-        setNotificationSettings(JSON.parse(savedNotif));
+        setNotificationSettings({
+          ...DEFAULT_NOTIFICATION_SETTINGS,
+          ...JSON.parse(savedNotif),
+        });
       }
 
       const completed = localStorage.getItem("noor_onboarding_v1_done");
@@ -356,6 +359,11 @@ export default function Home() {
             onResumeQuran={handleQuickJumpToQuran}
             isAudioEnabled={isAudioEnabled}
             hijriOffset={hijriOffset}
+            method={method}
+            madhab={madhab}
+            highLatRule={highLatRule}
+            prayerOffsets={prayerOffsets}
+            athanVoice={notificationSettings.athanVoice || "makkah"}
           />
         )}
 

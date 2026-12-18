@@ -12,7 +12,12 @@ import {
   calculateQiblaDirection,
   calculateDistanceToKaaba,
   getDirectionName,
+  calculateSolarPosition,
+  getSolarQiblaGuidance,
 } from "@/utils/qibla";
+import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
+import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
+import { ATHAN_VOICES } from "@/utils/athanAudio";
 import { calculateZakatSummary } from "@/utils/zakat";
 import {
   stripLeadingBismillah,
@@ -295,5 +300,94 @@ describe("Portable JSON Backup Validation", () => {
     assert.equal(store.get("noor_method"), "Egyptian");
     assert.equal(store.has("unrelated_key"), false);
     assert.equal(store.has("noor_surah_text_v2_1"), false);
+  });
+});
+
+describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhkar & Muezzin Voices)", () => {
+  it("generates full offline monthly prayer timetable and valid CSV export", () => {
+    const location = {
+      latitude: 6.5244,
+      longitude: 3.3792,
+      city: "Lagos",
+      country: "Nigeria",
+    };
+    const rows = generateMonthlyPrayerSchedule(
+      location,
+      2026,
+      3, // April (0-indexed -> 30 days)
+      "Egyptian",
+      "shafi",
+      "MiddleOfTheNight",
+      { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+      0
+    );
+    assert.equal(rows.length, 30);
+    for (const r of rows) {
+      assert.ok(r.dayNumber >= 1 && r.dayNumber <= 30);
+      assert.match(r.dateKey, /^2026-04-\d{2}$/);
+      assert.ok(r.hijriShort.length > 0);
+      assert.ok(r.imsak.length > 0 && r.fajr.length > 0 && r.sunrise.length > 0);
+      assert.ok(r.dhuhr.length > 0 && r.asr.length > 0 && r.maghrib.length > 0 && r.isha.length > 0);
+    }
+
+    const csv = scheduleToCsv(rows, location, "April 2026");
+    const lines = csv.trim().split("\n");
+    assert.equal(lines.length, 32); // 1 comment header + 1 column header + 30 rows
+    assert.match(lines[1], /^Date,Day,Hijri,Imsak \(-10m\),Fajr,Sunrise,Dhuhr,Asr,Maghrib,Isha$/);
+  });
+
+  it("computes accurate offline solar azimuth and compass-free Qibla guidance", () => {
+    // Solar noon in London on Vernal Equinox -> Sun due South (~180°)
+    const londonNoon = calculateSolarPosition(51.5074, -0.1278, new Date("2026-03-20T12:08:00Z"));
+    assert.equal(londonNoon.isDaylight, true);
+    assert.ok(
+      londonNoon.azimuthDeg > 170 && londonNoon.azimuthDeg < 190,
+      `Expected London noon azimuth near 180°, got ${londonNoon.azimuthDeg}`
+    );
+
+    // Solar noon in Sydney on Vernal Equinox -> Sun due North (~0°/360°)
+    const sydneyNoon = calculateSolarPosition(-33.8688, 151.2093, new Date("2026-03-20T02:02:00Z"));
+    assert.equal(sydneyNoon.isDaylight, true);
+    assert.ok(
+      sydneyNoon.azimuthDeg < 15 || sydneyNoon.azimuthDeg > 345,
+      `Expected Sydney noon azimuth near North, got ${sydneyNoon.azimuthDeg}`
+    );
+
+    const guidance = getSolarQiblaGuidance(51.5074, -0.1278, new Date("2026-03-20T12:08:00Z"));
+    assert.equal(guidance.isDaylight, true);
+    assert.ok(guidance.turnFromSunDeg >= 0 && guidance.turnFromSunDeg <= 180);
+    assert.match(guidance.guidanceText, /Face the sun/i);
+  });
+
+  it("ships 12 authentic Adhkar categories including 8 Hisn al-Muslim daily situations and valid Quran audio refs", () => {
+    assert.equal(ADHKAR_CATEGORIES.length, 12);
+    assert.equal(HISN_DAILY_CATEGORIES.length, 8);
+    let quranRefCount = 0;
+    for (const cat of ADHKAR_CATEGORIES) {
+      assert.ok(cat.items.length >= 2, `Category ${cat.id} must have >= 2 authentic items`);
+      for (const item of cat.items) {
+        assert.ok(item.arabic.length > 0);
+        assert.ok(item.reference.length > 0);
+        if (item.quranAudioRef) {
+          quranRefCount++;
+          for (const ref of item.quranAudioRef) {
+            assert.ok(ref.surah >= 1 && ref.surah <= 114);
+            assert.ok(ref.ayah >= 1);
+          }
+        }
+      }
+    }
+    assert.ok(quranRefCount >= 5, `Expected >= 5 Quranic Adhkar items with audio refs, got ${quranRefCount}`);
+  });
+
+  it("exposes verified Muezzin Athan voices plus an offline synthesized chime fallback", () => {
+    assert.equal(ATHAN_VOICES.length, 4);
+    const chime = ATHAN_VOICES.find((v) => v.id === "chime");
+    assert.ok(chime && chime.url === null);
+    const mp3Voices = ATHAN_VOICES.filter((v) => v.url !== null);
+    assert.equal(mp3Voices.length, 3);
+    for (const v of mp3Voices) {
+      assert.match(v.url || "", /^https:\/\/www\.islamcan\.com\/audio\/adhan\/azan\d\.mp3$/);
+    }
   });
 });

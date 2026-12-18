@@ -2,7 +2,19 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
-import { PrayerTimeItem, LocationCoords, SalahStatus, DailySalahRecord } from "@/types";
+import {
+  PrayerTimeItem,
+  LocationCoords,
+  SalahStatus,
+  DailySalahRecord,
+  CalculationMethodKey,
+  MadhabKey,
+  HighLatitudeRuleKey,
+  PrayerOffsets,
+  AthanVoiceId,
+  DailySunnahRecord,
+  HomeMasjidConfig,
+} from "@/types";
 import {
   Sun,
   Sunrise,
@@ -26,16 +38,28 @@ import {
   VolumeX,
   BookOpen,
   Navigation,
+  Calendar,
+  CheckCircle2,
+  Building2,
 } from "lucide-react";
 import { SURAH_LIST } from "@/data/surahList";
 import { WorshipHeatmap } from "@/components/WorshipHeatmap";
 import { showToast } from "@/components/ToastHost";
+import {
+  cacheAthanVoice,
+  getAthanVoiceMeta,
+  playSoftOfflineChime,
+} from "@/utils/athanAudio";
 
 const FastingTracker = dynamic(
   () => import("@/components/FastingTracker").then((m) => m.FastingTracker)
 );
 const NearbyMasjidsSheet = dynamic(
   () => import("@/components/NearbyMasjidsSheet").then((m) => m.NearbyMasjidsSheet),
+  { ssr: false }
+);
+const MonthlyTimetableSheet = dynamic(
+  () => import("@/components/MonthlyTimetableSheet").then((m) => m.MonthlyTimetableSheet),
   { ssr: false }
 );
 
@@ -52,7 +76,28 @@ interface PrayerTimesProps {
   onResumeQuran?: (surah: number, ayah?: number, autoPlay?: boolean) => void;
   isAudioEnabled?: boolean;
   hijriOffset?: number;
+  method?: CalculationMethodKey;
+  madhab?: MadhabKey;
+  highLatRule?: HighLatitudeRuleKey;
+  prayerOffsets?: PrayerOffsets;
+  athanVoice?: AthanVoiceId;
 }
+
+const DEFAULT_OFFSETS_FALLBACK: PrayerOffsets = {
+  fajr: 0,
+  sunrise: 0,
+  dhuhr: 0,
+  asr: 0,
+  maghrib: 0,
+  isha: 0,
+};
+
+const EMPTY_SUNNAH: DailySunnahRecord = {
+  duha: false,
+  rawatib: false,
+  witr: false,
+  tahajjud: false,
+};
 
 const PRAYER_ICONS: Record<string, React.ElementType> = {
   fajr: Moon,
@@ -130,12 +175,25 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   onResumeQuran,
   isAudioEnabled = true,
   hijriOffset = 0,
+  method = "UmmAlQura",
+  madhab = "shafi",
+  highLatRule = "MiddleOfTheNight",
+  prayerOffsets = DEFAULT_OFFSETS_FALLBACK,
+  athanVoice = "makkah",
 }) => {
   const [isPlayingAthan, setIsPlayingAthan] = useState(false);
   const athanAudioRef = useRef<HTMLAudioElement | null>(null);
   const [heroMode, setHeroMode] = useState<"prayer" | "fasting">("prayer");
   const [liveCountdown, setLiveCountdown] = useState<string>(timeRemaining || "00:00:00");
   const [isMasjidsOpen, setIsMasjidsOpen] = useState(false);
+  const [isTimetableOpen, setIsTimetableOpen] = useState(false);
+
+  // Opt-in Sunnah & Nafl Tracker (off by default to keep Prayer Home clean)
+  const [showSunnahTracker, setShowSunnahTracker] = useState(false);
+  const [sunnahHistory, setSunnahHistory] = useState<Record<string, DailySunnahRecord>>({});
+
+  // Home Masjid Pinned Iqamah Config (synced with NearbyMasjidsSheet)
+  const [homeMasjid, setHomeMasjid] = useState<HomeMasjidConfig | null>(null);
 
   // Quranly-Style Daily Ayah Micro-Goal & Instant Resume Card State
   const [dailyAyahGoal, setDailyAyahGoal] = useState<number>(10);
@@ -177,14 +235,26 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
         if (savedQaza) {
           setQazaDebt(Math.max(0, parseInt(savedQaza, 10) || 0));
         }
+        const savedShowSunnah = localStorage.getItem("noor_show_sunnah_strip");
+        if (savedShowSunnah !== null) {
+          setShowSunnahTracker(savedShowSunnah === "true");
+        }
+        const savedSunnah = localStorage.getItem("noor_sunnah_tracker_v1");
+        if (savedSunnah) {
+          setSunnahHistory(JSON.parse(savedSunnah));
+        }
+        const savedMasjid = localStorage.getItem("noor_home_masjid_v1");
+        setHomeMasjid(savedMasjid ? JSON.parse(savedMasjid) : null);
       } catch {
         // Ignore
       }
     };
     syncLocalProgress();
     window.addEventListener("noor:quran-progress", syncLocalProgress);
+    window.addEventListener("noor:home-masjid-updated", syncLocalProgress);
     return () => {
       window.removeEventListener("noor:quran-progress", syncLocalProgress);
+      window.removeEventListener("noor:home-masjid-updated", syncLocalProgress);
     };
   }, []);
 
@@ -295,6 +365,44 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
     saveSalahHistory({ ...salahHistory, [todayKey]: updatedToday });
   };
 
+  // Backfill or edit any past day directly from the Worship Heatmap
+  const handleUpdateAnyDayRecord = (dateKey: string, updatedDay: DailySalahRecord) => {
+    const prevRec = salahHistory[dateKey];
+    let qazaDelta = 0;
+    for (const pid of OBLIGATORY_IDS) {
+      const wasQaza = prevRec?.[pid] === "qaza";
+      const isQaza = updatedDay[pid] === "qaza";
+      if (!wasQaza && isQaza) qazaDelta += 1;
+      else if (wasQaza && !isQaza) qazaDelta -= 1;
+    }
+    saveSalahHistory({ ...salahHistory, [dateKey]: updatedDay });
+    if (qazaDelta !== 0) {
+      updateQazaCount(qazaDelta);
+    }
+  };
+
+  const todaySunnah: DailySunnahRecord = sunnahHistory[todayKey] || EMPTY_SUNNAH;
+
+  const toggleSunnahVisibility = () => {
+    const next = !showSunnahTracker;
+    setShowSunnahTracker(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_show_sunnah_strip", String(next));
+    }
+  };
+
+  const toggleSunnahItem = (key: keyof DailySunnahRecord) => {
+    const updatedToday: DailySunnahRecord = {
+      ...todaySunnah,
+      [key]: !todaySunnah[key],
+    };
+    const nextHist = { ...sunnahHistory, [todayKey]: updatedToday };
+    setSunnahHistory(nextHist);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_sunnah_tracker_v1", JSON.stringify(nextHist));
+    }
+  };
+
   const completedTodayCount = useMemo(() => {
     if (todayRecord.excused) return 5;
     return OBLIGATORY_IDS.filter((id) => {
@@ -356,16 +464,28 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       return;
     }
 
+    const voiceMeta = getAthanVoiceMeta(athanVoice);
+    if (!voiceMeta.url) {
+      playSoftOfflineChime();
+      setIsPlayingAthan(true);
+      setTimeout(() => setIsPlayingAthan(false), 1600);
+      return;
+    }
+
     const ATHAN_SOURCES = [
+      voiceMeta.url,
       "https://www.islamcan.com/audio/adhan/azan1.mp3",
       "https://www.islamcan.com/audio/adhan/azan2.mp3",
-    ];
+    ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
     let sourceIdx = 0;
 
     if (athanAudioRef.current) {
       athanAudioRef.current.pause();
       athanAudioRef.current.currentTime = 0;
     }
+
+    // Cache selected Athan MP3 quietly in CacheStorage for offline reuse
+    cacheAthanVoice(athanVoice);
 
     const audio = new Audio(ATHAN_SOURCES[0]);
     athanAudioRef.current = audio;
@@ -384,7 +504,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       setIsPlayingAthan(false);
       showToast(
         typeof navigator !== "undefined" && !navigator.onLine
-          ? "Athan preview requires an internet connection."
+          ? "Athan voice not cached yet. Switch to Gentle Offline Chime in Settings or play once online."
           : "Could not load Athan audio stream right now.",
         "error"
       );
@@ -539,8 +659,64 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                   <Navigation className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Masjids</span>
                 </button>
+
+                <button
+                  onClick={() => setIsTimetableOpen(true)}
+                  className="flex items-center gap-1.5 px-3 min-h-10 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-white/[0.08] transition active:scale-95"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                  <span>30-Day Table</span>
+                </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pinned Home Masjid Iqamah & Jumu'ah Strip (shown when user pins a local Masjid) */}
+      {homeMasjid && (
+        <div className="rounded-2xl bg-slate-900/75 border border-emerald-500/30 p-3.5 sm:p-4 space-y-2.5 shadow-lg">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                  {homeMasjid.name} (Iqamah Schedule)
+                </h3>
+                {homeMasjid.address && (
+                  <p className="text-[11px] text-slate-400 truncate">{homeMasjid.address}</p>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={() => setIsMasjidsOpen(true)}
+              className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 shrink-0 active:scale-95 transition"
+            >
+              Edit Iqamah
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center text-xs">
+            {(
+              [
+                ["Fajr", homeMasjid.iqamah.fajr],
+                ["Dhuhr", homeMasjid.iqamah.dhuhr],
+                ["Asr", homeMasjid.iqamah.asr],
+                ["Maghrib", homeMasjid.iqamah.maghrib],
+                ["Isha", homeMasjid.iqamah.isha],
+                ["Jumu'ah", homeMasjid.iqamah.jumuah],
+              ] as [string, string][]
+            ).map(([label, val]) => (
+              <div
+                key={label}
+                className="rounded-xl bg-slate-950/70 border border-white/[0.06] py-1.5 px-2"
+              >
+                <div className="text-[10px] text-slate-400 font-semibold">{label}</div>
+                <div className="font-mono font-bold text-emerald-300 text-xs">
+                  {val || "--:--"}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -757,6 +933,20 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
               </button>
             </div>
 
+            {/* Opt-in Sunnah & Nafl Strip Toggle */}
+            <button
+              onClick={toggleSunnahVisibility}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                showSunnahTracker
+                  ? "bg-emerald-950/60 border-emerald-500 text-emerald-300"
+                  : "bg-slate-950/60 border-white/[0.08] text-slate-300 hover:text-white"
+              }`}
+              title="Show or hide optional daily Sunnah and Nafl prayer check-ins"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>Sunnah Prayers</span>
+            </button>
+
             {/* Pause Streak / Excused Mode Toggle */}
             <button
               onClick={toggleExcusedToday}
@@ -772,6 +962,51 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Opt-in Collapsible Sunnah & Nafl Daily Check-In Strip */}
+        {showSunnahTracker && (
+          <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-emerald-300">Daily Sunnah &amp; Nafl Check-In</span>
+              <span className="text-[11px] text-slate-400">
+                {Object.values(todaySunnah).filter(Boolean).length}/4 completed today
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              {(
+                [
+                  { key: "duha", label: "Duha", sub: "Forenoon prayer" },
+                  { key: "rawatib", label: "Sunnah Rawatib", sub: "12 daily rak'ahs" },
+                  { key: "witr", label: "Witr", sub: "Seal of night" },
+                  { key: "tahajjud", label: "Tahajjud", sub: "Last third of night" },
+                ] as { key: keyof DailySunnahRecord; label: string; sub: string }[]
+              ).map((item) => {
+                const done = todaySunnah[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => toggleSunnahItem(item.key)}
+                    className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition active:scale-95 ${
+                      done
+                        ? "bg-emerald-950/60 border-emerald-500 text-emerald-200"
+                        : "bg-slate-950/60 border-white/[0.06] text-slate-300 hover:border-white/[0.15]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{item.label}</div>
+                      <div className="text-[10px] text-slate-400 truncate">{item.sub}</div>
+                    </div>
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        done ? "text-emerald-400" : "text-slate-600"
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Quick 5-Prayer Pill Selector Row */}
         {!todayRecord.excused && (
@@ -820,8 +1055,11 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           </div>
         )}
 
-        {/* 4-Week / 12-Week Worship Consistency Rhythm Heatmap */}
-        <WorshipHeatmap salahHistory={salahHistory} />
+        {/* 4-Week / 12-Week Worship Consistency Rhythm Heatmap (Tap any day to backfill/edit) */}
+        <WorshipHeatmap
+          salahHistory={salahHistory}
+          onUpdateDayRecord={handleUpdateAnyDayRecord}
+        />
       </div>
 
       {/* Sunnah & Calculation Location Footer */}
@@ -902,6 +1140,20 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           isOpen={isMasjidsOpen}
           onClose={() => setIsMasjidsOpen(false)}
           location={location}
+        />
+      )}
+
+      {/* 30-Day Offline Monthly Prayer Timetable Sheet */}
+      {isTimetableOpen && (
+        <MonthlyTimetableSheet
+          isOpen={isTimetableOpen}
+          onClose={() => setIsTimetableOpen(false)}
+          location={location}
+          method={method}
+          madhab={madhab}
+          highLatRule={highLatRule}
+          prayerOffsets={prayerOffsets}
+          hijriOffset={hijriOffset}
         />
       )}
     </div>

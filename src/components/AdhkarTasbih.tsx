@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
-  MORNING_ADHKAR,
-  EVENING_ADHKAR,
-  AFTER_SALAH_ADHKAR,
-  SLEEP_ADHKAR,
+  ADHKAR_CATEGORIES,
+  HISN_DAILY_CATEGORIES,
+  type AdhkarCategoryId,
 } from "@/data/adhkarData";
-import { DhikrItem } from "@/types";
+import { getAyahAudioUrl } from "@/data/quranData";
+import { getOfflineAudioUrl } from "@/utils/audioCache";
+import type { DhikrItem, CustomTasbihPreset } from "@/types";
 import {
   RotateCcw,
   Volume2,
@@ -22,19 +23,23 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Square,
+  Plus,
+  Trash2,
+  BookOpen,
 } from "lucide-react";
 
-type AdhkarTab = "morning" | "evening" | "after_salah" | "sleep" | "tasbih";
+type AdhkarTab = AdhkarCategoryId | "tasbih";
 
-const TAB_ITEMS: { id: AdhkarTab; label: string; arabic: string }[] = [
+const PRIMARY_TABS: { id: AdhkarTab; label: string; arabic: string }[] = [
   { id: "morning", label: "Morning", arabic: "الصباح" },
   { id: "evening", label: "Evening", arabic: "المساء" },
-  { id: "after_salah", label: "After Salah", arabic: "الصلاة" },
+  { id: "after-salah", label: "After Salah", arabic: "الصلاة" },
   { id: "sleep", label: "Before Sleep", arabic: "النوم" },
   { id: "tasbih", label: "Tasbih", arabic: "المسبحة" },
 ];
 
-const TASBIH_PRESETS = [
+const BUILT_IN_TASBIH_PRESETS: CustomTasbihPreset[] = [
   { id: "subhanallah", label: "Subhanallah", arabic: "سُبْحَانَ اللَّهِ", target: 33 },
   { id: "alhamdulillah", label: "Alhamdulillah", arabic: "الْحَمْدُ لِلَّهِ", target: 33 },
   { id: "allahuakbar", label: "Allahu Akbar", arabic: "اللَّهُ أَكْبَرُ", target: 33 },
@@ -42,6 +47,8 @@ const TASBIH_PRESETS = [
   { id: "tahlil", label: "La ilaha illallah", arabic: "لَا إِلَٰهَ إِلَّا اللَّهُ", target: 100 },
   { id: "salawat", label: "Salawat on Prophet", arabic: "اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ", target: 100 },
 ];
+
+const CUSTOM_TASBIH_STORAGE_KEY = "noor_custom_tasbih_v1";
 
 function getTodayDateKey(): string {
   const now = new Date();
@@ -51,8 +58,20 @@ function getTodayDateKey(): string {
   return `${y}-${m}-${d}`;
 }
 
+function getSmartDefaultAdhkarTab(hour: number): AdhkarCategoryId {
+  if (hour >= 4 && hour <= 12) return "morning";
+  if (hour >= 15 && hour <= 20) return "evening";
+  if (hour >= 21 || hour <= 3) return "sleep";
+  return "after-salah";
+}
+
 export const AdhkarTasbih: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<AdhkarTab>("morning");
+  const [activeTab, setActiveTab] = useState<AdhkarTab>(() => {
+    if (typeof window !== "undefined") {
+      return getSmartDefaultAdhkarTab(new Date().getHours());
+    }
+    return "morning";
+  });
   const [viewMode, setViewMode] = useState<"deck" | "list">(() => {
     if (typeof window !== "undefined") {
       return (localStorage.getItem("noor_adhkar_view_mode") as "deck" | "list") || "deck";
@@ -61,6 +80,16 @@ export const AdhkarTasbih: React.FC = () => {
   });
   const [deckIndex, setDeckIndex] = useState(0);
   const [isEyesFreeOpen, setIsEyesFreeOpen] = useState(false);
+
+  // Hybrid Audio state (EveryAyah Qari for Quranic Adhkar, Arabic Web Speech TTS for others)
+  const [playingDhikrId, setPlayingDhikrId] = useState<string | null>(null);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const dhikrAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeBlobUrlsRef = useRef<string[]>([]);
+  const playbackRunIdRef = useRef<number>(0);
+
+  // Swipe gesture state for Focus Deck
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -88,6 +117,31 @@ export const AdhkarTasbih: React.FC = () => {
   });
 
   const adhkarCounts = dailyAdhkarHistory[todayKey] || {};
+
+  // Custom Tasbih Presets
+  const [customPresets, setCustomPresets] = useState<CustomTasbihPreset[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem(CUSTOM_TASBIH_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customLabel, setCustomLabel] = useState("");
+  const [customArabic, setCustomArabic] = useState("");
+  const [customTarget, setCustomTarget] = useState<number>(33);
+
+  const allTasbihPresets = useMemo(
+    () => [...BUILT_IN_TASBIH_PRESETS, ...customPresets],
+    [customPresets]
+  );
 
   // Digital Tasbih per-preset & lifetime state
   const [selectedPresetIndex, setSelectedPresetIndex] = useState(0);
@@ -121,6 +175,12 @@ export const AdhkarTasbih: React.FC = () => {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      localStorage.setItem(CUSTOM_TASBIH_STORAGE_KEY, JSON.stringify(customPresets));
+    }
+  }, [customPresets]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
       localStorage.setItem("noor_tasbih_presets", JSON.stringify(presetCounts));
     }
   }, [presetCounts]);
@@ -131,13 +191,52 @@ export const AdhkarTasbih: React.FC = () => {
     }
   }, [lifetimeTasbih]);
 
-  useEffect(() => {
+  const stopDhikrAudio = useCallback(() => {
+    playbackRunIdRef.current += 1;
+    if (dhikrAudioRef.current) {
+      dhikrAudioRef.current.pause();
+      dhikrAudioRef.current.onended = null;
+      dhikrAudioRef.current.onerror = null;
+      dhikrAudioRef.current = null;
+    }
+    for (const blobUrl of activeBlobUrlsRef.current) {
+      URL.revokeObjectURL(blobUrl);
+    }
+    activeBlobUrlsRef.current = [];
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speech cancel errors on restricted environments
+      }
+    }
+    setPlayingDhikrId(null);
+  }, []);
+
+  const handleSelectTab = (nextTab: AdhkarTab) => {
+    setActiveTab(nextTab);
     setDeckIndex(0);
+    stopDhikrAudio();
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
     }
-  }, [activeTab, viewMode]);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopDhikrAudio();
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+      }
+    };
+  }, [stopDhikrAudio]);
+
+  useEffect(() => {
+    if (!audioNotice) return;
+    const timer = setTimeout(() => setAudioNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [audioNotice]);
 
   useEffect(() => {
     if (!isEyesFreeOpen) return;
@@ -150,8 +249,101 @@ export const AdhkarTasbih: React.FC = () => {
 
   const handleToggleViewMode = (nextMode: "deck" | "list") => {
     setViewMode(nextMode);
+    setDeckIndex(0);
+    stopDhikrAudio();
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_adhkar_view_mode", nextMode);
+    }
+  };
+
+  // Hybrid Audio Player: EveryAyah Qari recitation for Quranic Adhkar, Arabic TTS for prophetic Duas
+  const handleToggleDhikrAudio = async (dhikr: DhikrItem) => {
+    if (playingDhikrId === dhikr.id) {
+      stopDhikrAudio();
+      return;
+    }
+
+    stopDhikrAudio();
+    const runId = playbackRunIdRef.current;
+    setPlayingDhikrId(dhikr.id);
+    setAudioNotice(null);
+
+    if (dhikr.quranAudioRef && dhikr.quranAudioRef.length > 0) {
+      const savedReciter =
+        (typeof window !== "undefined" && localStorage.getItem("noor_reciter")) || "alafasy";
+      const refs = dhikr.quranAudioRef;
+
+      const playRefAt = async (idx: number) => {
+        if (playbackRunIdRef.current !== runId) return;
+        if (idx >= refs.length) {
+          stopDhikrAudio();
+          return;
+        }
+        const ref = refs[idx];
+        const remoteUrl = getAyahAudioUrl(ref.surah, ref.ayah, savedReciter);
+        const cachedBlobUrl = await getOfflineAudioUrl(remoteUrl);
+        if (playbackRunIdRef.current !== runId) {
+          if (cachedBlobUrl) URL.revokeObjectURL(cachedBlobUrl);
+          return;
+        }
+        if (cachedBlobUrl) {
+          activeBlobUrlsRef.current.push(cachedBlobUrl);
+        }
+
+        const audio = new Audio(cachedBlobUrl || remoteUrl);
+        dhikrAudioRef.current = audio;
+        audio.onended = () => {
+          playRefAt(idx + 1);
+        };
+        audio.onerror = () => {
+          stopDhikrAudio();
+          setAudioNotice("Could not load Qari audio right now. Connect online or download Surah offline.");
+        };
+        audio.play().catch(() => {
+          stopDhikrAudio();
+          setAudioNotice("Tap Listen again to allow audio playback in this browser.");
+        });
+      };
+
+      playRefAt(0);
+      return;
+    }
+
+    // Non-Quranic Prophetic Duas -> Device Arabic Text-to-Speech (100% offline)
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      stopDhikrAudio();
+      setAudioNotice("Arabic voice reading is unavailable on this browser.");
+      return;
+    }
+
+    try {
+      const utterance = new SpeechSynthesisUtterance(dhikr.arabic);
+      utterance.lang = "ar-SA";
+      utterance.rate = 0.88;
+      const voices = window.speechSynthesis.getVoices();
+      const arabicVoice = voices.find((v) => v.lang.toLowerCase().startsWith("ar"));
+      if (arabicVoice) {
+        utterance.voice = arabicVoice;
+      }
+      utterance.onend = () => {
+        if (playbackRunIdRef.current === runId) {
+          setPlayingDhikrId(null);
+        }
+      };
+      utterance.onerror = () => {
+        if (playbackRunIdRef.current === runId) {
+          setPlayingDhikrId(null);
+          setAudioNotice("Device Arabic TTS voice is unavailable on this OS.");
+        }
+      };
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      stopDhikrAudio();
+      setAudioNotice("Could not start Arabic speech synthesis on this device.");
     }
   };
 
@@ -198,7 +390,10 @@ export const AdhkarTasbih: React.FC = () => {
       osc.type = "sine";
       osc.frequency.setValueAtTime(isMilestone ? 840 : 580, ctx.currentTime);
       gain.gain.setValueAtTime(isMilestone ? 0.11 : 0.07, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (isMilestone ? 0.09 : 0.045));
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        ctx.currentTime + (isMilestone ? 0.09 : 0.045)
+      );
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
@@ -208,22 +403,44 @@ export const AdhkarTasbih: React.FC = () => {
     }
   };
 
-  const getActiveAdhkarList = (): DhikrItem[] => {
-    switch (activeTab) {
-      case "morning":
-        return MORNING_ADHKAR;
-      case "evening":
-        return EVENING_ADHKAR;
-      case "after_salah":
-        return AFTER_SALAH_ADHKAR;
-      case "sleep":
-        return SLEEP_ADHKAR;
-      default:
-        return [];
-    }
+  const activeCategory = useMemo(() => {
+    if (activeTab === "tasbih") return null;
+    return ADHKAR_CATEGORIES.find((c) => c.id === activeTab) || ADHKAR_CATEGORIES[0];
+  }, [activeTab]);
+
+  const activeList: DhikrItem[] = activeCategory ? activeCategory.items : [];
+
+  const moveDeck = (delta: number) => {
+    setDeckIndex((prev) => {
+      const next = Math.max(0, Math.min(activeList.length - 1, prev + delta));
+      if (next !== prev) stopDhikrAudio();
+      return next;
+    });
   };
 
-  const activeList = getActiveAdhkarList();
+  // Horizontal swipe gestures on the Focus Deck card
+  const handleDeckTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleDeckTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0 && deckIndex < activeList.length - 1) {
+        moveDeck(1);
+      } else if (dx > 0 && deckIndex > 0) {
+        moveDeck(-1);
+      }
+    }
+  };
 
   // Increment single Dhikr and auto-advance card in Deck or List mode
   const incrementDhikr = (dhikr: DhikrItem) => {
@@ -253,9 +470,15 @@ export const AdhkarTasbih: React.FC = () => {
         }
         if (viewMode === "deck") {
           if (nextIncompleteIdx !== -1) {
-            autoAdvanceTimerRef.current = setTimeout(() => setDeckIndex(nextIncompleteIdx), 240);
+            autoAdvanceTimerRef.current = setTimeout(() => {
+              stopDhikrAudio();
+              setDeckIndex(nextIncompleteIdx);
+            }, 240);
           } else if (currentIndex < activeList.length - 1) {
-            autoAdvanceTimerRef.current = setTimeout(() => setDeckIndex(currentIndex + 1), 240);
+            autoAdvanceTimerRef.current = setTimeout(() => {
+              stopDhikrAudio();
+              setDeckIndex(currentIndex + 1);
+            }, 240);
           }
         } else if (nextIncompleteIdx !== -1) {
           const nextItem = activeList[nextIncompleteIdx];
@@ -289,17 +512,48 @@ export const AdhkarTasbih: React.FC = () => {
       [todayKey]: updatedToday,
     }));
     setDeckIndex(0);
+    stopDhikrAudio();
   };
 
-  const currentPreset = TASBIH_PRESETS[selectedPresetIndex];
+  const safePresetIndex = Math.min(selectedPresetIndex, Math.max(0, allTasbihPresets.length - 1));
+  const currentPreset = allTasbihPresets[safePresetIndex] || BUILT_IN_TASBIH_PRESETS[0];
+  const isCurrentPresetCustom = safePresetIndex >= BUILT_IN_TASBIH_PRESETS.length;
   const tasbihCount = presetCounts[currentPreset.id] || 0;
   const isGoalReached = tasbihCount > 0 && tasbihCount % currentPreset.target === 0;
+
+  const handleCreateCustomPreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedLabel = customLabel.trim();
+    if (!trimmedLabel) return;
+    const safeTarget = Math.max(1, Math.min(10000, Math.round(Number(customTarget) || 33)));
+    const newPreset: CustomTasbihPreset = {
+      id: `custom-${Date.now()}`,
+      label: trimmedLabel,
+      arabic: customArabic.trim() || trimmedLabel,
+      target: safeTarget,
+    };
+    const nextCustom = [...customPresets, newPreset];
+    setCustomPresets(nextCustom);
+    setSelectedPresetIndex(BUILT_IN_TASBIH_PRESETS.length + nextCustom.length - 1);
+    setCustomLabel("");
+    setCustomArabic("");
+    setCustomTarget(33);
+    setShowCustomForm(false);
+  };
+
+  const handleDeleteCurrentCustomPreset = () => {
+    if (!isCurrentPresetCustom) return;
+    const targetId = currentPreset.id;
+    setCustomPresets((prev) => prev.filter((p) => p.id !== targetId));
+    setSelectedPresetIndex(0);
+  };
 
   // Instant Finger-Contact Tasbih Increment (zero release lag)
   const triggerTasbihIncrement = () => {
     const newCount = tasbihCount + 1;
     const hitTarget = newCount % currentPreset.target === 0;
-    const hit33Milestone = newCount === 33 || newCount === 66 || newCount === 99 || newCount === 100;
+    const hit33Milestone =
+      newCount === 33 || newCount === 66 || newCount === 99 || newCount === 100;
     setPresetCounts((prev) => ({ ...prev, [currentPreset.id]: newCount }));
     setLifetimeTasbih((prev) => prev + 1);
     playClickSound(hitTarget || hit33Milestone);
@@ -346,15 +600,15 @@ export const AdhkarTasbih: React.FC = () => {
   const activeDeckCard = activeList[Math.min(deckIndex, Math.max(0, activeList.length - 1))];
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Horizontal Momentum Category Pill Rail (One-Thumb Flick on Mobile) */}
+    <div className="space-y-3.5 sm:space-y-4">
+      {/* Primary Category Pill Rail */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x bg-slate-900/80 p-1.5 rounded-2xl border border-slate-800">
-        {TAB_ITEMS.map((item) => {
+        {PRIMARY_TABS.map((item) => {
           const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => handleSelectTab(item.id)}
               className={`snap-start shrink-0 flex items-center gap-1.5 py-2 px-3.5 rounded-xl text-xs font-semibold active:scale-95 transition ${
                 isActive
                   ? "bg-emerald-600 text-white shadow-md shadow-emerald-700/25"
@@ -367,6 +621,33 @@ export const AdhkarTasbih: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Hisn al-Muslim Daily Situation Duas Strip (8 Authentic Categories) */}
+      {activeTab !== "tasbih" && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90">
+            <BookOpen className="w-3 h-3" />
+            <span>Hisn:</span>
+          </span>
+          {HISN_DAILY_CATEGORIES.map((cat) => {
+            const isActive = activeTab === cat.id;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => handleSelectTab(cat.id)}
+                className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border active:scale-95 transition ${
+                  isActive
+                    ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                    : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <span>{cat.shortLabel}</span>
+                <span className="font-arabic text-xs opacity-80">{cat.arabicTitle}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Main Content Area */}
       {activeTab === "tasbih" ? (
@@ -395,24 +676,105 @@ export const AdhkarTasbih: React.FC = () => {
             </div>
           </div>
 
-          {/* Preset Selector (Preserves each preset's count independently) */}
-          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {TASBIH_PRESETS.map((preset, idx) => {
-              const savedCount = presetCounts[preset.id] || 0;
-              return (
+          {/* Preset Selector + Add Custom Dhikr */}
+          <div className="space-y-2.5">
+            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {allTasbihPresets.map((preset, idx) => {
+                const savedCount = presetCounts[preset.id] || 0;
+                return (
+                  <button
+                    key={preset.id}
+                    onClick={() => setSelectedPresetIndex(idx)}
+                    className={`whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-medium border active:scale-95 transition ${
+                      safePresetIndex === idx
+                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 font-semibold"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {preset.label} ({savedCount}/{preset.target})
+                  </button>
+                );
+              })}
+
+              <button
+                onClick={() => setShowCustomForm((prev) => !prev)}
+                className="whitespace-nowrap px-3 py-1.5 rounded-xl text-xs font-semibold border border-dashed border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 flex items-center gap-1 active:scale-95 transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Custom Dhikr</span>
+              </button>
+            </div>
+
+            {showCustomForm && (
+              <form
+                onSubmit={handleCreateCustomPreset}
+                className="p-3.5 rounded-2xl bg-slate-900/90 border border-emerald-500/30 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Create Custom Dhikr Target</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomForm(false)}
+                    aria-label="Close Custom Dhikr Form"
+                    className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  placeholder="Label (e.g., Hasbunallah wa Ni'mal Wakeel)"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={customArabic}
+                  onChange={(e) => setCustomArabic(e.target.value)}
+                  placeholder="Optional Arabic text (حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ)"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 font-arabic focus:outline-none focus:border-emerald-500"
+                />
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-slate-400 mr-1">Target:</span>
+                  {[33, 100, 313, 1000].map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setCustomTarget(val)}
+                      className={`px-2.5 py-1 rounded-lg font-mono font-bold border transition ${
+                        customTarget === val
+                          ? "bg-emerald-600 border-emerald-400 text-white"
+                          : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={customTarget}
+                    onChange={(e) => setCustomTarget(Number(e.target.value))}
+                    aria-label="Custom target count"
+                    className="w-20 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-center"
+                  />
+                </div>
+
                 <button
-                  key={preset.id}
-                  onClick={() => setSelectedPresetIndex(idx)}
-                  className={`whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-medium border active:scale-95 transition ${
-                    selectedPresetIndex === idx
-                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-300 font-semibold"
-                      : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
-                  }`}
+                  type="submit"
+                  className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold active:scale-[0.98] transition"
                 >
-                  {preset.label} ({savedCount}/{preset.target})
+                  Save Custom Preset
                 </button>
-              );
-            })}
+              </form>
+            )}
           </div>
 
           {/* Large Tasbih Bead Display (Instant Pointer-Down Feedback) */}
@@ -452,7 +814,7 @@ export const AdhkarTasbih: React.FC = () => {
               )}
             </button>
 
-            {/* Reset & Sound Action Bar */}
+            {/* Reset, Sound & Custom Delete Action Bar */}
             <div className="flex items-center gap-3 mt-5">
               <button
                 onClick={resetTasbih}
@@ -474,18 +836,43 @@ export const AdhkarTasbih: React.FC = () => {
               >
                 {soundFeedback ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
               </button>
+
+              {isCurrentPresetCustom && (
+                <button
+                  onClick={handleDeleteCurrentCustomPreset}
+                  className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 hover:bg-rose-900/50 active:scale-95 transition"
+                  title="Delete Custom Preset"
+                  aria-label="Delete Custom Preset"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         </div>
       ) : (
         /* Daily Adhkar Section: Focus Swipe Deck vs All-Cards List */
         <div className="space-y-4">
+          {audioNotice && (
+            <div className="px-3.5 py-2 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between gap-2">
+              <span>{audioNotice}</span>
+              <button
+                onClick={() => setAudioNotice(null)}
+                aria-label="Dismiss audio notice"
+                className="text-amber-300 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Category Progress, Layout Switcher & Daily Streak Bar */}
           <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-3.5 sm:p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-emerald-400">
-                  {completedCategoryCount} of {activeList.length} Completed ({categoryPercent}%)
+                  {activeCategory?.shortLabel}: {completedCategoryCount} of {activeList.length}{" "}
+                  ({categoryPercent}%)
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                   <Flame className="w-3 h-3 text-amber-400" />
@@ -542,12 +929,16 @@ export const AdhkarTasbih: React.FC = () => {
           </div>
 
           {viewMode === "deck" && activeDeckCard ? (
-            /* ONE-HANDED FOCUS CARD MODE */
-            <div className="rounded-3xl bg-slate-900/85 border border-emerald-500/30 p-5 sm:p-6 shadow-xl space-y-4">
+            /* ONE-HANDED FOCUS CARD MODE (with Horizontal Swipe Gestures & Hybrid Audio) */
+            <div
+              onTouchStart={handleDeckTouchStart}
+              onTouchEnd={handleDeckTouchEnd}
+              className="rounded-3xl bg-slate-900/85 border border-emerald-500/30 p-5 sm:p-6 shadow-xl space-y-4"
+            >
               {/* Deck Navigation Header */}
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <button
-                  onClick={() => setDeckIndex((i) => Math.max(0, i - 1))}
+                  onClick={() => moveDeck(-1)}
                   disabled={deckIndex === 0}
                   className="p-2 rounded-xl bg-slate-800 disabled:opacity-30 text-slate-200 active:scale-95 transition"
                   aria-label="Previous Dhikr"
@@ -555,20 +946,47 @@ export const AdhkarTasbih: React.FC = () => {
                   <ChevronLeft className="w-4 h-4" />
                 </button>
 
-                <div className="text-center min-w-0">
+                <div className="text-center min-w-0 flex-1">
                   <h3 className="font-bold text-sm text-white truncate">{activeDeckCard.title}</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-slate-400 truncate">
                     Card {deckIndex + 1} of {activeList.length} • {activeDeckCard.reference}
                   </p>
                 </div>
 
                 <button
-                  onClick={() => setDeckIndex((i) => Math.min(activeList.length - 1, i + 1))}
+                  onClick={() => moveDeck(1)}
                   disabled={deckIndex >= activeList.length - 1}
                   className="p-2 rounded-xl bg-slate-800 disabled:opacity-30 text-slate-200 active:scale-95 transition"
                   aria-label="Next Dhikr"
                 >
                   <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Hybrid Audio Control Row */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">
+                  Swipe left or right to switch cards
+                </span>
+                <button
+                  onClick={() => handleToggleDhikrAudio(activeDeckCard)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border active:scale-95 transition ${
+                    playingDhikrId === activeDeckCard.id
+                      ? "bg-emerald-600 border-emerald-400 text-white"
+                      : "bg-slate-950 border-slate-800 text-emerald-300 hover:border-emerald-500/50"
+                  }`}
+                >
+                  {playingDhikrId === activeDeckCard.id ? (
+                    <>
+                      <Square className="w-3.5 h-3.5" />
+                      <span>Stop Audio</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>{activeDeckCard.quranAudioRef ? "Listen (Qari)" : "Listen (Arabic)"}</span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -654,6 +1072,7 @@ export const AdhkarTasbih: React.FC = () => {
                 const currentCount = adhkarCounts[dhikr.id] || 0;
                 const isCompleted = currentCount >= dhikr.targetCount;
                 const progressPercent = Math.min(100, (currentCount / dhikr.targetCount) * 100);
+                const isPlaying = playingDhikrId === dhikr.id;
 
                 return (
                   <div
@@ -667,23 +1086,42 @@ export const AdhkarTasbih: React.FC = () => {
                         : "bg-slate-900/70 border-slate-800 hover:border-slate-700"
                     }`}
                   >
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-3">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800/80 mb-3">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <h3 className="font-bold text-sm text-white">{dhikr.title}</h3>
                         <span className="text-[10px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">
                           {dhikr.reference}
                         </span>
                       </div>
 
-                      {currentCount > 0 && (
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
-                          onClick={() => resetDhikr(dhikr.id)}
-                          className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-500 hover:text-slate-300 transition"
-                          title="Reset"
+                          onClick={() => handleToggleDhikrAudio(dhikr)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                            isPlaying
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-slate-950 border-slate-800 text-emerald-300 hover:border-emerald-500/40"
+                          }`}
+                          title={dhikr.quranAudioRef ? "Listen with Qari audio" : "Listen in Arabic"}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
+                          {isPlaying ? (
+                            <Square className="w-3 h-3" />
+                          ) : (
+                            <Volume2 className="w-3 h-3" />
+                          )}
+                          <span>{isPlaying ? "Stop" : "Listen"}</span>
                         </button>
-                      )}
+
+                        {currentCount > 0 && (
+                          <button
+                            onClick={() => resetDhikr(dhikr.id)}
+                            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-500 hover:text-slate-300 transition"
+                            title="Reset"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <p

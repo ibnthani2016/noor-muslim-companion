@@ -585,3 +585,32 @@ See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-comp
 - **Tags:** #bugfix #audio #quran #media-hub #card-studio #theme #zakat #adhkar #calendar #testing
 
 See [`decisions.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/decisions.md) for full details of the cross-section audit and fixes verified via `npm test`, `npm run build`, `impeccable detect`, and headless Edge E2E testing.
+
+
+---
+
+### [DEC-024] Phase 7: Daily Worship Core (Offline Timetable, Muezzin Voices, Heatmap Backfill, Hisn Adhkar, Solar Qibla & Home Masjid)
+
+- **Date:** 2026-12-18
+- **Status:** Accepted & Implemented
+- **Deciders:** User & Antigravity
+- **Tags:** #phase-7 #prayer-times #athan #adhkar #tasbih #qibla #masjid #offline-pwa
+
+#### Context & Problem Statement
+Following the `/grill-me` design alignment for Noor's 9-area enhancement roadmap, Phase 7 upgrades the core daily worship surfaces while keeping a strict static-export Web PWA boundary ($0 hosting, zero backend, 100% on-device storage under `noor_*` keys for automatic JSON Backup/Restore compatibility).
+
+#### Decision
+1. **Prayer Times, Habits & Alarms (Area 1):**
+   - Added [`src/utils/prayerSchedule.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/prayerSchedule.ts) and lazy-loaded [`src/components/MonthlyTimetableSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MonthlyTimetableSheet.tsx) for 100% offline 30-day Gregorian/Hijri schedules with Imsak (-10m), CSV export, and clean print layout.
+   - Added [`src/utils/athanAudio.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/athanAudio.ts) with 3 verified Muezzin voices (Makkah, Madinah, Al-Aqsa via `islamcan.com` cached with opaque `no-cors` into `noor-athan-audio-v1` and intercepted offline in `public/sw.js` `noor-app-shell-v4`) plus a 100% offline Web Audio chime fallback; extended [`src/utils/notifications.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/notifications.ts) and [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx) with Pre-Prayer Reminder offsets (`0 / 5 / 10 / 15m` early).
+   - Made [`src/components/WorshipHeatmap.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/WorshipHeatmap.tsx) interactive so tapping any day opens an inline past-day prayer editor & excused-day toggle reconciled with Qaza counts in [`src/components/PrayerTimes.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/PrayerTimes.tsx).
+   - Added an opt-in collapsible **Daily Sunnah & Nafl Check-In** (`noor_sunnah_tracker_v1`, collapsed by default) and reactive **Home Masjid Iqamah Strip** (`noor_home_masjid_v1`) to `PrayerTimes.tsx`.
+2. **Adhkar, Duas & Digital Tasbih (Area 3):**
+   - Expanded [`src/data/adhkarData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/adhkarData.ts) from 4 to 12 authentic categories by adding 8 Hisn al-Muslim daily situations (`waking`, `masjid`, `travel`, `anxiety`, `istikhara`, `eating`, `rain`, `ruqyah`) and attaching `quranAudioRef` to Quranic Adhkar.
+   - Upgraded [`src/components/AdhkarTasbih.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AdhkarTasbih.tsx) with smart time-of-day default selection, hybrid audio (EveryAyah Qari for Quranic Adhkar using offline cache first, Arabic Web Speech TTS for prophetic Duas), horizontal touch swipe navigation in Focus Deck mode, and user-created Custom Tasbih presets (`noor_custom_tasbih_v1`).
+3. **Qibla Compass & Nearby Masjids (Area 4):**
+   - Added offline NOAA astronomical solar azimuth & altitude math (`calculateSolarPosition`, `getSolarQiblaGuidance`) in [`src/utils/qibla.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/qibla.ts), rendered a live Sun marker on the compass dial plus a Compass-Free Sun & Map Verification card in [`src/components/QiblaCompass.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/QiblaCompass.tsx).
+   - Added Home Masjid & Local Iqamah/Jumu'ah pinning (manual or from discovered OpenStreetMap results) in [`src/components/NearbyMasjidsSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/NearbyMasjidsSheet.tsx), synced live to the Prayer Home screen via `noor:home-masjid-updated`.
+
+#### Verification
+- 19/19 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), `impeccable detect --json` returned `[]`, and 57/57 live headless Edge 390px mobile E2E checks passing with 0 console errors and 0 page errors.

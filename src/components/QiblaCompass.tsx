@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { LocationCoords } from "@/types";
+import type { LocationCoords } from "@/types";
 import {
   calculateQiblaBearing,
   calculateDistanceToKaaba,
   getDirectionName,
+  getSolarQiblaGuidance,
 } from "@/utils/qibla";
 import {
   Compass,
@@ -16,6 +17,8 @@ import {
   X,
   MapPin,
   Navigation,
+  Sun,
+  ExternalLink,
 } from "lucide-react";
 import { NearbyMasjidsSheet } from "@/components/NearbyMasjidsSheet";
 
@@ -32,11 +35,19 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   const [needsOrientationPermission, setNeedsOrientationPermission] = useState<boolean>(false);
   const [manualOffset, setManualOffset] = useState<number>(0);
   const [useManualMode, setUseManualMode] = useState<boolean>(false);
+  const [solarNow, setSolarNow] = useState<Date>(() => new Date());
 
-  // Exact target angle to Kaaba
+  // Refresh solar azimuth every 60s
+  useEffect(() => {
+    const id = setInterval(() => setSolarNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Exact target angle to Kaaba & live solar verification guidance
   const qiblaAngle = calculateQiblaBearing(location.latitude, location.longitude);
   const distanceKm = calculateDistanceToKaaba(location.latitude, location.longitude);
   const directionName = getDirectionName(qiblaAngle);
+  const solar = getSolarQiblaGuidance(location.latitude, location.longitude, solarNow);
 
   // Effective device heading (sensor or manual simulator)
   const currentHeading = useManualMode ? manualOffset : deviceHeading;
@@ -94,7 +105,8 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
       const win: Window = window;
       win.removeEventListener("deviceorientationabsolute", handleOrientation, true);
       win.removeEventListener("deviceorientation", handleOrientation, true);
-      const hasAbsolute = "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
+      const hasAbsolute =
+        "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
       if (hasAbsolute) {
         win.addEventListener("deviceorientationabsolute", handleOrientation, true);
       } else {
@@ -130,7 +142,8 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
         setNeedsOrientationPermission(true);
       } else {
         const win: Window = window;
-        const hasAbsolute = "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
+        const hasAbsolute =
+          "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);
         if (hasAbsolute) {
           win.addEventListener("deviceorientationabsolute", handleOrientation, true);
         } else {
@@ -157,7 +170,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   }, [isCalibrating]);
 
   return (
-    <div className="space-y-6 max-w-2xl mx-auto">
+    <div className="space-y-5 max-w-2xl mx-auto">
       {/* Alignment Status Banner */}
       <div
         className={`rounded-2xl p-4 transition-all duration-300 border flex items-center justify-between ${
@@ -237,6 +250,20 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
               </div>
             ))}
 
+            {/* Live Sun Direction Marker on Dial (Daylight Compass-Free Cross-Check) */}
+            {solar.isDaylight && (
+              <div
+                className="absolute w-full h-full flex flex-col items-center pointer-events-none"
+                style={{ transform: `rotate(${solar.sunAzimuthDeg}deg)` }}
+              >
+                <div className="mt-1.5 flex flex-col items-center">
+                  <div className="w-5 h-5 rounded-full bg-amber-400/20 border border-amber-300 flex items-center justify-center shadow-sm shadow-amber-400/40">
+                    <Sun className="w-3 h-3 text-amber-300" />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Kaaba Direction Indicator on Dial */}
             <div
               className="absolute w-full h-full flex flex-col items-center pointer-events-none"
@@ -246,7 +273,16 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
               <div className="mt-1 flex flex-col items-center">
                 <div className="w-7 h-7 bg-slate-950 rounded-lg flex items-center justify-center shadow-lg shadow-amber-400/35 border border-amber-300">
                   <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
-                    <rect x="4" y="5" width="16" height="15" rx="2" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.5" />
+                    <rect
+                      x="4"
+                      y="5"
+                      width="16"
+                      height="15"
+                      rx="2"
+                      fill="#0f172a"
+                      stroke="#fbbf24"
+                      strokeWidth="1.5"
+                    />
                     <rect x="4" y="8.5" width="16" height="2.6" fill="#fbbf24" />
                     <rect x="13" y="13" width="3" height="5" rx="0.6" fill="#fbbf24" />
                   </svg>
@@ -347,6 +383,42 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
         )}
       </div>
 
+      {/* Compass-Free Sun & Map Verification Card */}
+      <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sun className="w-4 h-4 text-amber-400" />
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              Compass-Free Sun & Map Verification
+            </h4>
+          </div>
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-amber-300">
+            {solar.isDaylight
+              ? `Sun ${Math.round(solar.sunAzimuthDeg)}° ${solar.sunDirectionName} • Alt ${Math.round(
+                  solar.sunAltitudeDeg
+                )}°`
+              : "Nighttime (Sun Below Horizon)"}
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-300 leading-relaxed">{solar.guidanceText}</p>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-slate-400">
+            Works 100% offline even when metal walls or cases disturb phone sensors.
+          </span>
+          <a
+            href="https://qiblafinder.withgoogle.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-300 hover:text-white active:scale-95 transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open Qibla Map Sightline</span>
+          </a>
+        </div>
+      </div>
+
       {/* Geodetic Great-Circle Reference & Nearby Masjids Card */}
       <div className="rounded-2xl bg-slate-900/60 border border-slate-800 p-4 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
@@ -367,7 +439,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
           className="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 text-emerald-300 hover:text-white font-bold flex items-center justify-center gap-1.5 shrink-0 active:scale-95 transition"
         >
           <Navigation className="w-3.5 h-3.5" />
-          <span>Nearby Masjids</span>
+          <span>Nearby Masjids & Home Pin</span>
         </button>
       </div>
 

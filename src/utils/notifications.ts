@@ -1,6 +1,6 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Capacitor } from "@capacitor/core";
-import { PrayerTimeItem } from "@/types";
+import type { AthanVoiceId, PrayerTimeItem } from "@/types";
 
 export interface NotificationSettings {
   enabled: boolean;
@@ -11,6 +11,8 @@ export interface NotificationSettings {
   isha: boolean;
   adhkarMorning: boolean;
   adhkarEvening: boolean;
+  prePrayerMinutes?: 0 | 5 | 10 | 15;
+  athanVoice?: AthanVoiceId;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -22,6 +24,8 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   isha: true,
   adhkarMorning: true,
   adhkarEvening: true,
+  prePrayerMinutes: 0,
+  athanVoice: "makkah",
 };
 
 let activeWebTimers: ReturnType<typeof setTimeout>[] = [];
@@ -111,14 +115,30 @@ export async function schedulePrayerNotifications(
   // Build unified list of scheduled events (5 prayers + Morning/Evening Adhkar)
   const eventsToSchedule: { id: number; title: string; body: string; at: Date; playSound: boolean }[] = [];
 
+  const preMins = settings.prePrayerMinutes || 0;
+
   for (const prayer of prayers) {
     if (prayer.id === "sunrise") continue;
     const isEnabled = settings[prayer.id as keyof NotificationSettings];
     if (!isEnabled) continue;
 
     const prayerTime = new Date(prayer.time);
+    const id = PRAYER_NOTIFICATION_IDS[prayer.id] ?? 70099;
+
+    if (preMins > 0) {
+      const preTime = new Date(prayerTime.getTime() - preMins * 60 * 1000);
+      if (preTime.getTime() > now.getTime()) {
+        eventsToSchedule.push({
+          id: id + 100,
+          title: `${prayer.name} in ${preMins} minutes`,
+          body: `Prepare for ${prayer.name} (${prayer.formattedTime}) in ${cityName}.`,
+          at: preTime,
+          playSound: false,
+        });
+      }
+    }
+
     if (prayerTime.getTime() > now.getTime()) {
-      const id = PRAYER_NOTIFICATION_IDS[prayer.id] ?? 70099;
       eventsToSchedule.push({
         id,
         title: `Time for ${prayer.name} Prayer • حان الآن موعد أذان ${prayer.arabicName}`,
