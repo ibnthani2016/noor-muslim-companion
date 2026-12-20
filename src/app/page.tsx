@@ -164,6 +164,7 @@ export default function Home() {
     hijriDateString,
     refreshLocation,
     isLocating,
+    getTimesForDate,
   } = usePrayerTimes();
 
   // Compute effective theme when Auto Sunrise/Maghrib mode is enabled
@@ -331,9 +332,14 @@ export default function Home() {
 
   useEffect(() => {
     if (prayers.length > 0 && typeof window !== "undefined") {
-      schedulePrayerNotifications(prayers, notificationSettings, location.city, isAudioEnabled);
+      const futureDays = [1, 2].map((n) => {
+        const day = new Date();
+        day.setDate(day.getDate() + n);
+        return getTimesForDate(day);
+      });
+      schedulePrayerNotifications(prayers, notificationSettings, location.city, isAudioEnabled, futureDays);
     }
-  }, [prayers, notificationSettings, location.city, isAudioEnabled]);
+  }, [prayers, notificationSettings, location.city, isAudioEnabled, getTimesForDate]);
 
   const handleUpdateNotifications = (settings: NotificationSettings) => {
     setNotificationSettings(settings);

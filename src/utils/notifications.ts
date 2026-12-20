@@ -39,6 +39,24 @@ const PRAYER_NOTIFICATION_IDS: Record<string, number> = {
   isha: 70005,
 };
 
+/** Raw prayer times for one extra day, used to schedule alerts ahead of time. */
+export interface DayPrayerTimes {
+  fajr: Date;
+  sunrise: Date;
+  dhuhr: Date;
+  asr: Date;
+  maghrib: Date;
+  isha: Date;
+}
+
+const FUTURE_PRAYER_META = [
+  { id: "fajr", name: "Fajr", arabic: "\u0627\u0644\u0641\u062c\u0631" },
+  { id: "dhuhr", name: "Dhuhr", arabic: "\u0627\u0644\u0638\u0647\u0631" },
+  { id: "asr", name: "Asr", arabic: "\u0627\u0644\u0639\u0635\u0631" },
+  { id: "maghrib", name: "Maghrib", arabic: "\u0627\u0644\u0645\u063a\u0631\u0628" },
+  { id: "isha", name: "Isha", arabic: "\u0627\u0644\u0639\u0634\u0627\u0621" },
+] as const;
+
 function clearWebTimers() {
   activeWebTimers.forEach((t) => clearTimeout(t));
   activeWebTimers = [];
@@ -99,7 +117,8 @@ export async function schedulePrayerNotifications(
   prayers: PrayerTimeItem[],
   settings: NotificationSettings,
   cityName: string,
-  isAudioEnabled: boolean = true
+  isAudioEnabled: boolean = true,
+  futureDays: DayPrayerTimes[] = []
 ) {
   clearWebTimers();
   if (!settings.enabled) {
@@ -178,6 +197,68 @@ export async function schedulePrayerNotifications(
       });
     }
   }
+
+  // Look-ahead: schedule the following days too, so alerts (e.g. tomorrow's Fajr)
+  // still fire if the app is not opened again. IDs are offset by 10 per day.
+  futureDays.forEach((day, index) => {
+    const offset = (index + 1) * 10;
+    const fmt = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    for (const meta of FUTURE_PRAYER_META) {
+      if (!settings[meta.id]) continue;
+      const prayerTime = day[meta.id];
+      const baseId = PRAYER_NOTIFICATION_IDS[meta.id];
+
+      if (preMins > 0) {
+        const preTime = new Date(prayerTime.getTime() - preMins * 60 * 1000);
+        if (preTime.getTime() > now.getTime()) {
+          eventsToSchedule.push({
+            id: baseId + 100 + offset,
+            title: `${meta.name} in ${preMins} minutes`,
+            body: `Prepare for ${meta.name} (${fmt(prayerTime)}) in ${cityName}.`,
+            at: preTime,
+            playSound: false,
+          });
+        }
+      }
+
+      if (prayerTime.getTime() > now.getTime()) {
+        eventsToSchedule.push({
+          id: baseId + offset,
+          title: `Time for ${meta.name} Prayer \u2022 \u062d\u0627\u0646 \u0627\u0644\u0622\u0646 \u0645\u0648\u0639\u062f \u0623\u0630\u0627\u0646 ${meta.arabic}`,
+          body: `It is now time for ${meta.name} (${fmt(prayerTime)}) in ${cityName}.`,
+          at: prayerTime,
+          playSound: isAudioEnabled,
+        });
+      }
+    }
+
+    if (settings.adhkarMorning) {
+      const morningTime = new Date(day.sunrise.getTime() + 30 * 60 * 1000);
+      if (morningTime.getTime() > now.getTime()) {
+        eventsToSchedule.push({
+          id: 80001 + offset,
+          title: "Morning Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0635\u0628\u0627\u062d",
+          body: "Begin your morning with the remembrance of Allah and His daily fortress.",
+          at: morningTime,
+          playSound: false,
+        });
+      }
+    }
+
+    if (settings.adhkarEvening) {
+      const eveningTime = new Date(day.asr.getTime() + 30 * 60 * 1000);
+      if (eveningTime.getTime() > now.getTime()) {
+        eventsToSchedule.push({
+          id: 80002 + offset,
+          title: "Evening Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0645\u0633\u0627\u0621",
+          body: "Time for your evening supplications after Asr.",
+          at: eveningTime,
+          playSound: false,
+        });
+      }
+    }
+  });
 
   if (Capacitor.isNativePlatform()) {
     try {
