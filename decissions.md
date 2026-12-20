@@ -741,3 +741,18 @@ The Adhkar screen had 12 curated sections with about 37 adhkar (Morning had 6, E
 
 #### Verification
 - 38/38 unit tests (new data-integrity test), `tsc`, ESLint and `npm run build` clean; 6 new Library checks pass in the 390px headless Edge walkthrough with 0 console errors, 0 page errors and no horizontal overflow.
+
+### [DEC-030] Apply Crescent Noor icon & Emerald Nightfall splash across Web, Android & iOS (2026-12-20)
+
+#### Context
+Android still carried the default blue Capacitor placeholder launcher icon and white splash screen, and the PWA icon had rounded corners baked into its square PNG. After reviewing the 5x5 studio in [`docs/demo/index.html`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/docs/demo/index.html), the user selected **Crescent Noor** + **Emerald Nightfall**.
+
+#### Decision
+- Generated 34 crisp PNG assets from the Crescent Noor vector and Emerald Nightfall layout:
+  - Web/PWA (`public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` with 72% safe zone, `apple-touch-icon.png`).
+  - Android adaptive foreground layers (`mipmap-*/ic_launcher_foreground.png`), legacy square & round icons (`ic_launcher.png`, `ic_launcher_round.png`), radial emerald `drawable/ic_launcher_background.xml`, `#052920` `values/ic_launcher_background.xml`, Android 12+ `values-v31/styles.xml`, and all 11 portrait/landscape `drawable*/splash.png` files.
+  - iOS opaque 1024x1024 `AppIcon-512@2x.png` and 2732x2732 `Splash.imageset/splash-2732x2732*.png`.
+- Updated `public/manifest.json` (`background_color: #041712`, `theme_color: #063327`) and bumped `public/sw.js` to `noor-app-shell-v10`.
+
+#### Verification
+- Visually inspected `icon-512.png`, `icon-maskable-512.png`, `ic_launcher_foreground.png`, and `drawable-port-xxhdpi/splash.png`; verified `npm test`, `npm run build`, and `npx cap sync`.
