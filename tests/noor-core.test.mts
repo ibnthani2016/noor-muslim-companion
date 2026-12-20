@@ -848,3 +848,24 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
     assert.ok(east.maghrib.getTime() < west.maghrib.getTime());
   });
 });
+
+describe("Hisn al-Muslim library data", () => {
+  it("ships 132 chapters and 267 adhkar with Arabic, English and a valid repeat count", async () => {
+    const { readFileSync } = await import("node:fs");
+    const chapters = JSON.parse(
+      readFileSync(new URL("../src/data/hisnLibrary.json", import.meta.url), "utf8")
+    ) as { i: number; t: string; a: string; d: [string, string, number][] }[];
+
+    assert.equal(chapters.length, 132);
+    assert.equal(chapters.reduce((n, c) => n + c.d.length, 0), 267);
+    assert.equal(new Set(chapters.map((c) => c.i)).size, 132);
+    for (const c of chapters) {
+      assert.ok(c.t.length > 0 && c.a.length > 0, `chapter ${c.i} is missing a title`);
+      for (const [arabic, english, count] of c.d) {
+        assert.match(arabic, /[\u0600-\u06FF]/, `chapter ${c.i} has non-Arabic text in the Arabic field`);
+        assert.ok(english.length > 3, `chapter ${c.i} has empty English text`);
+        assert.ok(Number.isInteger(count) && count >= 1, `chapter ${c.i} has an invalid count`);
+      }
+    }
+  });
+});

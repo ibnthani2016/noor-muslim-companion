@@ -7,6 +7,7 @@ import {
   type AdhkarCategoryId,
 } from "@/data/adhkarData";
 import { getAyahAudioUrl } from "@/data/quranData";
+import { HisnLibrary } from "@/components/HisnLibrary";
 import { getOfflineAudioUrl } from "@/utils/audioCache";
 import type { DhikrItem, CustomTasbihPreset } from "@/types";
 import {
@@ -29,13 +30,14 @@ import {
   BookOpen,
 } from "lucide-react";
 
-type AdhkarTab = AdhkarCategoryId | "tasbih";
+type AdhkarTab = AdhkarCategoryId | "tasbih" | "library";
 
 const PRIMARY_TABS: { id: AdhkarTab; label: string; arabic: string }[] = [
   { id: "morning", label: "Morning", arabic: "الصباح" },
   { id: "evening", label: "Evening", arabic: "المساء" },
   { id: "after-salah", label: "After Salah", arabic: "الصلاة" },
   { id: "sleep", label: "Before Sleep", arabic: "النوم" },
+  { id: "library", label: "Library", arabic: "الحصن" },
   { id: "tasbih", label: "Tasbih", arabic: "المسبحة" },
 ];
 
@@ -404,7 +406,7 @@ export const AdhkarTasbih: React.FC = () => {
   };
 
   const activeCategory = useMemo(() => {
-    if (activeTab === "tasbih") return null;
+    if (activeTab === "tasbih" || activeTab === "library") return null;
     return ADHKAR_CATEGORIES.find((c) => c.id === activeTab) || ADHKAR_CATEGORIES[0];
   }, [activeTab]);
 
@@ -623,7 +625,7 @@ export const AdhkarTasbih: React.FC = () => {
       </div>
 
       {/* Hisn al-Muslim Daily Situation Duas Strip (8 Authentic Categories) */}
-      {activeTab !== "tasbih" && (
+      {activeTab !== "tasbih" && activeTab !== "library" && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90">
             <BookOpen className="w-3 h-3" />
@@ -650,7 +652,9 @@ export const AdhkarTasbih: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      {activeTab === "tasbih" ? (
+      {activeTab === "library" ? (
+        <HisnLibrary />
+      ) : activeTab === "tasbih" ? (
         /* Digital Tasbih Mode */
         <div className="max-w-md mx-auto space-y-5 py-1">
           {/* Lifetime, Streak & Eyes-Free Mode Trigger */}
