@@ -846,3 +846,19 @@ Previously, `fetchAyahTafsir` paired Arabic `ar.muyassar` with `en.yusufali`, wh
 
 #### Verification
 - 30/30 unit tests passing (`npm test`), Next.js 16 static export clean (`npm run build`), targeted ESLint 0 errors, `impeccable detect --json` returned `[]`, `npx cap sync` succeeded, and 85/85 live headless Edge 390px mobile E2E checks passed with 0 console errors, 0 page errors, and 0 horizontal overflows.
+
+
+### [DEC-029] Full Hisn al-Muslim Library tab in Adhkar (2026-12-20)
+
+#### Context
+The Adhkar screen had 12 curated sections with about 37 adhkar (Morning had 6, Evening 4), which users found too limited.
+
+#### Decision
+- Added a **Library** tab ([`src/components/HisnLibrary.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/HisnLibrary.tsx)) with all 132 chapters and 267 adhkar of Hisn al-Muslim, searchable in English and in Arabic (diacritics ignored), with per-dhikr tap counters and Copy.
+- Data comes from the MIT-licensed `YousefAsalya/Islamic-Pro-azkar-API` (Arabic + English merged by id into [`src/data/hisnLibrary.json`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/hisnLibrary.json), about 184 KB). It is loaded lazily with a dynamic import so the main bundle does not grow. License text and attribution are in [`THIRD_PARTY_NOTICES.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/THIRD_PARTY_NOTICES.md) and in the tab footer.
+- `rn0x/hisn_almuslim_json` was rejected because the repository has no license.
+- The dataset has no transliteration and no hadith references, so the Library does not show them. The 12 curated sections keep their references and benefits and stay on top.
+- Bumped `public/sw.js` to `noor-app-shell-v9`.
+
+#### Verification
+- 38/38 unit tests (new data-integrity test), `tsc`, ESLint and `npm run build` clean; 6 new Library checks pass in the 390px headless Edge walkthrough with 0 console errors, 0 page errors and no horizontal overflow.
