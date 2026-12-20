@@ -1003,16 +1003,168 @@ export function findNearestOfflineCity(
   return null;
 }
 
+export const SAVED_LOCATIONS_KEY = "noor_saved_locations_v1";
+const MAX_SAVED_LOCATIONS = 10;
+
+function isValidLatLon(lat: number, lon: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+function dmsToDecimal(deg: string, min: string, sec: string, hemi: string): number {
+  const value = Math.abs(parseFloat(deg)) + parseFloat(min) / 60 + parseFloat(sec) / 3600;
+  const upper = hemi.toUpperCase();
+  return upper === "S" || upper === "W" ? -value : value;
+}
+
 /**
- * Optional Zero-Key Online City Lookup via OpenStreetMap Nominatim
- * Lets users in any town or village worldwide find exact coordinates and cache them offline.
+ * Parses a specific coordinate string or map URL into `{ latitude, longitude }`.
+ * Supports decimal pairs (`6.5244, 3.3792`), hemisphere suffixes (`6.52° N, 3.38° E`),
+ * DMS (`6°31'27.8"N 3°22'45.1"E`), Google Maps URLs, OpenStreetMap URLs, and `geo:` URIs.
+ */
+export function parseCoordinateInput(
+  input: string
+): { latitude: number; longitude: number } | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // 1. Google Maps `@lat,lon` URLs
+  const atMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lon = parseFloat(atMatch[2]);
+    if (isValidLatLon(lat, lon)) return { latitude: lat, longitude: lon };
+  }
+
+  // 2. Google Maps query params (`?q=lat,lon`, `&ll=lat,lon`, `/search/lat,lon`) or `geo:lat,lon`
+  const paramMatch = trimmed.match(
+    /(?:[?&](?:q|query|ll|destination|center)=|\/maps\/search\/|geo:)(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/i
+  );
+  if (paramMatch) {
+    const lat = parseFloat(paramMatch[1]);
+    const lon = parseFloat(paramMatch[2]);
+    if (isValidLatLon(lat, lon)) return { latitude: lat, longitude: lon };
+  }
+
+  // 3. OpenStreetMap `#map=zoom/lat/lon`
+  const osmMatch = trimmed.match(/#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/i);
+  if (osmMatch) {
+    const lat = parseFloat(osmMatch[1]);
+    const lon = parseFloat(osmMatch[2]);
+    if (isValidLatLon(lat, lon)) return { latitude: lat, longitude: lon };
+  }
+
+  // 4. DMS pair: e.g. 21°25'21"N 39°49'34"E
+  const dmsRegex =
+    /(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['′m]\s*(\d{1,2}(?:\.\d+)?)\s*["″s]?\s*([NSEW])/gi;
+  const dmsMatches = [...trimmed.matchAll(dmsRegex)];
+  if (dmsMatches.length === 2) {
+    const first = dmsMatches[0];
+    const second = dmsMatches[1];
+    const v1 = dmsToDecimal(first[1], first[2], first[3], first[4]);
+    const v2 = dmsToDecimal(second[1], second[2], second[3], second[4]);
+    const h1 = first[4].toUpperCase();
+    const h2 = second[4].toUpperCase();
+    if ((h1 === "N" || h1 === "S") && (h2 === "E" || h2 === "W") && isValidLatLon(v1, v2)) {
+      return { latitude: v1, longitude: v2 };
+    }
+    if ((h1 === "E" || h1 === "W") && (h2 === "N" || h2 === "S") && isValidLatLon(v2, v1)) {
+      return { latitude: v2, longitude: v1 };
+    }
+  }
+
+  // 5. Decimal pair with optional ° and N/S/E/W: e.g. "6.5244, 3.3792" or "6.5244° N 3.3792° E"
+  const decMatch = trimmed.match(
+    /^(-?\d+(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*°?\s*([EW])?$/i
+  );
+  if (decMatch) {
+    let lat = parseFloat(decMatch[1]);
+    let lon = parseFloat(decMatch[3]);
+    if (decMatch[2]?.toUpperCase() === "S") lat = -Math.abs(lat);
+    if (decMatch[2]?.toUpperCase() === "N") lat = Math.abs(lat);
+    if (decMatch[4]?.toUpperCase() === "W") lon = -Math.abs(lon);
+    if (decMatch[4]?.toUpperCase() === "E") lon = Math.abs(lon);
+    if (isValidLatLon(lat, lon)) return { latitude: lat, longitude: lon };
+  }
+
+  return null;
+}
+
+export function loadSavedLocations(): LocationCoords[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(SAVED_LOCATIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is LocationCoords =>
+        item &&
+        typeof item.city === "string" &&
+        typeof item.country === "string" &&
+        isValidLatLon(Number(item.latitude), Number(item.longitude))
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function upsertSavedLocation(
+  existing: LocationCoords[],
+  next: LocationCoords
+): LocationCoords[] {
+  const normalized: LocationCoords = {
+    latitude: Number(next.latitude),
+    longitude: Number(next.longitude),
+    city: next.city.trim() || "Custom Location",
+    country: next.country.trim() || "Custom",
+    label: next.label?.trim() || undefined,
+    accuracyMeters: next.accuracyMeters,
+    source: next.source,
+  };
+  const filtered = existing.filter((item) => {
+    const sameSpot =
+      Math.abs(item.latitude - normalized.latitude) < 0.001 &&
+      Math.abs(item.longitude - normalized.longitude) < 0.001;
+    const sameLabel =
+      Boolean(normalized.label) &&
+      item.label?.toLowerCase() === normalized.label?.toLowerCase();
+    return !sameSpot && !sameLabel;
+  });
+  return [normalized, ...filtered].slice(0, MAX_SAVED_LOCATIONS);
+}
+
+export function removeSavedLocation(
+  existing: LocationCoords[],
+  target: Pick<LocationCoords, "latitude" | "longitude" | "label">
+): LocationCoords[] {
+  return existing.filter(
+    (item) =>
+      !(
+        Math.abs(item.latitude - target.latitude) < 0.0001 &&
+        Math.abs(item.longitude - target.longitude) < 0.0001 &&
+        (item.label || "") === (target.label || "")
+      )
+  );
+}
+
+/**
+ * Optional Zero-Key Online Address / Neighborhood / Town Lookup via OpenStreetMap Nominatim
+ * Preserves specific street/suburb/district names and deduplicates by coordinates (to ~11m)
+ * so multiple neighborhoods inside the same city stay distinct.
  */
 export async function searchWorldwideCityOnline(query: string): Promise<LocationCoords[]> {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&accept-language=en&q=${encodeURIComponent(
+      `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=8&accept-language=en&q=${encodeURIComponent(
         trimmed
       )}`
     );
@@ -1028,19 +1180,89 @@ export async function searchWorldwideCityOnline(query: string): Promise<Location
         addr.town ||
         addr.village ||
         addr.municipality ||
+        addr.county ||
         addr.state ||
         (typeof item.name === "string" ? item.name : "");
+      const specificArea =
+        addr.neighbourhood ||
+        addr.suburb ||
+        addr.quarter ||
+        addr.city_district ||
+        addr.hamlet ||
+        addr.road ||
+        "";
       const country = addr.country || "Worldwide";
       const lat = parseFloat(item.lat);
       const lon = parseFloat(item.lon);
-      if (!city || Number.isNaN(lat) || Number.isNaN(lon)) continue;
-      const key = `${city.toLowerCase()}|${country.toLowerCase()}`;
+      if (!city || !isValidLatLon(lat, lon)) continue;
+      const key = `${lat.toFixed(4)}|${lon.toFixed(4)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      results.push({ city, country, latitude: lat, longitude: lon });
+
+      const label =
+        specificArea && specificArea.toLowerCase() !== city.toLowerCase()
+          ? `${specificArea}, ${city}`
+          : undefined;
+      results.push({
+        city,
+        country,
+        label,
+        latitude: lat,
+        longitude: lon,
+        source: "search",
+      });
     }
     return results;
   } catch {
     return [];
+  }
+}
+
+/**
+ * Resolves a human-readable neighborhood/district/city/country label for exact coordinates
+ * using OpenStreetMap Nominatim reverse geocoding (zoom 16 = street/neighborhood detail).
+ */
+export async function reverseGeocodeSpecificPlace(
+  lat: number,
+  lon: number
+): Promise<{ city: string; country: string; label?: string } | null> {
+  if (!isValidLatLon(lat, lon)) return null;
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&zoom=16&addressdetails=1&accept-language=en&lat=${lat}&lon=${lon}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const addr = data?.address || {};
+    const city =
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.municipality ||
+      addr.county ||
+      addr.state ||
+      "";
+    const specificArea =
+      addr.neighbourhood ||
+      addr.suburb ||
+      addr.quarter ||
+      addr.city_district ||
+      addr.hamlet ||
+      addr.road ||
+      "";
+    const country = addr.country || "";
+    if (!city && !specificArea) return null;
+    const resolvedCity = city || specificArea;
+    const label =
+      specificArea && resolvedCity && specificArea.toLowerCase() !== resolvedCity.toLowerCase()
+        ? `${specificArea}, ${resolvedCity}`
+        : undefined;
+    return {
+      city: resolvedCity,
+      country: country || `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`,
+      label,
+    };
+  } catch {
+    return null;
   }
 }

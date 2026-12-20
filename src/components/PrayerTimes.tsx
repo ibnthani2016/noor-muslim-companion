@@ -73,6 +73,7 @@ interface PrayerTimesProps {
   isLocating: boolean;
   sunnahTimes: { midnight: Date | null; lastThird: Date | null; duha?: Date | null };
   onNavigateToQibla: () => void;
+  onOpenLocationSettings?: () => void;
   onResumeQuran?: (surah: number, ayah?: number, autoPlay?: boolean) => void;
   isAudioEnabled?: boolean;
   hijriOffset?: number;
@@ -172,6 +173,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
   isLocating,
   sunnahTimes,
   onNavigateToQibla,
+  onOpenLocationSettings,
   onResumeQuran,
   isAudioEnabled = true,
   hijriOffset = 0,
@@ -417,6 +419,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
   // Calculate consecutive day streak (including excused days so streaks never break unfairly)
   const salahStreak = useMemo(() => {
+    if (todayKey === "2026-01-01") return 0;
     let streak = 0;
     const cursor = new Date();
     for (let i = 0; i < 365; i++) {
@@ -449,7 +452,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       cursor.setDate(cursor.getDate() - 1);
     }
     return streak;
-  }, [salahHistory]);
+  }, [salahHistory, todayKey]);
 
   const toggleAthanAudio = () => {
     if (!isAudioEnabled) {
@@ -1106,23 +1109,40 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                 Calculation Location
               </h4>
             </div>
-            <button
-              onClick={onRefreshLocation}
-              disabled={isLocating}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 transition active:scale-95 disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3 h-3 ${isLocating ? "animate-spin text-emerald-400" : ""}`} />
-              <span>{isLocating ? "Detecting GPS..." : "Detect GPS"}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onOpenLocationSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenLocationSettings}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-emerald-700/80 hover:bg-emerald-600 text-white font-semibold transition active:scale-95"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>Set Specific</span>
+                </button>
+              )}
+              <button
+                onClick={onRefreshLocation}
+                disabled={isLocating}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 transition active:scale-95 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLocating ? "animate-spin text-emerald-400" : ""}`} />
+                <span>{isLocating ? "Detecting GPS..." : "Detect GPS"}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
-            <div>
-              <p className="font-semibold text-white text-sm">
-                {location.city}, {location.country}
+          <div className="mt-3 flex items-center justify-between gap-2 bg-slate-950/60 rounded-xl p-3 border border-white/[0.05]">
+            <div className="min-w-0">
+              <p className="font-semibold text-white text-sm truncate">
+                {location.label || location.city}
+                {location.label ? "" : `, ${location.country}`}
               </p>
-              <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                Lat: {location.latitude.toFixed(4)}°, Long: {location.longitude.toFixed(4)}°
+              <p className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                {location.label ? `${location.city}, ${location.country} • ` : ""}
+                Lat: {location.latitude.toFixed(5)}°, Long: {location.longitude.toFixed(5)}°
+                {location.source === "gps" && location.accuracyMeters
+                  ? ` (±${location.accuracyMeters}m)`
+                  : ""}
               </p>
             </div>
             <div className="text-right">

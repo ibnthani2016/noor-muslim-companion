@@ -23,15 +23,16 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
-  const [dismissedInstall, setDismissedInstall] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("noor_pwa_install_dismissed") === "true";
-    }
-    return false;
-  });
+  const [dismissedInstall, setDismissedInstall] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && localStorage.getItem("noor_pwa_install_dismissed") === "true") {
+        setDismissedInstall(true);
+      }
+    });
 
     setIsOffline(!navigator.onLine);
     const onOnline = () => {
@@ -105,6 +106,7 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
     }
 
     return () => {
+      cancelled = true;
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("pointerdown", requestDurabilityOnce);

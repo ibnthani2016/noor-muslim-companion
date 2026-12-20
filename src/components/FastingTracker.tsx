@@ -44,22 +44,31 @@ interface FastingTrackerProps {
 }
 
 export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, location, hijriOffset = 0 }) => {
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const [selectedDuaIndex, setSelectedDuaIndex] = useState(0);
   const [hasCopiedDua, setHasCopiedDua] = useState(false);
   const [isSpeakingDua, setIsSpeakingDua] = useState(false);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [isNoteOpen, setIsNoteOpen] = useState<boolean>(false);
-  const [fastingStore, setFastingStore] = useState<UnifiedFastingStore>(() =>
-    loadUnifiedFastingStore()
-  );
+  const [fastingStore, setFastingStore] = useState<UnifiedFastingStore>({
+    logs: {},
+    qazaOwedTarget: 0,
+    notes: {},
+  });
 
-  // Live tick every second & sync with HijriCalendar fasting changes
+  // Hydrate client clock & stored logs post-mount, then tick every second
   useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setCurrentTime(new Date());
+      setFastingStore(loadUnifiedFastingStore());
+    });
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     const onFastingSync = () => setFastingStore(loadUnifiedFastingStore());
     window.addEventListener(FASTING_UPDATED_EVENT, onFastingSync);
     return () => {
+      cancelled = true;
       clearInterval(timer);
       window.removeEventListener(FASTING_UPDATED_EVENT, onFastingSync);
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -68,14 +77,20 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
     };
   }, []);
 
-  const todayKey = useMemo(() => toLocalDateKey(currentTime), [currentTime]);
-  const hijri = useMemo(() => getHijriDateDetails(currentTime, hijriOffset), [currentTime, hijriOffset]);
-  const isRamadanMonth = hijri.month === 9;
+  const todayKey = useMemo(
+    () => (currentTime ? toLocalDateKey(currentTime) : "2026-01-01"),
+    [currentTime]
+  );
+  const hijri = useMemo(
+    () => (currentTime ? getHijriDateDetails(currentTime, hijriOffset) : null),
+    [currentTime, hijriOffset]
+  );
+  const isRamadanMonth = hijri?.month === 9;
   const savedTodayNote = fastingStore.notes?.[todayKey] || "";
   const noteDraft = noteDrafts[todayKey] ?? savedTodayNote;
 
   const nextRamadanInfo = useMemo(() => {
-    if (isRamadanMonth) return null;
+    if (!currentTime || isRamadanMonth) return null;
     return findNextIslamicEventDate(9, 1, currentTime, hijriOffset);
   }, [isRamadanMonth, currentTime, hijriOffset]);
 
@@ -115,7 +130,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
     } else if (nextLogs[todayKey]) {
       delete nextLogs[todayKey];
     } else {
-      nextLogs[todayKey] = isRamadanMonth ? "ramadan" : hijri.month === 10 ? "shawwal" : "sunnah";
+      nextLogs[todayKey] = isRamadanMonth ? "ramadan" : hijri?.month === 10 ? "shawwal" : "sunnah";
     }
     const nextStore: UnifiedFastingStore = { ...fastingStore, logs: nextLogs };
     setFastingStore(nextStore);
@@ -127,10 +142,11 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
 
   // Ashra info
   const currentAshra = useMemo(() => {
-    if (hijri.day <= 10) return RAMADAN_ASHRA_INFO.first;
-    if (hijri.day <= 20) return RAMADAN_ASHRA_INFO.second;
+    const d = hijri?.day || 1;
+    if (d <= 10) return RAMADAN_ASHRA_INFO.first;
+    if (d <= 20) return RAMADAN_ASHRA_INFO.second;
     return RAMADAN_ASHRA_INFO.third;
-  }, [hijri.day]);
+  }, [hijri?.day]);
 
   // Resolve Fajr & Maghrib times from prayer items
   const fajrPrayer = prayers.find((p) => p.id === "fajr");
@@ -138,13 +154,13 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
 
   // Imsak cutoff is 10 minutes before Fajr
   const imsakFormattedTime = useMemo(() => {
-    if (!fajrPrayer) return "--:--";
+    if (!currentTime || !fajrPrayer) return "--:--";
     const imsakDate = new Date(fajrPrayer.time.getTime() - 10 * 60 * 1000);
     return imsakDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
-  }, [fajrPrayer]);
+  }, [currentTime, fajrPrayer]);
 
   const fastingTiming = useMemo(() => {
-    if (!fajrPrayer || !maghribPrayer) {
+    if (!currentTime || !fajrPrayer || !maghribPrayer) {
       return {
         status: "idle",
         countdownText: "--:--:--",
@@ -270,7 +286,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                     {fastingTiming.status === "fasting" ? "Fasting in Progress" : "Suhoor & Eating Window"}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {isRamadanMonth
+                    {isRamadanMonth && hijri
                       ? `Ramadan Day ${hijri.day}`
                       : nextRamadanInfo
                       ? nextRamadanInfo.daysRemaining === 1
@@ -280,7 +296,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  {location.city} •{" "}
+                  {location.label || location.city} •{" "}
                   {isRamadanMonth
                     ? `${currentAshra.title} • ${currentAshra.days}`
                     : nextRamadanInfo
@@ -288,7 +304,9 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                         undefined,
                         { month: "short", day: "numeric", year: "numeric" }
                       )}`
-                    : `Hijri ${hijri.day} ${hijri.monthName} ${hijri.year} AH`}
+                    : hijri
+                    ? `Hijri ${hijri.day} ${hijri.monthName} ${hijri.year} AH`
+                    : "Islamic Hijri Calendar"}
                 </p>
               </div>
             </div>

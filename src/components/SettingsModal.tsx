@@ -22,8 +22,15 @@ import {
   WORLD_CITIES,
   WORLD_REGIONS,
   WorldRegion,
+  findNearestOfflineCity,
   getCountryMeta,
+  loadSavedLocations,
+  parseCoordinateInput,
+  removeSavedLocation,
+  reverseGeocodeSpecificPlace,
+  SAVED_LOCATIONS_KEY,
   searchWorldwideCityOnline,
+  upsertSavedLocation,
 } from "@/data/cities";
 import {
   NotificationSettings,
@@ -66,17 +73,23 @@ import {
   Search,
   Languages,
   Type,
+  Crosshair,
+  Bookmark,
+  Trash2,
 } from "lucide-react";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: "location" | "calculation" | "adjustments" | "notifications" | "backup";
   method: CalculationMethodKey;
   onChangeMethod: (method: CalculationMethodKey) => void;
   madhab: MadhabKey;
   onChangeMadhab: (madhab: MadhabKey) => void;
   location: LocationCoords;
   onSelectCity: (loc: LocationCoords) => void;
+  onRefreshLocation?: () => void;
+  isLocating?: boolean;
   notificationSettings: NotificationSettings;
   onUpdateNotifications: (settings: NotificationSettings) => void;
   prayerOffsets: PrayerOffsets;
@@ -128,12 +141,15 @@ const HIGH_LAT_RULES: { key: HighLatitudeRuleKey; name: string; desc: string }[]
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
+  initialTab = "location",
   method,
   onChangeMethod,
   madhab,
   onChangeMadhab,
   location,
   onSelectCity,
+  onRefreshLocation,
+  isLocating = false,
   notificationSettings,
   onUpdateNotifications,
   prayerOffsets,
@@ -160,7 +176,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isSearchingOnline, setIsSearchingOnline] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<
     "location" | "calculation" | "adjustments" | "notifications" | "backup"
-  >("location");
+  >(initialTab);
+  const [savedLocations, setSavedLocations] = useState<LocationCoords[]>(() =>
+    loadSavedLocations()
+  );
+  const [isExactFormOpen, setIsExactFormOpen] = useState<boolean>(false);
+  const [coordPasteInput, setCoordPasteInput] = useState<string>("");
+  const [manualLat, setManualLat] = useState<string>(() => location.latitude.toFixed(5));
+  const [manualLon, setManualLon] = useState<string>(() => location.longitude.toFixed(5));
+  const [manualLabel, setManualLabel] = useState<string>(() => location.label || "");
+  const [isReverseLookingUp, setIsReverseLookingUp] = useState<boolean>(false);
   const [notifPermission, setNotifPermission] = useState<string>("default");
   const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | null>(null);
   const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
@@ -226,8 +251,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setOnlineResults(found);
     setIsSearchingOnline(false);
     if (found.length === 0) {
-      showToast("No matching towns found online. Check spelling or internet connection.", "info");
+      showToast("No matching places found online. Check spelling or paste coordinates below.", "info");
     }
+  };
+
+  const parsedSearchCoords = parseCoordinateInput(citySearch);
+
+  const persistSavedLocations = (nextList: LocationCoords[]) => {
+    setSavedLocations(nextList);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(SAVED_LOCATIONS_KEY, JSON.stringify(nextList));
+    }
+  };
+
+  const handleSaveCurrentPin = () => {
+    const nextList = upsertSavedLocation(savedLocations, location);
+    persistSavedLocations(nextList);
+    showToast(`Saved "${location.label || location.city}" to quick locations.`, "success");
+  };
+
+  const handleRemoveSavedPin = (target: LocationCoords, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextList = removeSavedLocation(savedLocations, target);
+    persistSavedLocations(nextList);
+    showToast("Removed saved location.", "info");
+  };
+
+  const handlePasteCoordsOrLink = (raw: string) => {
+    setCoordPasteInput(raw);
+    const parsed = parseCoordinateInput(raw);
+    if (parsed) {
+      setManualLat(parsed.latitude.toFixed(6));
+      setManualLon(parsed.longitude.toFixed(6));
+    }
+  };
+
+  const handleLookupManualCoords = async () => {
+    const lat = parseFloat(manualLat);
+    const lon = parseFloat(manualLon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      showToast("Enter valid latitude (-90 to 90) and longitude (-180 to 180).", "error");
+      return;
+    }
+    setIsReverseLookingUp(true);
+    const place = await reverseGeocodeSpecificPlace(lat, lon);
+    setIsReverseLookingUp(false);
+    if (place) {
+      setManualLabel(place.label || `${place.city}, ${place.country}`);
+      showToast(`Found: ${place.label || place.city}`, "success");
+    } else {
+      const nearest = findNearestOfflineCity(lat, lon, 55);
+      if (nearest) {
+        setManualLabel(`Near ${nearest.city}, ${nearest.country}`);
+        showToast(`Offline match: Near ${nearest.city}`, "info");
+      } else {
+        showToast("Address lookup unavailable offline; you can name it manually.", "info");
+      }
+    }
+  };
+
+  const handleApplyExactCoordinates = async (
+    lat: number,
+    lon: number,
+    customLabel?: string,
+    closeAfter = true
+  ) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      showToast("Enter valid latitude (-90 to 90) and longitude (-180 to 180).", "error");
+      return;
+    }
+    const nearest = findNearestOfflineCity(lat, lon, 55);
+    let city = nearest?.city || "Custom Location";
+    let country = nearest?.country || `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
+    let resolvedLabel = customLabel?.trim() || undefined;
+
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      const exact = await reverseGeocodeSpecificPlace(lat, lon);
+      if (exact) {
+        city = exact.city;
+        country = exact.country;
+        if (!resolvedLabel) resolvedLabel = exact.label;
+      }
+    }
+
+    const loc: LocationCoords = {
+      latitude: lat,
+      longitude: lon,
+      city,
+      country,
+      label: resolvedLabel,
+      source: "manual",
+    };
+    const nextList = upsertSavedLocation(savedLocations, loc);
+    persistSavedLocations(nextList);
+    onSelectCity(loc);
+    if (autoMatchAuthority) {
+      const meta = getCountryMeta(country);
+      if (meta) {
+        onChangeMethod(meta.recommendedMethod);
+        if (meta.recommendedMadhab) onChangeMadhab(meta.recommendedMadhab);
+      }
+    }
+    showToast(`Exact location set: ${resolvedLabel || city} (${lat.toFixed(4)}°, ${lon.toFixed(4)}°)`, "success");
+    if (closeAfter) onClose();
   };
 
   const toggleNotificationItem = (key: keyof NotificationSettings) => {
@@ -426,34 +552,228 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="p-5 sheet-scroll space-y-5 flex-1">
           {activeTab === "location" && (
             <div className="space-y-3.5">
-              {/* Active Location Summary + Auto-Authority Switch */}
-              <div className="p-3 rounded-2xl bg-slate-950/75 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div className="truncate">
-                    <span className="font-bold text-white">{location.city}</span>
-                    <span className="text-slate-400">, {location.country}</span>
+              {/* Active Location Summary + Precise GPS + Save Pin + Auto-Authority Switch */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/75 border border-emerald-500/25 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-white truncate">
+                          {location.label || location.city}
+                        </span>
+                        {location.label && (
+                          <span className="text-[11px] text-slate-400 truncate">
+                            ({location.city}, {location.country})
+                          </span>
+                        )}
+                        {!location.label && (
+                          <span className="text-slate-400">, {location.country}</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] font-mono text-slate-400">
+                        <span>
+                          {location.latitude.toFixed(5)}°, {location.longitude.toFixed(5)}°
+                        </span>
+                        {location.source === "gps" && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-sans text-[10px] font-semibold">
+                            GPS{location.accuracyMeters ? ` ±${location.accuracyMeters}m` : ""}
+                          </span>
+                        )}
+                        {location.source === "manual" && (
+                          <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 font-sans text-[10px] font-semibold">
+                            Exact Pin
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentPin}
+                    className="inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-emerald-300 shrink-0 transition"
+                    title="Save active location for quick switching"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span>Save Pin</span>
+                  </button>
                 </div>
 
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoMatchAuthority}
-                    onChange={() => setAutoMatchAuthority(!autoMatchAuthority)}
-                    className="accent-emerald-500"
-                  />
-                  <span>Auto-match prayer authority</span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onRefreshLocation && (
+                      <button
+                        type="button"
+                        onClick={onRefreshLocation}
+                        disabled={isLocating}
+                        className="inline-flex items-center gap-1.5 min-h-8 px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold transition disabled:opacity-50"
+                      >
+                        <Crosshair className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} />
+                        <span>{isLocating ? "Locking GPS..." : "Use Precise GPS"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualLat(location.latitude.toFixed(6));
+                        setManualLon(location.longitude.toFixed(6));
+                        setManualLabel(location.label || "");
+                        setIsExactFormOpen((o) => !o);
+                      }}
+                      className={`inline-flex items-center gap-1.5 min-h-8 px-3 py-1 rounded-xl border text-[11px] font-semibold transition ${
+                        isExactFormOpen
+                          ? "bg-teal-600/25 border-teal-400 text-teal-200"
+                          : "bg-slate-900 border-slate-700 text-slate-200 hover:border-slate-500"
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5 text-teal-400" />
+                      <span>Exact Coords / Map Link</span>
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoMatchAuthority}
+                      onChange={() => setAutoMatchAuthority(!autoMatchAuthority)}
+                      className="accent-emerald-500"
+                    />
+                    <span>Auto-match authority</span>
+                  </label>
+                </div>
+
+                {/* Collapsible Exact Coordinates / Google Maps Link Form */}
+                {isExactFormOpen && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleApplyExactCoordinates(
+                        parseFloat(manualLat),
+                        parseFloat(manualLon),
+                        manualLabel
+                      );
+                    }}
+                    className="pt-2.5 border-t border-slate-800 space-y-2.5"
+                  >
+                    <input
+                      type="text"
+                      value={coordPasteInput}
+                      onChange={(e) => handlePasteCoordsOrLink(e.target.value)}
+                      placeholder="Paste Google Maps link, DMS, or lat, lon (e.g. 6.5942, 3.3515)"
+                      aria-label="Paste map link or coordinates"
+                      className="w-full min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        <span>Latitude (-90 to 90)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={manualLat}
+                          onChange={(e) => setManualLat(e.target.value)}
+                          placeholder="6.59420"
+                          className="w-full min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs font-mono text-white focus:outline-none focus:border-teal-500"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        <span>Longitude (-180 to 180)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={manualLon}
+                          onChange={(e) => setManualLon(e.target.value)}
+                          placeholder="3.35150"
+                          className="w-full min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs font-mono text-white focus:outline-none focus:border-teal-500"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={manualLabel}
+                        onChange={(e) => setManualLabel(e.target.value)}
+                        placeholder="Label (e.g. Home, Wuse II Masjid, Office)"
+                        aria-label="Custom location label"
+                        className="flex-1 min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleLookupManualCoords}
+                        disabled={isReverseLookingUp}
+                        className="min-h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-teal-300 shrink-0 disabled:opacity-50"
+                      >
+                        {isReverseLookingUp ? "Looking up..." : "Find Address"}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-400">
+                        Times display in your device timezone; fine-tune high-altitude minutes under Theme &amp; Offsets.
+                      </span>
+                      <button
+                        type="submit"
+                        className="min-h-9 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold shrink-0 transition"
+                      >
+                        Apply Exact Spot
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
-              {/* Search Bar across all 68 Countries & 280+ Offline Cities */}
+              {/* Saved Quick-Switch Locations */}
+              {savedLocations.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block px-0.5">
+                    Saved Specific Locations ({savedLocations.length})
+                  </span>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                    {savedLocations.map((pin) => {
+                      const isCurrent =
+                        Math.abs(pin.latitude - location.latitude) < 0.0005 &&
+                        Math.abs(pin.longitude - location.longitude) < 0.0005;
+                      return (
+                        <div
+                          key={`${pin.label || pin.city}-${pin.latitude.toFixed(4)}-${pin.longitude.toFixed(4)}`}
+                          onClick={() => handlePickLocation(pin)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handlePickLocation(pin);
+                            }
+                          }}
+                          className={`shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs cursor-pointer transition ${
+                            isCurrent
+                              ? "bg-emerald-600/20 border-emerald-400 text-emerald-200 font-semibold"
+                              : "bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                          }`}
+                        >
+                          <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                          <span className="max-w-[140px] truncate">{pin.label || pin.city}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleRemoveSavedPin(pin, e)}
+                            aria-label={`Remove saved location ${pin.label || pin.city}`}
+                            className="p-0.5 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Search Bar across all 68 Countries, Streets, Neighborhoods & Pasted Coords */}
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   enterKeyHint="search"
-                  placeholder="Search any country or city (e.g., Nigeria, Kano, Bradford)..."
+                  placeholder="Search street, area, city, or paste lat, lon / map link..."
                   value={citySearch}
                   onChange={(e) => {
                     setCitySearch(e.target.value);
@@ -462,7 +782,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && citySearch.trim().length >= 2) {
                       e.preventDefault();
-                      if (filteredCities.length === 1) {
+                      if (parsedSearchCoords) {
+                        handleApplyExactCoordinates(
+                          parsedSearchCoords.latitude,
+                          parsedSearchCoords.longitude
+                        );
+                      } else if (filteredCities.length === 1) {
                         handlePickLocation(filteredCities[0]);
                       } else if (filteredCities.length === 0) {
                         handleOnlineCityLookup();
@@ -485,8 +810,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {query ? (
-                /* Instant Search Results + Online Any-Town Fallback */
+                /* Instant Search Results + Pasted Coordinate Shortcut + Online Street/Area Lookup */
                 <div className="space-y-2 max-h-72 sheet-scroll pr-1">
+                  {parsedSearchCoords && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleApplyExactCoordinates(
+                          parsedSearchCoords.latitude,
+                          parsedSearchCoords.longitude
+                        )
+                      }
+                      className="w-full flex items-center justify-between p-3 rounded-xl border border-emerald-400/60 bg-emerald-950/50 hover:bg-emerald-900/50 transition text-left text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Crosshair className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <div>
+                          <span className="font-bold text-white block">
+                            Use exact coordinates from input
+                          </span>
+                          <span className="font-mono text-[11px] text-emerald-300">
+                            {parsedSearchCoords.latitude.toFixed(5)}°,{" "}
+                            {parsedSearchCoords.longitude.toFixed(5)}°
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-300 shrink-0">Apply</span>
+                    </button>
+                  )}
+
                   {filteredCities.map((c) => {
                     const isSelected =
                       c.city === location.city && c.country === location.country;
@@ -514,19 +866,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {onlineResults.map((c) => (
                     <button
-                      key={`online-${c.city}-${c.country}-${c.latitude}`}
+                      key={`online-${c.label || c.city}-${c.latitude.toFixed(4)}-${c.longitude.toFixed(4)}`}
                       onClick={() => handlePickLocation(c)}
-                      className="w-full flex items-center justify-between p-3 rounded-xl border border-teal-500/35 bg-teal-950/30 hover:bg-teal-950/50 transition text-left text-xs"
+                      className="w-full flex items-center justify-between p-3 rounded-xl border border-teal-500/35 bg-teal-950/30 hover:bg-teal-950/50 transition text-left text-xs gap-2"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <Globe className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                        <div>
-                          <span className="font-semibold text-white">{c.city}</span>,{" "}
-                          <span className="text-teal-200/80">{c.country}</span>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-white block truncate">
+                            {c.label || c.city}
+                          </span>
+                          <span className="text-[11px] text-teal-200/80 truncate block">
+                            {c.label ? `${c.city}, ` : ""}
+                            {c.country}
+                          </span>
                         </div>
                       </div>
-                      <span className="text-[10px] font-mono text-teal-300">
-                        {c.latitude.toFixed(2)}°, {c.longitude.toFixed(2)}°
+                      <span className="text-[10px] font-mono text-teal-300 shrink-0">
+                        {c.latitude.toFixed(4)}°, {c.longitude.toFixed(4)}°
                       </span>
                     </button>
                   ))}
@@ -540,7 +897,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>
                       {isSearchingOnline
                         ? `Searching worldwide map for "${citySearch.trim()}"...`
-                        : `Not listed? Search worldwide map for "${citySearch.trim()}"`}
+                        : `Search specific street, area, or town for "${citySearch.trim()}"`}
                     </span>
                   </button>
                 </div>

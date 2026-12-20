@@ -65,7 +65,12 @@ import {
 import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
 import { ATHAN_VOICES } from "@/utils/athanAudio";
-import { findNearestOfflineCity } from "@/data/cities";
+import {
+  findNearestOfflineCity,
+  parseCoordinateInput,
+  upsertSavedLocation,
+  removeSavedLocation,
+} from "@/data/cities";
 import {
   stripLeadingBismillah,
   toArabicIndicDigits,
@@ -760,5 +765,86 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
     const cleared = setFastingDayNote(capped, "2026-03-01", "   ");
     assert.equal(cleared.notes?.["2026-03-01"], undefined);
     assert.equal(cleared.logs["2026-03-01"], "ramadan");
+  });
+
+  it("parses exact decimal, DMS, Google Maps, OSM, and geo coordinates and rejects invalid inputs", () => {
+    const dec = parseCoordinateInput("6.5942, 3.3515");
+    assert.ok(dec);
+    assert.equal(dec.latitude.toFixed(4), "6.5942");
+    assert.equal(dec.longitude.toFixed(4), "3.3515");
+
+    const hemi = parseCoordinateInput("33.8688° S, 151.2093° E");
+    assert.ok(hemi);
+    assert.equal(hemi.latitude.toFixed(4), "-33.8688");
+    assert.equal(hemi.longitude.toFixed(4), "151.2093");
+
+    const dms = parseCoordinateInput('21°25\'21"N 39°49\'34"E');
+    assert.ok(dms);
+    assert.ok(Math.abs(dms.latitude - 21.4225) < 0.001);
+    assert.ok(Math.abs(dms.longitude - 39.8261) < 0.001);
+
+    const gmapsAt = parseCoordinateInput(
+      "https://www.google.com/maps/place/Kaaba/@21.4225,39.8262,17z"
+    );
+    assert.deepEqual(gmapsAt, { latitude: 21.4225, longitude: 39.8262 });
+
+    const gmapsQ = parseCoordinateInput("https://maps.google.com/?q=9.0765,7.3986");
+    assert.deepEqual(gmapsQ, { latitude: 9.0765, longitude: 7.3986 });
+
+    const osm = parseCoordinateInput("https://www.openstreetmap.org/#map=16/51.5074/-0.1278");
+    assert.deepEqual(osm, { latitude: 51.5074, longitude: -0.1278 });
+
+    const geoUri = parseCoordinateInput("geo:6.5244,3.3792");
+    assert.deepEqual(geoUri, { latitude: 6.5244, longitude: 3.3792 });
+
+    assert.equal(parseCoordinateInput("95.0, 3.0"), null);
+    assert.equal(parseCoordinateInput("6.5, 190.0"), null);
+    assert.equal(parseCoordinateInput("Abuja Nigeria"), null);
+  });
+
+  it("manages saved specific locations cleanly and adjusts prayer times with exact coordinates", () => {
+    const home = {
+      city: "Abuja",
+      country: "Nigeria",
+      label: "Home (Wuse II)",
+      latitude: 9.0765,
+      longitude: 7.3986,
+      source: "manual" as const,
+    };
+    let saved = upsertSavedLocation([], home);
+    assert.equal(saved.length, 1);
+
+    // Same label updates/replaces rather than duplicating
+    saved = upsertSavedLocation(saved, { ...home, latitude: 9.08, longitude: 7.41 });
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].latitude, 9.08);
+
+    // Cap at 10 pins
+    for (let i = 0; i < 12; i++) {
+      saved = upsertSavedLocation(saved, {
+        city: `City ${i}`,
+        country: "Country",
+        latitude: i * 1.5,
+        longitude: i * 2.1,
+      });
+    }
+    assert.equal(saved.length, 10);
+
+    const afterRemove = removeSavedLocation(saved, saved[0]);
+    assert.equal(afterRemove.length, 9);
+
+    // Verify shifting longitude adjusts exact solar prayer time
+    const dt = new Date("2026-03-20T12:00:00Z");
+    const west = new PrayerTimes(
+      new Coordinates(9.0765, 7.0),
+      dt,
+      CalculationMethod.Egyptian()
+    );
+    const east = new PrayerTimes(
+      new Coordinates(9.0765, 7.8),
+      dt,
+      CalculationMethod.Egyptian()
+    );
+    assert.ok(east.maghrib.getTime() < west.maghrib.getTime());
   });
 });

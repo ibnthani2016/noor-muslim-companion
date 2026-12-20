@@ -1,8 +1,13 @@
+export type LocationSource = "preset" | "gps" | "search" | "manual";
+
 export interface LocationCoords {
   latitude: number;
   longitude: number;
   city: string;
   country: string;
+  label?: string;
+  accuracyMeters?: number;
+  source?: LocationSource;
 }
 
 export type CalculationMethodKey =

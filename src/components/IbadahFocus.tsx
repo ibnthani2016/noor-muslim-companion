@@ -84,7 +84,7 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
   const [ambientMode, setAmbientMode] = useState<FocusAmbientMode>("silence");
   const [isAmbientMuted, setIsAmbientMuted] = useState(false);
   const [customAppInput, setCustomAppInput] = useState("");
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(0);
 
   // PIN modal state
   const [pinModalMode, setPinModalMode] = useState<PinModalMode>(null);
@@ -103,6 +103,7 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
+      setNowMs(Date.now());
       const loaded = loadFocusConfig();
       // If an active session already ended while the tab was closed, finalize it cleanly
       if (loaded.activeSession && Date.now() >= loaded.activeSession.endAt) {

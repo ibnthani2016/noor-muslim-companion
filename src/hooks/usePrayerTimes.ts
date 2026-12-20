@@ -114,14 +114,14 @@ export function usePrayerTimes() {
     };
   }, [prayerTimes]);
 
-  // Determine next and current prayer
+  // Determine next and current prayer deterministically against currentTime
   const nextPrayerKey = useMemo(() => {
-    return prayerTimes.nextPrayer();
-  }, [prayerTimes]);
+    return prayerTimes.nextPrayer(currentTime);
+  }, [prayerTimes, currentTime]);
 
   const currentPrayerKey = useMemo(() => {
-    return prayerTimes.currentPrayer();
-  }, [prayerTimes]);
+    return prayerTimes.currentPrayer(currentTime);
+  }, [prayerTimes, currentTime]);
 
   // Format single date to HH:MM AM/PM (deterministic placeholder before client hydration)
   const formatTime = useCallback(
@@ -242,26 +242,26 @@ export function usePrayerTimes() {
       async (pos) => {
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
-        const { findNearestOfflineCity, getCountryMeta } = await import("@/data/cities");
+        const accuracyMeters = Number.isFinite(pos.coords.accuracy)
+          ? Math.round(pos.coords.accuracy)
+          : undefined;
+        const {
+          findNearestOfflineCity,
+          getCountryMeta,
+          reverseGeocodeSpecificPlace,
+        } = await import("@/data/cities");
         const nearest = findNearestOfflineCity(lat, lon, 55);
 
         let resolvedCity = nearest?.city || "GPS Coordinates";
-        let resolvedCountry = nearest?.country || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+        let resolvedCountry = nearest?.country || `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
+        let resolvedLabel: string | undefined;
 
-        if (!nearest && typeof navigator !== "undefined" && navigator.onLine) {
-          try {
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=en&lat=${lat}&lon=${lon}`
-            );
-            if (res.ok) {
-              const data = await res.json();
-              const addr = data?.address || {};
-              resolvedCity =
-                addr.city || addr.town || addr.village || addr.county || addr.state || resolvedCity;
-              resolvedCountry = addr.country || resolvedCountry;
-            }
-          } catch {
-            // Keep offline GPS coordinates fallback
+        if (typeof navigator !== "undefined" && navigator.onLine) {
+          const exactPlace = await reverseGeocodeSpecificPlace(lat, lon);
+          if (exactPlace) {
+            resolvedCity = exactPlace.city;
+            resolvedCountry = exactPlace.country;
+            resolvedLabel = exactPlace.label;
           }
         }
 
@@ -270,6 +270,9 @@ export function usePrayerTimes() {
           longitude: lon,
           city: resolvedCity,
           country: resolvedCountry,
+          label: resolvedLabel,
+          accuracyMeters,
+          source: "gps",
         };
         setLocation(newLoc);
         localStorage.setItem("noor_location", JSON.stringify(newLoc));
@@ -281,18 +284,22 @@ export function usePrayerTimes() {
         }
 
         setIsDetectingLocation(false);
-        showToast(`GPS locked: ${resolvedCity}, ${resolvedCountry}`, "success");
+        const accuracyTag = accuracyMeters ? ` (±${accuracyMeters}m)` : "";
+        showToast(
+          `GPS locked${accuracyTag}: ${resolvedLabel || resolvedCity}, ${resolvedCountry}`,
+          "success"
+        );
       },
       (err) => {
         setIsDetectingLocation(false);
         const msg =
           err.code === 1
-            ? "Location permission denied. Choose your city in Settings."
+            ? "Location permission denied. Choose your city or enter coordinates in Settings."
             : err.message || "Unable to acquire GPS coordinates.";
         setLocationError(msg);
         showToast(msg, "error");
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   }, []);
 
@@ -358,9 +365,9 @@ export function usePrayerTimes() {
     countdownSeconds: countdown,
     currentPrayerKey,
     sunnahTimes: {
-      midnight: sunnahTimes.middleOfTheNight,
-      lastThird: sunnahTimes.lastThirdOfTheNight,
-      duha: sunnahTimes.duha,
+      midnight: isHydrated ? sunnahTimes.middleOfTheNight : null,
+      lastThird: isHydrated ? sunnahTimes.lastThirdOfTheNight : null,
+      duha: isHydrated ? sunnahTimes.duha : null,
       middleOfTheNight: formatTime(sunnahTimes.middleOfTheNight),
       lastThirdOfTheNight: formatTime(sunnahTimes.lastThirdOfTheNight),
     },

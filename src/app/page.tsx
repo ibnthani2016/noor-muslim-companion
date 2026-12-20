@@ -156,6 +156,7 @@ export default function Home() {
     hijriOffset,
     setHijriOffset,
     prayers,
+    currentTime,
     nextPrayer,
     nextPrayerTargetTime,
     timeRemaining,
@@ -174,7 +175,7 @@ export default function Home() {
     const maghrib = prayers.find((p) => p.id === "maghrib")?.time;
     if (!sunrise || !maghrib) return theme;
 
-    const nowMs = Date.now();
+    const nowMs = currentTime.getTime();
     const isDaytime = nowMs >= sunrise.getTime() && nowMs < maghrib.getTime();
     if (isDaytime) {
       return theme === "warm-light" || theme === "sepia" ? "warm-light" : "dawn-light";
@@ -182,7 +183,7 @@ export default function Home() {
     if (theme === "dawn-light") return "emerald-dark";
     if (theme === "warm-light") return "sepia";
     return theme;
-  }, [theme, themeSchedule, prayers]);
+  }, [theme, themeSchedule, prayers, currentTime]);
 
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
     DEFAULT_NOTIFICATION_SETTINGS
@@ -436,6 +437,7 @@ export default function Home() {
             isLocating={isLocating}
             sunnahTimes={sunnahTimes}
             onNavigateToQibla={() => handleChangeTab("qibla")}
+            onOpenLocationSettings={() => setIsSettingsOpen(true)}
             onResumeQuran={handleQuickJumpToQuran}
             isAudioEnabled={isAudioEnabled}
             hijriOffset={hijriOffset}
@@ -565,6 +567,8 @@ export default function Home() {
           onChangeMadhab={setMadhab}
           location={location}
           onSelectCity={handleSelectCity}
+          onRefreshLocation={refreshLocation}
+          isLocating={isLocating}
           notificationSettings={notificationSettings}
           onUpdateNotifications={handleUpdateNotifications}
           prayerOffsets={prayerOffsets}

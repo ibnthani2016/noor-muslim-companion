@@ -72,18 +72,8 @@ export const MediaHub: React.FC = () => {
   const [loadedThumbs, setLoadedThumbs] = useState<Record<string, boolean>>({});
   const [groupBySeries, setGroupBySeries] = useState<boolean>(false);
 
-  // Personal YouTube Library state
-  const [customMedia, setCustomMedia] = useState<MediaItem[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(CUSTOM_MEDIA_KEY);
-        return raw ? JSON.parse(raw) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  // Personal YouTube Library state (hydrated post-mount for zero SSR mismatch)
+  const [customMedia, setCustomMedia] = useState<MediaItem[]>([]);
   const [isAddFormOpen, setIsAddFormOpen] = useState<boolean>(false);
   const [modalOfflineAudioUrl, setModalOfflineAudioUrl] = useState<string | null>(null);
   const [newUrlInput, setNewUrlInput] = useState<string>("");
@@ -94,17 +84,7 @@ export const MediaHub: React.FC = () => {
   const [isFetchingOembed, setIsFetchingOembed] = useState<boolean>(false);
 
   // Watched lectures tracking
-  const [watchedIds, setWatchedIds] = useState<string[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(WATCHED_MEDIA_KEY);
-        return raw ? JSON.parse(raw) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [watchedIds, setWatchedIds] = useState<string[]>([]);
 
   // Direct MP3 Quran Audio Radio Strip player + offline Cache Storage tracking
   const [activeRadioId, setActiveRadioId] = useState<string | null>(null);
@@ -117,17 +97,7 @@ export const MediaHub: React.FC = () => {
   const activeBlobUrlRef = useRef<string | null>(null);
 
   // Chronological Recently Played history
-  const [recentHistory, setRecentHistory] = useState<RecentMediaEntry[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(RECENT_MEDIA_KEY);
-        return raw ? (JSON.parse(raw) as RecentMediaEntry[]) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [recentHistory, setRecentHistory] = useState<RecentMediaEntry[]>([]);
 
   const pushRecentlyPlayed = (id: string, kind: "video" | "radio") => {
     setRecentHistory((prev) => {
@@ -250,18 +220,30 @@ export const MediaHub: React.FC = () => {
     }
   };
 
-  // Bookmarking favorites in localStorage
-  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
-    if (typeof window !== "undefined") {
+  // Bookmarking favorites in localStorage (hydrated post-mount)
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       try {
-        const saved = localStorage.getItem("noor_media_favorites");
-        return saved ? JSON.parse(saved) : [];
+        const rawCustom = localStorage.getItem(CUSTOM_MEDIA_KEY);
+        if (rawCustom) setCustomMedia(JSON.parse(rawCustom));
+        const rawWatched = localStorage.getItem(WATCHED_MEDIA_KEY);
+        if (rawWatched) setWatchedIds(JSON.parse(rawWatched));
+        const rawRecent = localStorage.getItem(RECENT_MEDIA_KEY);
+        if (rawRecent) setRecentHistory(JSON.parse(rawRecent) as RecentMediaEntry[]);
+        const rawFav = localStorage.getItem("noor_media_favorites");
+        if (rawFav) setFavoriteIds(JSON.parse(rawFav));
       } catch {
-        return [];
+        // Ignore malformed localStorage payloads
       }
-    }
-    return [];
-  });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let activeUrl: string | null = null;
