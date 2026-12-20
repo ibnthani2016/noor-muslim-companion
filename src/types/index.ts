@@ -135,7 +135,15 @@ export interface CardTemplate {
 }
 
 // Media Hub Types
-export type MediaCategory = "all" | "ramadan" | "tafseer" | "lectures" | "nasheeds" | "family";
+export type MediaCategory =
+  | "all"
+  | "ramadan"
+  | "tafseer"
+  | "lectures"
+  | "nasheeds"
+  | "documentaries"
+  | "kids"
+  | "family";
 
 export interface MediaItem {
   id: string;
@@ -150,6 +158,35 @@ export interface MediaItem {
   isFeatured?: boolean;
   seriesName?: string;
   isCustom?: boolean;
+}
+
+// Ibadah Focus & App Lock Types
+export type FocusScheduleType = "always" | "scheduled" | "ramadan-hours";
+export type FocusAmbientMode = "silence" | "soft-rain" | "dhikr-bell";
+
+export interface FocusScheduleConfig {
+  type: FocusScheduleType;
+  startTime?: string; // HH:MM (24h)
+  endTime?: string; // HH:MM (24h)
+  days?: number[]; // 0-6 (Sunday-Saturday)
+}
+
+export interface FocusSessionState {
+  startedAt: number;
+  durationMinutes: number;
+  endAt: number;
+  ambientMode: FocusAmbientMode;
+}
+
+export interface FocusLockConfig {
+  enabled: boolean;
+  pinHash: string;
+  pinSalt: string;
+  lockedApps: string[];
+  schedule: FocusScheduleConfig;
+  totalFocusMinutes: number;
+  sessionsCompleted: number;
+  activeSession: FocusSessionState | null;
 }
 
 // App Theme & Prayer Fine-Tuning Types

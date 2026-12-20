@@ -5,9 +5,21 @@ import { MediaItem, MediaCategory } from "@/types";
 import {
   CURATED_MEDIA,
   extractYouTubeVideoId,
+  isValidDirectAudioUrl,
+  POPULAR_RECITERS,
+  POPULAR_SPEAKERS,
   QURAN_RADIO_STREAMS,
   QuranRadioChannel,
+  RECENT_MEDIA_KEY,
+  RecentMediaEntry,
+  recordRecentlyPlayed,
 } from "@/data/mediaData";
+import {
+  cacheAudioUrl,
+  getOfflineAudioUrl,
+  isAudioUrlCached,
+  removeCachedAudioUrl,
+} from "@/utils/audioCache";
 import { showToast } from "@/components/ToastHost";
 import {
   Play,
@@ -28,6 +40,9 @@ import {
   Radio,
   Trash2,
   Loader2,
+  Download,
+  History,
+  UserCheck,
 } from "lucide-react";
 
 const CUSTOM_MEDIA_KEY = "noor_custom_media_v1";
@@ -43,6 +58,8 @@ const CATEGORIES: { id: MediaFilterCategory; label: string; arabicLabel: string 
   { id: "tafseer", label: "Tafseer & Quran", arabicLabel: "تفسير" },
   { id: "lectures", label: "Scholars & Lectures", arabicLabel: "محاضرات" },
   { id: "nasheeds", label: "Nasheeds & Vocals", arabicLabel: "أناشيد" },
+  { id: "documentaries", label: "Documentaries", arabicLabel: "وثائقيات" },
+  { id: "kids", label: "Kids Content", arabicLabel: "للأطفال" },
   { id: "family", label: "Family & Youth", arabicLabel: "الأسرة" },
 ];
 
@@ -68,6 +85,7 @@ export const MediaHub: React.FC = () => {
     return [];
   });
   const [isAddFormOpen, setIsAddFormOpen] = useState<boolean>(false);
+  const [modalOfflineAudioUrl, setModalOfflineAudioUrl] = useState<string | null>(null);
   const [newUrlInput, setNewUrlInput] = useState<string>("");
   const [newTitleInput, setNewTitleInput] = useState<string>("");
   const [newSpeakerInput, setNewSpeakerInput] = useState<string>("");
@@ -88,11 +106,50 @@ export const MediaHub: React.FC = () => {
     return [];
   });
 
-  // Direct MP3 Quran Audio Radio Strip player
+  // Direct MP3 Quran Audio Radio Strip player + offline Cache Storage tracking
   const [activeRadioId, setActiveRadioId] = useState<string | null>(null);
   const [isRadioPlaying, setIsRadioPlaying] = useState<boolean>(false);
   const [isRadioLoading, setIsRadioLoading] = useState<boolean>(false);
+  const [cachedAudioMap, setCachedAudioMap] = useState<Record<string, boolean>>({});
+  const [downloadingAudioMap, setDownloadingAudioMap] = useState<Record<string, boolean>>({});
+  const [activeSpeakerFilter, setActiveSpeakerFilter] = useState<string>("");
   const radioAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeBlobUrlRef = useRef<string | null>(null);
+
+  // Chronological Recently Played history
+  const [recentHistory, setRecentHistory] = useState<RecentMediaEntry[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(RECENT_MEDIA_KEY);
+        return raw ? (JSON.parse(raw) as RecentMediaEntry[]) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const pushRecentlyPlayed = (id: string, kind: "video" | "radio") => {
+    setRecentHistory((prev) => {
+      const next = recordRecentlyPlayed(prev, { id, kind });
+      if (typeof window !== "undefined") {
+        localStorage.setItem(RECENT_MEDIA_KEY, JSON.stringify(next));
+      }
+      return next;
+    });
+  };
+
+  const clearRecentlyPlayed = () => {
+    setRecentHistory([]);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(RECENT_MEDIA_KEY);
+    }
+  };
+
+  const openVideoMedia = (item: MediaItem) => {
+    pushRecentlyPlayed(item.id, "video");
+    setSelectedMedia(item);
+  };
 
   useEffect(() => {
     const audioEl = radioAudioRef.current;
@@ -101,10 +158,34 @@ export const MediaHub: React.FC = () => {
         audioEl.pause();
         audioEl.removeAttribute("src");
       }
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
     };
   }, []);
 
-  const handleToggleRadio = (channel: QuranRadioChannel) => {
+  // Inspect offline cache status for all direct MP3 Quran radio & custom audio URLs
+  useEffect(() => {
+    let cancelled = false;
+    const urls = [
+      ...QURAN_RADIO_STREAMS.map((ch) => ch.streamUrl),
+      ...customMedia.map((m) => m.audioUrl).filter((u): u is string => Boolean(u)),
+    ];
+    Promise.all(
+      urls.map(async (u) => [u, await isAudioUrlCached(u)] as const)
+    ).then((pairs) => {
+      if (cancelled) return;
+      const map: Record<string, boolean> = {};
+      for (const [u, ok] of pairs) map[u] = ok;
+      setCachedAudioMap(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [customMedia]);
+
+  const handleToggleRadio = async (channel: QuranRadioChannel) => {
     const audio = radioAudioRef.current;
     if (!audio) return;
 
@@ -115,17 +196,58 @@ export const MediaHub: React.FC = () => {
       return;
     }
 
+    pushRecentlyPlayed(channel.id, "radio");
     setActiveRadioId(channel.id);
     setIsRadioLoading(true);
-    if (audio.src !== channel.streamUrl) {
-      audio.src = channel.streamUrl;
+
+    // Prefer offline cached Blob URL when available
+    const offlineUrl = await getOfflineAudioUrl(channel.streamUrl);
+    if (activeBlobUrlRef.current && activeBlobUrlRef.current !== offlineUrl) {
+      URL.revokeObjectURL(activeBlobUrlRef.current);
+      activeBlobUrlRef.current = null;
+    }
+    const targetSrc = offlineUrl || channel.streamUrl;
+    if (offlineUrl) {
+      activeBlobUrlRef.current = offlineUrl;
+    }
+
+    if (audio.src !== targetSrc) {
+      audio.src = targetSrc;
       audio.load();
     }
     audio.play().catch(() => {
       setIsRadioLoading(false);
       setIsRadioPlaying(false);
-      showToast("Unable to start audio stream right now.", "info");
+      showToast(
+        offlineUrl
+          ? "Unable to start cached audio playback."
+          : "Unable to start audio stream right now.",
+        "info"
+      );
     });
+  };
+
+  const handleToggleCacheDirectAudio = async (
+    url: string,
+    title: string,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    if (cachedAudioMap[url]) {
+      await removeCachedAudioUrl(url);
+      setCachedAudioMap((prev) => ({ ...prev, [url]: false }));
+      showToast(`Removed offline copy of "${title}".`, "info");
+      return;
+    }
+    setDownloadingAudioMap((prev) => ({ ...prev, [url]: true }));
+    const ok = await cacheAudioUrl(url);
+    setDownloadingAudioMap((prev) => ({ ...prev, [url]: false }));
+    if (ok) {
+      setCachedAudioMap((prev) => ({ ...prev, [url]: true }));
+      showToast(`Saved "${title}" for offline listening.`, "success");
+    } else {
+      showToast("Could not cache this audio offline (CORS or network restriction).", "error");
+    }
   };
 
   // Bookmarking favorites in localStorage
@@ -140,6 +262,26 @@ export const MediaHub: React.FC = () => {
     }
     return [];
   });
+
+  useEffect(() => {
+    let activeUrl: string | null = null;
+    let cancelled = false;
+    const targetUrl = selectedMedia?.audioUrl;
+    if (!targetUrl) return;
+    getOfflineAudioUrl(targetUrl).then((blobUrl) => {
+      if (cancelled) {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        return;
+      }
+      activeUrl = blobUrl;
+      setModalOfflineAudioUrl(blobUrl);
+    });
+    return () => {
+      cancelled = true;
+      if (activeUrl) URL.revokeObjectURL(activeUrl);
+      setModalOfflineAudioUrl(null);
+    };
+  }, [selectedMedia]);
 
   useEffect(() => {
     if (!selectedMedia) return;
@@ -209,19 +351,28 @@ export const MediaHub: React.FC = () => {
   const handleSaveCustomVideo = (e: React.FormEvent) => {
     e.preventDefault();
     const vid = extractYouTubeVideoId(newUrlInput);
-    if (!vid) {
-      showToast("Please paste a valid YouTube link (e.g. youtube.com/watch?v=...).", "error");
+    const directAudio = !vid && isValidDirectAudioUrl(newUrlInput) ? newUrlInput.trim() : null;
+    if (!vid && !directAudio) {
+      showToast(
+        "Paste a valid YouTube link or an HTTPS direct MP3/audio stream URL.",
+        "error"
+      );
       return;
     }
     const item: MediaItem = {
       id: `custom-${Date.now()}`,
-      title: newTitleInput.trim() || `Saved YouTube Lecture (${vid})`,
+      title:
+        newTitleInput.trim() ||
+        (vid ? `Saved YouTube Lecture (${vid})` : "Saved Direct Audio Lecture"),
       speakerOrArtist: newSpeakerInput.trim() || "Personal Library",
       category: newCategoryInput,
-      duration: "Personal",
-      youtubeId: vid,
-      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-      description: "Saved to your local personal media library (backed up with Noor JSON export).",
+      duration: directAudio ? "Direct Audio" : "Personal",
+      youtubeId: vid || undefined,
+      audioUrl: directAudio || undefined,
+      thumbnailUrl: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : "",
+      description: directAudio
+        ? "Direct HTTPS audio stream saved to My Library (supports offline caching when server allows CORS)."
+        : "Saved to your local personal media library (backed up with Noor JSON export).",
       seriesName: newSeriesInput.trim() || "My Personal Library",
       isCustom: true,
     };
@@ -259,6 +410,11 @@ export const MediaHub: React.FC = () => {
           : activeCategory === "personal"
           ? Boolean(item.isCustom)
           : item.category === activeCategory);
+      const spk = activeSpeakerFilter.toLowerCase().trim();
+      const matchesSpeaker =
+        !spk ||
+        item.speakerOrArtist.toLowerCase().includes(spk) ||
+        item.title.toLowerCase().includes(spk);
       const q = searchQuery.toLowerCase().trim();
       const matchesQuery =
         !q ||
@@ -266,9 +422,26 @@ export const MediaHub: React.FC = () => {
         item.speakerOrArtist.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         (item.seriesName || "").toLowerCase().includes(q);
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesSpeaker && matchesQuery;
     });
-  }, [allMediaItems, activeCategory, searchQuery, favoriteIds]);
+  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery, favoriteIds]);
+
+  const resolvedRecentItems = useMemo(() => {
+    const results: Array<
+      | { kind: "video"; playedAt: number; item: MediaItem }
+      | { kind: "radio"; playedAt: number; channel: QuranRadioChannel }
+    > = [];
+    for (const rec of recentHistory) {
+      if (rec.kind === "video") {
+        const found = allMediaItems.find((m) => m.id === rec.id);
+        if (found) results.push({ kind: "video", playedAt: rec.playedAt, item: found });
+      } else {
+        const found = QURAN_RADIO_STREAMS.find((c) => c.id === rec.id);
+        if (found) results.push({ kind: "radio", playedAt: rec.playedAt, channel: found });
+      }
+    }
+    return results;
+  }, [recentHistory, allMediaItems]);
 
   const groupedBySeries = useMemo(() => {
     const groups = new Map<string, MediaItem[]>();
@@ -320,74 +493,278 @@ export const MediaHub: React.FC = () => {
           </p>
         </div>
 
-        {/* Search Input in Header */}
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search scholars, topics..."
-            className="w-full bg-slate-950/80 border border-white/[0.08] rounded-2xl pl-10 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+        {/* Search Input + Quick YouTube Search Helper */}
+        <div className="w-full md:w-80 space-y-1.5">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search scholars, topics, kids..."
+              className="w-full bg-slate-950/80 border border-white/[0.08] rounded-2xl pl-10 pr-9 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim() && (
+            <div className="flex items-center justify-between px-1 text-[11px]">
+              <span className="text-slate-400">{filteredMedia.length} local match(es)</span>
+              <a
+                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                  `${searchQuery.trim()} islamic`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-semibold"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Search YouTube</span>
+              </a>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Direct Quran Audio Radio / MP3 Strip (works even where YouTube embeds are blocked) */}
+      {/* Recently Played Chronological Strip */}
+      {resolvedRecentItems.length > 0 && (
+        <div className="rounded-3xl bg-slate-900/75 border border-white/[0.08] p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-200">
+              <History className="w-4 h-4 text-emerald-400" />
+              <span>Recently Played</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearRecentlyPlayed}
+              className="text-[11px] text-slate-400 hover:text-rose-300 font-medium transition"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {resolvedRecentItems.map((entry) => {
+              if (entry.kind === "radio") {
+                return (
+                  <button
+                    key={`rec-radio-${entry.channel.id}`}
+                    type="button"
+                    onClick={() => handleToggleRadio(entry.channel)}
+                    className="shrink-0 min-w-[180px] max-w-[210px] px-3 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-emerald-500/45 text-left transition flex items-center gap-2.5"
+                  >
+                    <Radio className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">
+                        {entry.channel.title}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {entry.channel.reciter}
+                      </div>
+                    </div>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={`rec-vid-${entry.item.id}`}
+                  type="button"
+                  onClick={() => openVideoMedia(entry.item)}
+                  className="shrink-0 min-w-[180px] max-w-[220px] px-3 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-emerald-500/45 text-left transition flex items-center gap-2.5"
+                >
+                  <Play className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      {entry.item.title}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {entry.item.speakerOrArtist}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Direct Quran Audio Radio / MP3 Strip (with Offline Cache Storage download) */}
       <div className="rounded-3xl bg-slate-900/75 border border-emerald-500/25 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Radio className="w-4 h-4 text-emerald-400" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Direct Quran Audio Radio (No YouTube Required)
+              Direct Quran Audio Radio (Offline-Ready MP3)
             </h3>
           </div>
           <span className="text-[11px] text-slate-400">
-            {isRadioPlaying ? "Playing MP3 Stream" : "Tap any Surah for instant direct MP3"}
+            {isRadioPlaying ? "Playing MP3 Stream" : "Tap play or download for offline listening"}
           </span>
         </div>
         <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
           {QURAN_RADIO_STREAMS.map((ch) => {
             const isCurrent = activeRadioId === ch.id;
             const playingThis = isCurrent && isRadioPlaying;
+            const isCached = Boolean(cachedAudioMap[ch.streamUrl]);
+            const isDownloading = Boolean(downloadingAudioMap[ch.streamUrl]);
             return (
-              <button
+              <div
                 key={ch.id}
-                type="button"
                 onClick={() => handleToggleRadio(ch)}
-                className={`shrink-0 min-w-[210px] p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition ${
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleToggleRadio(ch);
+                  }
+                }}
+                className={`shrink-0 min-w-[235px] p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
                   playingThis
                     ? "bg-emerald-950/80 border-emerald-400 ring-1 ring-emerald-500/40"
                     : "bg-slate-950/70 border-slate-800 hover:border-emerald-500/40"
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">{ch.title}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-white truncate">{ch.title}</span>
+                    {isCached && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[9px] font-bold text-emerald-300 uppercase shrink-0">
+                        Offline
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-slate-400 truncate">{ch.reciter}</div>
                   <div className="font-arabic text-xs text-emerald-300">{ch.arabicTitle}</div>
                 </div>
-                <div
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                    playingThis
-                      ? "bg-rose-600 text-white"
-                      : "bg-emerald-700 text-white"
-                  }`}
-                >
-                  {isCurrent && isRadioLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : playingThis ? (
-                    <Pause className="w-4 h-4 fill-white" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-white ml-0.5" />
-                  )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => handleToggleCacheDirectAudio(ch.streamUrl, ch.title, e)}
+                    disabled={isDownloading}
+                    title={isCached ? "Remove offline copy" : "Save MP3 offline"}
+                    aria-label={isCached ? `Remove offline ${ch.title}` : `Download ${ch.title} offline`}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center border transition ${
+                      isCached
+                        ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-rose-500/20 hover:text-rose-300"
+                        : "bg-slate-900 border-slate-700 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/40"
+                    }`}
+                  >
+                    {isDownloading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isCached ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <div
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                      playingThis ? "bg-rose-600 text-white" : "bg-emerald-700 text-white"
+                    }`}
+                  >
+                    {isCurrent && isRadioLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : playingThis ? (
+                      <Pause className="w-4 h-4 fill-white" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-white ml-0.5" />
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Popular Speakers & Reciters Filter Strip */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+            <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Popular Speakers &amp; Reciters</span>
+          </div>
+          {activeSpeakerFilter && (
+            <button
+              type="button"
+              onClick={() => setActiveSpeakerFilter("")}
+              className="text-[11px] text-emerald-300 hover:underline font-medium"
+            >
+              Clear filter ({activeSpeakerFilter})
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          {POPULAR_SPEAKERS.map((spk) => {
+            const active = activeSpeakerFilter === spk.query;
+            return (
+              <button
+                key={spk.id}
+                type="button"
+                onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
+                className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
+                  active
+                    ? "bg-emerald-700/80 border-emerald-400 text-white"
+                    : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-emerald-500/40"
+                }`}
+              >
+                <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold flex items-center justify-center">
+                  {spk.name
+                    .split(" ")
+                    .filter((w) => w !== "Dr.")
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")}
+                </span>
+                <div>
+                  <div className="text-xs font-semibold leading-tight">{spk.name}</div>
+                  <div className="text-[10px] opacity-75">{spk.badge}</div>
+                </div>
+              </button>
+            );
+          })}
+          {POPULAR_RECITERS.map((rec) => {
+            const matchingRadio = QURAN_RADIO_STREAMS.find((ch) =>
+              ch.reciter.toLowerCase().includes(rec.query.toLowerCase())
+            );
+            const active = activeSpeakerFilter === rec.query;
+            return (
+              <button
+                key={rec.id}
+                type="button"
+                onClick={() => {
+                  if (matchingRadio && activeSpeakerFilter === rec.query) {
+                    setActiveSpeakerFilter("");
+                    return;
+                  }
+                  setActiveSpeakerFilter(active ? "" : rec.query);
+                  if (matchingRadio && !active) {
+                    showToast(`Tap play in Radio above for ${matchingRadio.reciter}.`, "info");
+                  }
+                }}
+                className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
+                  active
+                    ? "bg-teal-700/80 border-teal-400 text-white"
+                    : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-teal-500/40"
+                }`}
+              >
+                <span className="w-7 h-7 rounded-full bg-teal-500/20 border border-teal-500/35 text-teal-200 text-[11px] font-bold flex items-center justify-center">
+                  {rec.name
+                    .split(" ")
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")}
+                </span>
+                <div>
+                  <div className="text-xs font-semibold leading-tight">{rec.name}</div>
+                  <div className="text-[10px] opacity-75">Reciter • {rec.badge}</div>
                 </div>
               </button>
             );
@@ -436,12 +813,12 @@ export const MediaHub: React.FC = () => {
             className="min-h-10 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 transition"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add YouTube</span>
+            <span>Add Media</span>
           </button>
         </div>
       </div>
 
-      {/* Add Personal YouTube Video Form */}
+      {/* Add Personal YouTube or Direct MP3 Audio Form */}
       {isAddFormOpen && (
         <form
           onSubmit={handleSaveCustomVideo}
@@ -449,7 +826,7 @@ export const MediaHub: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Add to Your Personal YouTube Library
+              Add YouTube Video or Direct HTTPS MP3 Audio
             </h3>
             <button
               type="button"
@@ -465,8 +842,8 @@ export const MediaHub: React.FC = () => {
               type="text"
               value={newUrlInput}
               onChange={(e) => setNewUrlInput(e.target.value)}
-              placeholder="Paste YouTube URL (e.g. https://youtu.be/yUvp5FblDl4)..."
-              aria-label="YouTube video URL"
+              placeholder="Paste YouTube URL or direct https://...mp3 link..."
+              aria-label="YouTube video or direct audio URL"
               className="flex-1 min-h-10 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
             <button
@@ -520,6 +897,8 @@ export const MediaHub: React.FC = () => {
               <option value="tafseer">Tafseer &amp; Quran</option>
               <option value="ramadan">Ramadan Series</option>
               <option value="nasheeds">Nasheeds &amp; Vocals</option>
+              <option value="documentaries">Documentaries</option>
+              <option value="kids">Kids Content</option>
               <option value="family">Family &amp; Youth</option>
             </select>
           </div>
@@ -536,9 +915,9 @@ export const MediaHub: React.FC = () => {
       )}
 
       {/* Featured Hero Media Card */}
-      {activeCategory === "all" && !searchQuery && featuredItem && (
+      {activeCategory === "all" && !searchQuery && !activeSpeakerFilter && featuredItem && (
         <div
-          onClick={() => setSelectedMedia(featuredItem)}
+          onClick={() => openVideoMedia(featuredItem)}
           className="group relative cursor-pointer overflow-hidden rounded-3xl bg-slate-900/90 border border-white/[0.08] hover:border-emerald-500/60 transition-all duration-300 shadow-2xl active:scale-[0.99]"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 items-center">
@@ -635,7 +1014,7 @@ export const MediaHub: React.FC = () => {
                 return (
                   <div
                     key={item.id}
-                    onClick={() => setSelectedMedia(item)}
+                    onClick={() => openVideoMedia(item)}
                     className={`group cursor-pointer flex flex-col justify-between overflow-hidden rounded-3xl bg-slate-900/90 border transition-all duration-200 active:scale-[0.98] shadow-lg hover:shadow-emerald-950/20 ${
                       isWatched
                         ? "border-emerald-500/35 opacity-90"
@@ -733,6 +1112,32 @@ export const MediaHub: React.FC = () => {
                         >
                           <Heart className={`w-4 h-4 ${isFav ? "fill-rose-500 text-rose-500" : ""}`} />
                         </button>
+                        {item.audioUrl && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              handleToggleCacheDirectAudio(item.audioUrl!, item.title, e)
+                            }
+                            disabled={Boolean(downloadingAudioMap[item.audioUrl])}
+                            title={
+                              cachedAudioMap[item.audioUrl]
+                                ? "Remove offline audio"
+                                : "Download audio offline"
+                            }
+                            aria-label={`Cache ${item.title}`}
+                            className={`p-1.5 rounded-lg hover:bg-slate-800 transition-colors ${
+                              cachedAudioMap[item.audioUrl]
+                                ? "text-emerald-400"
+                                : "text-slate-400 hover:text-emerald-300"
+                            }`}
+                          >
+                            {downloadingAudioMap[item.audioUrl] ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
                         {item.isCustom && (
                           <button
                             type="button"
@@ -854,6 +1259,41 @@ export const MediaHub: React.FC = () => {
                       </div>
                     )}
                   </>
+                ) : selectedMedia.audioUrl ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center space-y-4 bg-gradient-to-br from-slate-950 via-emerald-950/50 to-slate-950 p-6 text-slate-200">
+                    <Volume2 className="w-12 h-12 text-emerald-400" />
+                    <div className="text-center space-y-1">
+                      <p className="text-sm font-bold text-white">{selectedMedia.title}</p>
+                      <p className="text-xs text-slate-400">
+                        {cachedAudioMap[selectedMedia.audioUrl]
+                          ? "Cached offline ready"
+                          : "Direct HTTPS audio stream"}
+                      </p>
+                    </div>
+                    <audio
+                      controls
+                      src={modalOfflineAudioUrl || selectedMedia.audioUrl}
+                      className="w-full max-w-md"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) =>
+                        handleToggleCacheDirectAudio(
+                          selectedMedia.audioUrl!,
+                          selectedMedia.title,
+                          e
+                        )
+                      }
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {cachedAudioMap[selectedMedia.audioUrl]
+                          ? "Remove Offline Copy"
+                          : "Download for Offline"}
+                      </span>
+                    </button>
+                  </div>
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center space-y-3 bg-slate-950 text-slate-400">
                     <Volume2 className="w-12 h-12 text-emerald-400 animate-pulse" />

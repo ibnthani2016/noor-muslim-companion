@@ -12,10 +12,20 @@ import {
   Tv,
   Palette,
   Grid,
+  ShieldCheck,
   X,
 } from "lucide-react";
 
-export type NavTab = "prayer" | "quran" | "adhkar" | "qibla" | "media" | "cards" | "zakat" | "calendar";
+export type NavTab =
+  | "prayer"
+  | "quran"
+  | "adhkar"
+  | "qibla"
+  | "media"
+  | "cards"
+  | "zakat"
+  | "calendar"
+  | "focus";
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -43,6 +53,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: "zakat", label: t.zakatLabel, arabicLabel: "حاسبة الزكاة", desc: t.zakatDesc, icon: Calculator },
     { id: "cards", label: t.cardsLabel, arabicLabel: "بطاقات الدعوة", desc: t.cardsDesc, icon: Palette },
     { id: "media", label: t.mediaLabel, arabicLabel: "المحتوى المرئي", desc: t.mediaDesc, icon: Tv },
+    { id: "focus", label: t.focusLabel, arabicLabel: "وضع التركيز", desc: t.focusDesc, icon: ShieldCheck },
   ];
 
   const allDesktopItems: { id: NavTab; label: string; arabicLabel: string; icon: React.ElementType }[] = [
@@ -54,9 +65,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: "zakat", label: t.navZakat, arabicLabel: "الزكاة", icon: Calculator },
     { id: "cards", label: t.navCards, arabicLabel: "البطاقات", icon: Palette },
     { id: "media", label: t.navMedia, arabicLabel: "المحتوى", icon: Tv },
+    { id: "focus", label: t.navFocus, arabicLabel: "التركيز", icon: ShieldCheck },
   ];
 
-  const isMoreActive = ["media", "cards", "zakat", "calendar"].includes(activeTab);
+  const isMoreActive = ["media", "cards", "zakat", "calendar", "focus"].includes(activeTab);
 
   useEffect(() => {
     if (!isMoreSheetOpen) return;
@@ -155,6 +167,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               {secondaryItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
+                const isWide = item.id === "focus";
                 return (
                   <button
                     key={item.id}
@@ -162,23 +175,32 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                       onChangeTab(item.id);
                       setIsMoreSheetOpen(false);
                     }}
-                    className={`p-3.5 rounded-2xl text-left border transition-all active:scale-[0.97] flex flex-col justify-between h-28 ${
+                    className={`p-3.5 rounded-2xl text-left border transition-all active:scale-[0.97] ${
+                      isWide
+                        ? "col-span-2 flex items-center gap-3.5 h-20"
+                        : "flex flex-col justify-between h-28"
+                    } ${
                       isActive
                         ? "bg-gradient-to-br from-emerald-950/80 to-slate-900 border-emerald-500 shadow-lg shadow-emerald-950/40"
                         : "bg-slate-950/80 border-white/[0.06] hover:border-white/[0.15]"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className={`p-2 rounded-xl ${isActive ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-emerald-400"}`}>
+                    <div className={`flex items-center ${isWide ? "shrink-0" : "justify-between"}`}>
+                      <div className={`p-2.5 rounded-xl ${isActive ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-emerald-400"}`}>
                         <Icon className="w-4 h-4" />
                       </div>
-                      {uiLang !== "ar" && (
+                      {!isWide && uiLang !== "ar" && (
                         <span className="font-arabic text-xs text-emerald-300/80">{item.arabicLabel}</span>
                       )}
                     </div>
 
-                    <div>
-                      <h5 className="text-xs font-bold text-white tracking-tight truncate">{item.label}</h5>
+                    <div className="min-w-0 flex-1">
+                      <div className={isWide ? "flex items-center justify-between gap-2" : ""}>
+                        <h5 className="text-xs font-bold text-white tracking-tight truncate">{item.label}</h5>
+                        {isWide && uiLang !== "ar" && (
+                          <span className="font-arabic text-xs text-emerald-300/80 shrink-0">{item.arabicLabel}</span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-400 line-clamp-1">{item.desc}</p>
                     </div>
                   </button>

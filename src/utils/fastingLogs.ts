@@ -8,7 +8,10 @@ export type FastTagType = "ramadan" | "sunnah" | "shawwal" | "qaza";
 export interface UnifiedFastingStore {
   logs: Record<string, FastTagType>; // YYYY-MM-DD -> tag
   qazaOwedTarget: number; // total missed fasts to make up
+  notes?: Record<string, string>; // YYYY-MM-DD -> short personal reflection/reason note
 }
+
+export const MAX_FASTING_NOTE_LENGTH = 280;
 
 export const FASTING_LOGS_V2_KEY = "noor_fasting_logs_v2";
 export const LEGACY_FASTING_KEY = "noor_fasting_logs";
@@ -60,21 +63,45 @@ export function migrateLegacyFastingLogs(
       logs[dateKey] = "sunnah";
     }
   }
-  return { logs, qazaOwedTarget: 0 };
+  return { logs, qazaOwedTarget: 0, notes: {} };
+}
+
+export function setFastingDayNote(
+  store: UnifiedFastingStore,
+  dateKey: string,
+  noteText: string
+): UnifiedFastingStore {
+  const nextNotes: Record<string, string> = { ...(store.notes || {}) };
+  const cleaned = noteText.trim().slice(0, MAX_FASTING_NOTE_LENGTH);
+  if (cleaned) {
+    nextNotes[dateKey] = cleaned;
+  } else {
+    delete nextNotes[dateKey];
+  }
+  return { ...store, notes: nextNotes };
 }
 
 export function loadUnifiedFastingStore(): UnifiedFastingStore {
   if (typeof window === "undefined") {
-    return { logs: {}, qazaOwedTarget: 0 };
+    return { logs: {}, qazaOwedTarget: 0, notes: {} };
   }
   try {
     const rawV2 = localStorage.getItem(FASTING_LOGS_V2_KEY);
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<UnifiedFastingStore>;
       if (parsed && parsed.logs && typeof parsed.logs === "object") {
+        const cleanNotes: Record<string, string> = {};
+        if (parsed.notes && typeof parsed.notes === "object" && !Array.isArray(parsed.notes)) {
+          for (const [k, v] of Object.entries(parsed.notes)) {
+            if (typeof v === "string" && v.trim()) {
+              cleanNotes[k] = v.trim().slice(0, MAX_FASTING_NOTE_LENGTH);
+            }
+          }
+        }
         return {
           logs: parsed.logs,
           qazaOwedTarget: Math.max(0, Number(parsed.qazaOwedTarget) || 0),
+          notes: cleanNotes,
         };
       }
     }
@@ -88,7 +115,7 @@ export function loadUnifiedFastingStore(): UnifiedFastingStore {
   } catch {
     // Ignore storage parse error
   }
-  return { logs: {}, qazaOwedTarget: 0 };
+  return { logs: {}, qazaOwedTarget: 0, notes: {} };
 }
 
 export function saveUnifiedFastingStore(store: UnifiedFastingStore): void {

@@ -60,6 +60,33 @@ export async function cacheAudioUrl(url: string): Promise<boolean> {
 }
 
 /**
+ * Check whether a specific direct audio URL is already stored in offline cache
+ */
+export async function isAudioUrlCached(url: string): Promise<boolean> {
+  if (!isCacheStorageAvailable()) return false;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const match = await cache.match(url);
+    return Boolean(match);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove a cached direct audio URL from offline cache
+ */
+export async function removeCachedAudioUrl(url: string): Promise<boolean> {
+  if (!isCacheStorageAvailable()) return false;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    return await cache.delete(url);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Check how many ayahs of a surah are cached locally for a specific reciter
  */
 export async function getSurahCacheStatus(

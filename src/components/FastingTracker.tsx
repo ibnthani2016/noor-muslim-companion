@@ -3,13 +3,15 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { PrayerTimeItem, LocationCoords, RamadanDua } from "@/types";
 import { RAMADAN_DUAS, RAMADAN_ASHRA_INFO } from "@/data/ramadanData";
-import { getHijriDateDetails } from "@/utils/hijri";
+import { findNextIslamicEventDate, getHijriDateDetails } from "@/utils/hijri";
 import {
   FAST_TAG_META,
   FASTING_UPDATED_EVENT,
   FastTagType,
   loadUnifiedFastingStore,
+  MAX_FASTING_NOTE_LENGTH,
   saveUnifiedFastingStore,
+  setFastingDayNote,
   summarizeFastingStore,
   toLocalDateKey,
   UnifiedFastingStore,
@@ -24,6 +26,7 @@ import {
   CheckCircle2,
   Clock,
   Volume2,
+  Square,
   Copy,
   Check,
   ChevronLeft,
@@ -31,6 +34,7 @@ import {
   Heart,
   Calendar,
   AlertCircle,
+  StickyNote,
 } from "lucide-react";
 
 interface FastingTrackerProps {
@@ -43,6 +47,9 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [selectedDuaIndex, setSelectedDuaIndex] = useState(0);
   const [hasCopiedDua, setHasCopiedDua] = useState(false);
+  const [isSpeakingDua, setIsSpeakingDua] = useState(false);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [isNoteOpen, setIsNoteOpen] = useState<boolean>(false);
   const [fastingStore, setFastingStore] = useState<UnifiedFastingStore>(() =>
     loadUnifiedFastingStore()
   );
@@ -55,12 +62,44 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
     return () => {
       clearInterval(timer);
       window.removeEventListener(FASTING_UPDATED_EVENT, onFastingSync);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
 
   const todayKey = useMemo(() => toLocalDateKey(currentTime), [currentTime]);
   const hijri = useMemo(() => getHijriDateDetails(currentTime, hijriOffset), [currentTime, hijriOffset]);
   const isRamadanMonth = hijri.month === 9;
+  const savedTodayNote = fastingStore.notes?.[todayKey] || "";
+  const noteDraft = noteDrafts[todayKey] ?? savedTodayNote;
+
+  const nextRamadanInfo = useMemo(() => {
+    if (isRamadanMonth) return null;
+    return findNextIslamicEventDate(9, 1, currentTime, hijriOffset);
+  }, [isRamadanMonth, currentTime, hijriOffset]);
+
+  const changeDuaIndex = (updater: (prev: number) => number) => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeakingDua(false);
+    setSelectedDuaIndex(updater);
+  };
+
+  const handleSaveTodayNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextStore = setFastingDayNote(fastingStore, todayKey, noteDraft);
+    setFastingStore(nextStore);
+    saveUnifiedFastingStore(nextStore);
+    setNoteDrafts((prev) => {
+      const next = { ...prev };
+      delete next[todayKey];
+      return next;
+    });
+    showToast(noteDraft.trim() ? "Fasting note saved." : "Fasting note cleared.", "success");
+    if (!noteDraft.trim()) setIsNoteOpen(false);
+  };
 
   const todayFastTag: FastTagType | null = fastingStore.logs[todayKey] || null;
   const isFastingToday = Boolean(todayFastTag);
@@ -162,6 +201,37 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
 
   const activeDua: RamadanDua = RAMADAN_DUAS[selectedDuaIndex] || RAMADAN_DUAS[0];
 
+  const handleToggleSpeakDua = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      showToast("Speech audio is not supported in this browser.", "info");
+      return;
+    }
+    const synth = window.speechSynthesis;
+    if (isSpeakingDua) {
+      synth.cancel();
+      setIsSpeakingDua(false);
+      return;
+    }
+    synth.cancel();
+    const voices = synth.getVoices();
+    const arabicVoice = voices.find((v) => v.lang.toLowerCase().startsWith("ar"));
+    const utterance = new SpeechSynthesisUtterance(
+      arabicVoice ? activeDua.arabic : activeDua.transliteration
+    );
+    if (arabicVoice) {
+      utterance.voice = arabicVoice;
+      utterance.lang = arabicVoice.lang;
+    } else {
+      utterance.lang = "en-US";
+      showToast("No Arabic voice installed; reading transliteration aloud.", "info");
+    }
+    utterance.rate = 0.85;
+    utterance.onend = () => setIsSpeakingDua(false);
+    utterance.onerror = () => setIsSpeakingDua(false);
+    setIsSpeakingDua(true);
+    synth.speak(utterance);
+  };
+
   const copyDuaToClipboard = async () => {
     if (typeof window === "undefined") return;
     const text = `${activeDua.title}\n\n${activeDua.arabic}\n\n${activeDua.transliteration}\n\n"${activeDua.translation}"\n— ${activeDua.reference}`;
@@ -200,13 +270,24 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                     {fastingTiming.status === "fasting" ? "Fasting in Progress" : "Suhoor & Eating Window"}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {isRamadanMonth ? `Ramadan Day ${hijri.day}` : "Daily Fasting"}
+                    {isRamadanMonth
+                      ? `Ramadan Day ${hijri.day}`
+                      : nextRamadanInfo
+                      ? nextRamadanInfo.daysRemaining === 1
+                        ? "Ramadan Begins Tomorrow!"
+                        : `${nextRamadanInfo.daysRemaining} Days Until Ramadan`
+                      : "Daily Fasting"}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
                   {location.city} •{" "}
                   {isRamadanMonth
                     ? `${currentAshra.title} • ${currentAshra.days}`
+                    : nextRamadanInfo
+                    ? `Est. 1 Ramadan ${nextRamadanInfo.hijriYear} AH: ${nextRamadanInfo.date.toLocaleDateString(
+                        undefined,
+                        { month: "short", day: "numeric", year: "numeric" }
+                      )}`
                     : `Hijri ${hijri.day} ${hijri.monthName} ${hijri.year} AH`}
                 </p>
               </div>
@@ -250,8 +331,46 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
               <span>Shawwal: <strong className="text-sky-300">{Math.min(6, fastingSummary.shawwalCount)}/6</strong></span>
               <span>•</span>
               <span>Qaza left: <strong className="text-amber-300">{fastingSummary.qazaRemaining}</strong></span>
+              <button
+                type="button"
+                onClick={() => setIsNoteOpen((o) => !o)}
+                className={`ml-1 inline-flex items-center gap-1 min-h-7 px-2 py-0.5 rounded-lg border text-[11px] font-semibold transition ${
+                  savedTodayNote || isNoteOpen
+                    ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                    : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
+                }`}
+              >
+                <StickyNote className="w-3 h-3" />
+                <span>{savedTodayNote ? "Edit Note" : "Add Note"}</span>
+              </button>
             </div>
           </div>
+
+          {/* Optional Daily Fasting Reflection / Reason Note */}
+          {(isNoteOpen || savedTodayNote) && (
+            <form
+              onSubmit={handleSaveTodayNote}
+              className="flex flex-col sm:flex-row gap-2 bg-slate-950/60 border border-slate-800/80 rounded-2xl p-2.5"
+            >
+              <input
+                type="text"
+                value={noteDraft}
+                onChange={(e) =>
+                  setNoteDrafts((prev) => ({ ...prev, [todayKey]: e.target.value }))
+                }
+                maxLength={MAX_FASTING_NOTE_LENGTH}
+                placeholder="Add today's fasting reflection or reason for missed/Qaza fast..."
+                aria-label="Daily fasting note"
+                className="flex-1 min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                type="submit"
+                className="min-h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold shrink-0 transition"
+              >
+                Save Note
+              </button>
+            </form>
+          )}
 
           {/* Main Countdown Centerpiece */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center bg-slate-900/60 p-4 rounded-2xl border border-emerald-900/40 backdrop-blur-sm">
@@ -321,7 +440,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() =>
-                    setSelectedDuaIndex((prev) => (prev === 0 ? RAMADAN_DUAS.length - 1 : prev - 1))
+                    changeDuaIndex((prev) => (prev === 0 ? RAMADAN_DUAS.length - 1 : prev - 1))
                   }
                   className="p-1 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-300 transition-colors"
                   aria-label="Previous Dua"
@@ -333,7 +452,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                 </span>
                 <button
                   onClick={() =>
-                    setSelectedDuaIndex((prev) => (prev === RAMADAN_DUAS.length - 1 ? 0 : prev + 1))
+                    changeDuaIndex((prev) => (prev === RAMADAN_DUAS.length - 1 ? 0 : prev + 1))
                   }
                   className="p-1 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-300 transition-colors"
                   aria-label="Next Dua"
@@ -341,9 +460,23 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
                   <ChevronRight className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
+                  onClick={handleToggleSpeakDua}
+                  className={`p-1 ml-1 rounded-lg transition-colors ${
+                    isSpeakingDua
+                      ? "bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+                      : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300"
+                  }`}
+                  title={isSpeakingDua ? "Stop Dua audio" : "Listen to Dua pronunciation"}
+                  aria-label={isSpeakingDua ? "Stop Dua pronunciation" : "Play Dua pronunciation"}
+                >
+                  {isSpeakingDua ? <Square className="w-4 h-4 fill-current" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
                   onClick={copyDuaToClipboard}
-                  className="p-1 ml-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 transition-colors"
+                  className="p-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 transition-colors"
                   title="Copy Dua"
+                  aria-label="Copy Dua"
                 >
                   {hasCopiedDua ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 </button>
@@ -360,7 +493,7 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
 
             {/* Translation */}
             <p className="text-xs text-slate-300 leading-relaxed font-sans font-medium">
-              "{activeDua.translation}"
+              &ldquo;{activeDua.translation}&rdquo;
             </p>
 
             <div className="text-[10px] text-slate-500 pt-1 flex justify-between items-center">

@@ -14,7 +14,9 @@ import {
   FASTING_UPDATED_EVENT,
   FastTagType,
   loadUnifiedFastingStore,
+  MAX_FASTING_NOTE_LENGTH,
   saveUnifiedFastingStore,
+  setFastingDayNote,
   summarizeFastingStore,
   toLocalDateKey,
   UnifiedFastingStore,
@@ -78,7 +80,23 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
 
   const selectedDateKey = useMemo(() => toLocalDateKey(selectedDate), [selectedDate]);
   const selectedFastTag: FastTagType | null = fastingStore.logs[selectedDateKey] || null;
+  const savedSelectedNote = fastingStore.notes?.[selectedDateKey] || "";
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const noteDraft = noteDrafts[selectedDateKey] ?? savedSelectedNote;
   const fastingSummary = useMemo(() => summarizeFastingStore(fastingStore), [fastingStore]);
+
+  const handleSaveSelectedNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextStore = setFastingDayNote(fastingStore, selectedDateKey, noteDraft);
+    setFastingStore(nextStore);
+    saveUnifiedFastingStore(nextStore);
+    setNoteDrafts((prev) => {
+      const next = { ...prev };
+      delete next[selectedDateKey];
+      return next;
+    });
+    showToast(noteDraft.trim() ? "Fasting day note saved." : "Fasting day note cleared.", "success");
+  };
 
   const handleTagSelectedDay = (tag: FastTagType | null) => {
     const nextLogs = { ...fastingStore.logs };
@@ -498,6 +516,29 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
               </button>
             )}
           </div>
+
+          <form
+            onSubmit={handleSaveSelectedNote}
+            className="flex flex-col sm:flex-row gap-2 bg-slate-950/60 border border-slate-800 rounded-2xl p-2.5"
+          >
+            <input
+              type="text"
+              value={noteDraft}
+              onChange={(e) =>
+                setNoteDrafts((prev) => ({ ...prev, [selectedDateKey]: e.target.value }))
+              }
+              maxLength={MAX_FASTING_NOTE_LENGTH}
+              placeholder={`Note for ${selectedHijri.day} ${selectedHijri.monthName} (reflection or Qaza reason)...`}
+              aria-label="Selected day fasting note"
+              className="flex-1 min-h-9 rounded-xl bg-slate-900 border border-slate-700 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            <button
+              type="submit"
+              className="min-h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold shrink-0 transition"
+            >
+              Save Note
+            </button>
+          </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 border border-slate-800 rounded-2xl px-3.5 py-2.5 text-xs">
             <div className="text-slate-300">

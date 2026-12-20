@@ -78,6 +78,68 @@ export function extractYouTubeVideoId(input: string): string | null {
   return null;
 }
 
+export interface PopularCreator {
+  id: string;
+  name: string;
+  query: string;
+  role: "Speaker" | "Reciter";
+  badge: string;
+}
+
+export const RECENT_MEDIA_KEY = "noor_recent_media_v1";
+
+export interface RecentMediaEntry {
+  id: string;
+  kind: "video" | "radio";
+  playedAt: number;
+}
+
+/**
+ * Pure helper: prepends an item to the chronological Recently Played list, de-duplicating and capping size.
+ */
+export function recordRecentlyPlayed(
+  existing: RecentMediaEntry[],
+  entry: { id: string; kind: "video" | "radio" },
+  nowMs: number = Date.now(),
+  maxItems: number = 10
+): RecentMediaEntry[] {
+  const filtered = existing.filter((item) => !(item.id === entry.id && item.kind === entry.kind));
+  return [{ id: entry.id, kind: entry.kind, playedAt: nowMs }, ...filtered].slice(
+    0,
+    Math.max(1, maxItems)
+  );
+}
+
+/**
+ * Validates that a pasted direct audio URL uses HTTPS and points to a safe stream endpoint.
+ */
+export function isValidDirectAudioUrl(input: string): boolean {
+  const trimmed = input.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export const POPULAR_SPEAKERS: PopularCreator[] = [
+  { id: "spk-omar", name: "Dr. Omar Suleiman", query: "Omar Suleiman", role: "Speaker", badge: "Yaqeen" },
+  { id: "spk-menk", name: "Mufti Menk", query: "Mufti Menk", role: "Speaker", badge: "Reminders" },
+  { id: "spk-yasir", name: "Dr. Yasir Qadhi", query: "Yasir Qadhi", role: "Speaker", badge: "Seerah & Du'a" },
+  { id: "spk-nak", name: "Nouman Ali Khan", query: "Nouman Ali Khan", role: "Speaker", badge: "Tafseer" },
+  { id: "spk-maher", name: "Maher Zain", query: "Maher Zain", role: "Speaker", badge: "Nasheeds" },
+];
+
+export const POPULAR_RECITERS: PopularCreator[] = [
+  { id: "rec-alafasy", name: "Mishary Alafasy", query: "Alafasy", role: "Reciter", badge: "Hafs" },
+  { id: "rec-basit", name: "AbdulBaset", query: "AbdulBaset", role: "Reciter", badge: "Classic" },
+  { id: "rec-muaiqly", name: "Maher Al-Muaiqly", query: "Muaiqly", role: "Reciter", badge: "Haramain" },
+  { id: "rec-jaber", name: "Ali Jaber", query: "Ali Jaber", role: "Reciter", badge: "Makkah" },
+  { id: "rec-husary", name: "Al-Husary", query: "Husary", role: "Reciter", badge: "Murattal" },
+];
+
 export const CURATED_MEDIA: MediaItem[] = [
   {
     id: "m1",
@@ -176,5 +238,29 @@ export const CURATED_MEDIA: MediaItem[] = [
     description:
       "Reflecting on the Beautiful Names of Allah to free the heart from attachment to creation and anchor it in faith.",
     seriesName: "Heart & Faith",
+  },
+  {
+    id: "m9",
+    title: "The Martyrs of Mu'tah: Up Close | Full Documentary",
+    speakerOrArtist: "Dr. Omar Suleiman (Yaqeen Institute)",
+    category: "documentaries",
+    duration: "Documentary",
+    youtubeId: "xMEpkbxUHqU",
+    thumbnailUrl: "https://i.ytimg.com/vi/xMEpkbxUHqU/hqdefault.jpg",
+    description:
+      "On-location historical documentary retracing the footsteps and courage of the companions at the Battle of Mu'tah.",
+    seriesName: "Islamic History",
+  },
+  {
+    id: "m10",
+    title: "Omar & Hana | Ramadan Mission | Islamic Cartoon for Kids",
+    speakerOrArtist: "Omar & Hana - Islamic Cartoons for Kids",
+    category: "kids",
+    duration: "Kids Story",
+    youtubeId: "-mzf85eISp8",
+    thumbnailUrl: "https://i.ytimg.com/vi/-mzf85eISp8/hqdefault.jpg",
+    description:
+      "Family-friendly animated Ramadan adventure teaching children kindness, charity, patience, and good manners.",
+    seriesName: "Kids Ramadan",
   },
 ];

@@ -3,7 +3,18 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { CardTemplate, CardPalette } from "@/types";
 import { ALL_OPTIONAL_ARABIC_VARIABLES } from "@/app/fonts";
-import { DEFAULT_CARD_TEMPLATES } from "@/data/cardTemplates";
+import {
+  DEFAULT_CARD_TEMPLATES,
+  getRandomDialogueSuggestion,
+  getRandomMemeSuggestion,
+  MEME_FONT_OPTIONS,
+  MEME_LAYOUT_FORMATS,
+  MEME_STICKER_OPTIONS,
+  MEME_TEXT_SUGGESTIONS,
+  MemeLayoutFormat,
+  MemeStickerId,
+  StickerPlacement,
+} from "@/data/cardTemplates";
 import { fetchSurahDetail, SURAH_LIST } from "@/data/quranData";
 import { stripTajweedTags } from "@/utils/tajweedRules";
 import { showToast } from "@/components/ToastHost";
@@ -20,6 +31,7 @@ import {
   CheckCircle2,
   Image as ImageIcon,
   Loader2,
+  Shuffle,
   X,
 } from "lucide-react";
 
@@ -107,6 +119,19 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
   const bgPhotoImgRef = useRef<HTMLImageElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Classic Meme Layouts, Random Suggestions & Decorative Vector Stickers
+  const [layoutFormat, setLayoutFormat] = useState<MemeLayoutFormat>("card");
+  const [memeTopText, setMemeTopText] = useState<string>(MEME_TEXT_SUGGESTIONS.top[1]);
+  const [memeBottomText, setMemeBottomText] = useState<string>(MEME_TEXT_SUGGESTIONS.bottom[0]);
+  const [dialogueLines, setDialogueLines] = useState<string[]>(() => [
+    ...MEME_TEXT_SUGGESTIONS.dialogue[0],
+  ]);
+  const [memeFontId, setMemeFontId] = useState<"impact" | "sans" | "serif">("impact");
+  const [memeTextColor, setMemeTextColor] = useState<string>("#FFFFFF");
+  const [memeOutlineColor, setMemeOutlineColor] = useState<string>("#000000");
+  const [activeStickers, setActiveStickers] = useState<MemeStickerId[]>([]);
+  const [stickerPlacement, setStickerPlacement] = useState<StickerPlacement>("corners");
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const studioContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -172,6 +197,34 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     setEnglishText(template.englishText);
     setAttribution(template.attribution);
     setPalette(template.palette);
+    if (template.category === "meme") {
+      setMemeTopText(template.title);
+      setMemeBottomText(template.englishText);
+      if (layoutFormat === "card") {
+        setLayoutFormat("classic");
+      }
+    }
+  };
+
+  const handleApplyRandomMeme = () => {
+    if (layoutFormat === "dialogue") {
+      setDialogueLines(getRandomDialogueSuggestion(dialogueLines[0]));
+      showToast("Loaded a random Ramadan dialogue.", "success");
+      return;
+    }
+    const suggestion = getRandomMemeSuggestion(memeTopText);
+    setMemeTopText(suggestion.top);
+    setMemeBottomText(suggestion.bottom);
+    if (layoutFormat === "card") {
+      setLayoutFormat("classic");
+    }
+    showToast("Applied a random Ramadan caption.", "success");
+  };
+
+  const toggleSticker = (id: MemeStickerId) => {
+    setActiveStickers((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   // Resolve actual Next.js self-hosted font family names from CSS variables for Canvas 2D
@@ -337,31 +390,186 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     ctx.lineTo(width - padding, height - padding - cornerSize);
     ctx.stroke();
 
-    // Crisp Vector Crescent Moon Emblem (cross-OS consistent, no raw emoji)
-    ctx.save();
-    const moonCx = width / 2;
-    const moonCy = padding + 76;
-    ctx.fillStyle = currentPal.accentColor;
-    ctx.beginPath();
-    ctx.arc(moonCx, moonCy, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = currentPal.bgGradient[0];
-    ctx.beginPath();
-    ctx.arc(moonCx + 10, moonCy - 5, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Helper: Draw crisp offline Islamic vector stickers on Canvas 2D
+    const drawVectorSticker = (
+      id: MemeStickerId,
+      cx: number,
+      cy: number,
+      size: number,
+      accent: string
+    ) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      const r = size / 2;
+      // Soft medallion backing for legibility over photos & patterns
+      ctx.fillStyle = "rgba(15, 23, 42, 0.52)";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-    // Bismillah (RTL)
-    ctx.direction = "rtl";
-    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
-    ctx.font = `400 32px ${resolvedArabicFont}, serif`;
-    ctx.textAlign = "center";
-    ctx.fillText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", width / 2, padding + 155);
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = accent;
 
-    // Center Content Layout calculation with auto-fit scaling against contentMaxHeight
-    const contentStartY = padding + 230;
-    const contentMaxHeight = height - padding * 2 - 340;
-    const maxTextWidth = width - padding * 2 - 120;
+      if (id === "crescent") {
+        ctx.beginPath();
+        ctx.arc(-r * 0.08, 0, r * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.beginPath();
+        ctx.arc(r * 0.16, -r * 0.1, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (id === "star") {
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(-r * 0.36, -r * 0.36, r * 0.72, r * 0.72);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-r * 0.36, -r * 0.36, r * 0.72, r * 0.72);
+      } else if (id === "lantern") {
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.65);
+        ctx.lineTo(0, -r * 0.38);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.25, -r * 0.38);
+        ctx.lineTo(r * 0.25, -r * 0.38);
+        ctx.lineTo(r * 0.36, r * 0.18);
+        ctx.lineTo(0, r * 0.56);
+        ctx.lineTo(-r * 0.36, r * 0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#fef08a";
+        ctx.beginPath();
+        ctx.arc(0, r * 0.02, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (id === "mosque") {
+        // Dome
+        ctx.beginPath();
+        ctx.arc(0, r * 0.02, r * 0.38, Math.PI, 0);
+        ctx.lineTo(r * 0.46, r * 0.46);
+        ctx.lineTo(-r * 0.46, r * 0.46);
+        ctx.closePath();
+        ctx.fill();
+        // Side minarets
+        ctx.fillRect(-r * 0.56, -r * 0.32, r * 0.12, r * 0.78);
+        ctx.fillRect(r * 0.44, -r * 0.32, r * 0.12, r * 0.78);
+        // Arch doorway
+        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+        ctx.beginPath();
+        ctx.arc(0, r * 0.46, r * 0.14, Math.PI, 0);
+        ctx.fill();
+      } else if (id === "dates") {
+        ctx.fillStyle = "#b45309";
+        for (const [ox, oy, rot] of [
+          [-r * 0.2, r * 0.08, -0.35],
+          [r * 0.2, r * 0.06, 0.4],
+          [0, -r * 0.18, 0.1],
+        ] as const) {
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.rotate(rot);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 0.3, r * 0.17, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#fde68a";
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.06, -r * 0.05, r * 0.12, r * 0.04, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#b45309";
+          ctx.restore();
+        }
+      } else if (id === "water") {
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.56);
+        ctx.bezierCurveTo(r * 0.52, r * 0.02, r * 0.46, r * 0.56, 0, r * 0.56);
+        ctx.bezierCurveTo(-r * 0.46, r * 0.56, -r * 0.52, r * 0.02, 0, -r * 0.56);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.14, r * 0.12, r * 0.08, r * 0.18, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawActiveStickers = () => {
+      if (activeStickers.length === 0) return;
+      const stickerSize = Math.min(width, height) * 0.082;
+      const margin = padding + stickerSize * 0.85;
+      const positions: Array<[number, number]> =
+        stickerPlacement === "corners"
+          ? [
+              [margin, margin],
+              [width - margin, margin],
+              [margin, height - margin - 26],
+              [width - margin, height - margin - 26],
+              [width / 2 - stickerSize * 1.4, height - margin - 26],
+              [width / 2 + stickerSize * 1.4, height - margin - 26],
+            ]
+          : stickerPlacement === "sides"
+          ? [
+              [margin, height * 0.34],
+              [width - margin, height * 0.34],
+              [margin, height * 0.66],
+              [width - margin, height * 0.66],
+              [margin, height * 0.5],
+              [width - margin, height * 0.5],
+            ]
+          : activeStickers.map((_, i) => {
+              const span = Math.min(width - padding * 4, activeStickers.length * stickerSize * 1.55);
+              const startX = width / 2 - span / 2 + stickerSize * 0.77;
+              const step = activeStickers.length === 1 ? 0 : span / (activeStickers.length - 1);
+              return [
+                activeStickers.length === 1 ? width / 2 : startX + i * step - stickerSize * 0.77,
+                height - padding - stickerSize * 1.15,
+              ];
+            });
+
+      activeStickers.forEach((stickerId, idx) => {
+        const [sx, sy] = positions[idx % positions.length];
+        drawVectorSticker(stickerId, sx, sy, stickerSize, currentPal.accentColor);
+      });
+    };
+
+    // Helper: Draw stroked bold meme caption lines
+    const drawStrokedMemeBlock = (
+      lines: string[],
+      centerY: number,
+      fontSize: number,
+      fontStack: string,
+      alignTop: boolean
+    ) => {
+      if (lines.length === 0) return;
+      ctx.save();
+      ctx.direction = "ltr";
+      ctx.textAlign = "center";
+      ctx.textBaseline = alignTop ? "top" : "bottom";
+      ctx.font = `900 ${fontSize}px ${fontStack}`;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+      ctx.lineWidth = Math.max(6, Math.round(fontSize * 0.14));
+      ctx.strokeStyle = memeOutlineColor;
+      ctx.fillStyle = memeTextColor;
+      const lineHeight = fontSize * 1.18;
+      if (alignTop) {
+        lines.forEach((line, i) => {
+          const y = centerY + i * lineHeight;
+          ctx.strokeText(line, width / 2, y);
+          ctx.fillText(line, width / 2, y);
+        });
+      } else {
+        const reversed = [...lines].reverse();
+        reversed.forEach((line, i) => {
+          const y = centerY - i * lineHeight;
+          ctx.strokeText(line, width / 2, y);
+          ctx.fillText(line, width / 2, y);
+        });
+      }
+      ctx.restore();
+    };
 
     // Helper: Wrap text while preserving explicit user line breaks (\n)
     const wrapText = (text: string, font: string, maxWidth: number): string[] => {
@@ -389,6 +597,112 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
       }
       return lines;
     };
+
+    // Branch: Classic Meme & Dialogue Layouts
+    if (layoutFormat !== "card") {
+      const selectedMemeFont =
+        MEME_FONT_OPTIONS.find((f) => f.id === memeFontId)?.stack || MEME_FONT_OPTIONS[0].stack;
+      const memeMaxW = width - padding * 2 - 48;
+      const baseMemeSize = Math.round(
+        (aspectRatio === "wallpaper" ? 64 : 74) * (englishScale / 100)
+      );
+
+      if (layoutFormat === "classic" || layoutFormat === "single-top") {
+        const rawTop = memeTopText.trim().toUpperCase();
+        const topFontSize = rawTop.length > 52 ? Math.max(38, baseMemeSize - 18) : baseMemeSize;
+        const topLines = wrapText(rawTop, `900 ${topFontSize}px ${selectedMemeFont}`, memeMaxW);
+        drawStrokedMemeBlock(topLines, padding + 54, topFontSize, selectedMemeFont, true);
+      }
+
+      if (layoutFormat === "classic" || layoutFormat === "single-bottom") {
+        const rawBottom = memeBottomText.trim().toUpperCase();
+        const botFontSize = rawBottom.length > 52 ? Math.max(38, baseMemeSize - 18) : baseMemeSize;
+        const botLines = wrapText(rawBottom, `900 ${botFontSize}px ${selectedMemeFont}`, memeMaxW);
+        drawStrokedMemeBlock(
+          botLines,
+          height - padding - (includeWatermark ? 78 : 48),
+          botFontSize,
+          selectedMemeFont,
+          false
+        );
+      }
+
+      if (layoutFormat === "dialogue") {
+        const validLines = dialogueLines.slice(0, 4);
+        const boxW = width - padding * 2 - 90;
+        const startY = padding + Math.round(height * 0.14);
+        const slotGap = Math.round((height * 0.66) / 4);
+        const dialogFontSize = Math.max(24, Math.round(32 * (englishScale / 100)));
+        ctx.direction = "ltr";
+
+        validLines.forEach((rawLine, idx) => {
+          const text = rawLine.trim();
+          if (!text) return;
+          const isEven = idx % 2 === 0;
+          const boxH = Math.max(106, slotGap - 26);
+          const bx = isEven ? padding + 32 : width - padding - 32 - boxW;
+          const by = startY + idx * slotGap;
+
+          ctx.save();
+          ctx.fillStyle = isEven ? "rgba(15, 23, 42, 0.78)" : "rgba(6, 78, 59, 0.82)";
+          ctx.strokeStyle = isEven ? currentPal.accentColor : "rgba(255,255,255,0.28)";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, boxH, 26);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = currentPal.accentColor;
+          ctx.font = `700 22px ${resolvedSansFont}, system-ui, sans-serif`;
+          ctx.textAlign = "left";
+          ctx.fillText(`0${idx + 1}`, bx + 24, by + 34);
+
+          const wrapped = wrapText(text, `700 ${dialogFontSize}px ${selectedMemeFont}`, boxW - 96);
+          ctx.fillStyle = memeTextColor;
+          ctx.font = `700 ${dialogFontSize}px ${selectedMemeFont}`;
+          wrapped.slice(0, 2).forEach((ln, li) => {
+            ctx.fillText(ln, bx + 72, by + 48 + li * (dialogFontSize * 1.25));
+          });
+          ctx.restore();
+        });
+      }
+
+      drawActiveStickers();
+
+      if (includeWatermark) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
+        ctx.font = `600 20px ${resolvedSansFont}, system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText("Created with Noor Companion (نُور)", width / 2, height - padding - 26);
+      }
+      return;
+    }
+
+    // Crisp Vector Crescent Moon Emblem (cross-OS consistent, no raw emoji)
+    ctx.save();
+    const moonCx = width / 2;
+    const moonCy = padding + 76;
+    ctx.fillStyle = currentPal.accentColor;
+    ctx.beginPath();
+    ctx.arc(moonCx, moonCy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = currentPal.bgGradient[0];
+    ctx.beginPath();
+    ctx.arc(moonCx + 10, moonCy - 5, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Bismillah (RTL)
+    ctx.direction = "rtl";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.font = `400 32px ${resolvedArabicFont}, serif`;
+    ctx.textAlign = "center";
+    ctx.fillText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", width / 2, padding + 155);
+
+    // Center Content Layout calculation with auto-fit scaling against contentMaxHeight
+    const contentStartY = padding + 230;
+    const contentMaxHeight = height - padding * 2 - 340;
+    const maxTextWidth = width - padding * 2 - 120;
 
     // Dynamically scale down font sizes until total block fits inside contentMaxHeight (respecting user sliders)
     const baseArabic = arabicText.length > 140 ? 38 : arabicText.length > 70 ? 46 : 56;
@@ -460,6 +774,9 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
       ctx.fillText(`— ${attribution.trim()}`, width / 2, currentY);
     }
 
+    // Decorative Islamic Vector Stickers (optional on Greeting Card mode too)
+    drawActiveStickers();
+
     // Footer Watermark
     if (includeWatermark) {
       ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
@@ -478,6 +795,15 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     englishScale,
     arabicCanvasFont,
     includeWatermark,
+    layoutFormat,
+    memeTopText,
+    memeBottomText,
+    dialogueLines,
+    memeFontId,
+    memeTextColor,
+    memeOutlineColor,
+    activeStickers,
+    stickerPlacement,
     resolveFontFamily,
     fontRevision,
   ]);
@@ -498,6 +824,18 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     showToast("Card PNG saved.", "success");
   };
 
+  const getActiveShareText = () => {
+    if (layoutFormat === "dialogue") {
+      return dialogueLines.filter((l) => l.trim()).join("\n");
+    }
+    if (layoutFormat === "classic") {
+      return [memeTopText.trim(), memeBottomText.trim()].filter(Boolean).join("\n\n");
+    }
+    if (layoutFormat === "single-top") return memeTopText.trim();
+    if (layoutFormat === "single-bottom") return memeBottomText.trim();
+    return `${arabicText}\n\n"${englishText}"\n— ${attribution}`;
+  };
+
   // Share to WhatsApp / Web Share API
   const handleShareCard = async () => {
     const canvas = canvasRef.current;
@@ -507,20 +845,23 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     try {
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) return;
-      const file = new File([blob], "noor-ramadan-card.png", { type: "image/png" });
+      const file = new File(
+        [blob],
+        layoutFormat === "card" ? "noor-ramadan-card.png" : "noor-ramadan-meme.png",
+        { type: "image/png" }
+      );
+      const bodyText = getActiveShareText();
 
       // Native Web Share with file
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: attribution || "Noor Companion Card",
-          text: `${arabicText}\n\n"${englishText}"\n— ${attribution}`,
+          title: layoutFormat === "card" ? attribution || "Noor Companion Card" : "Noor Ramadan Meme",
+          text: bodyText,
           files: [file],
         });
       } else {
         // Fallback to WhatsApp URL
-        const shareText = encodeURIComponent(
-          `${arabicText}\n\n"${englishText}"\n— ${attribution}\n\nCreated with Noor Companion`
-        );
+        const shareText = encodeURIComponent(`${bodyText}\n\nCreated with Noor Companion`);
         window.open(
           `https://api.whatsapp.com/send?text=${shareText}`,
           "_blank",
@@ -536,7 +877,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
 
   // Copy card text to clipboard
   const handleCopyText = async () => {
-    const text = `${arabicText}\n\n"${englishText}"\n— ${attribution}`;
+    const text = getActiveShareText();
     try {
       await navigator.clipboard.writeText(text);
       setCopiedStatus(true);
@@ -694,33 +1035,180 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
 
           {/* Text Editor Form */}
           <div className="space-y-4 bg-slate-900/80 p-5 rounded-3xl border border-slate-800">
-            {/* Arabic Text Area */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
-                <span>Arabic Text / Ayah</span>
-                <span className="text-[10px] text-slate-400 font-arabic">النص العربي</span>
-              </label>
-              <textarea
-                value={arabicText}
-                onChange={(e) => setArabicText(e.target.value)}
-                rows={3}
-                dir="rtl"
-                className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-emerald-200 font-arabic text-lg focus:outline-none focus:border-emerald-500 transition-colors"
-                placeholder="أدخل النص العربي..."
-              />
+            {/* Layout Format Selector: Greeting Card vs Classic Meme Modes */}
+            <div className="space-y-2 pb-3 border-b border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  Layout Format
+                </label>
+                <button
+                  type="button"
+                  onClick={handleApplyRandomMeme}
+                  className="inline-flex items-center gap-1.5 min-h-8 px-3 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-[11px] font-semibold transition active:scale-95"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Random Ramadan Suggestion</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MEME_LAYOUT_FORMATS.map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setLayoutFormat(fmt.id)}
+                    title={fmt.desc}
+                    className={`min-h-9 px-3 py-1 rounded-xl text-xs font-semibold border transition active:scale-95 ${
+                      layoutFormat === fmt.id
+                        ? "bg-emerald-600 border-emerald-400 text-white"
+                        : "bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* English Text Area */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">English Translation / Caption</label>
-              <textarea
-                value={englishText}
-                onChange={(e) => setEnglishText(e.target.value)}
-                rows={3}
-                className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-slate-200 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
-                placeholder="Enter English caption or translation..."
-              />
-            </div>
+            {layoutFormat === "card" ? (
+              <>
+                {/* Arabic Text Area */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 flex items-center justify-between">
+                    <span>Arabic Text / Ayah</span>
+                    <span className="text-[10px] text-slate-400 font-arabic">النص العربي</span>
+                  </label>
+                  <textarea
+                    value={arabicText}
+                    onChange={(e) => setArabicText(e.target.value)}
+                    rows={3}
+                    dir="rtl"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-emerald-200 font-arabic text-lg focus:outline-none focus:border-emerald-500 transition-colors"
+                    placeholder="أدخل النص العربي..."
+                  />
+                </div>
+
+                {/* English Text Area */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300">English Translation / Caption</label>
+                  <textarea
+                    value={englishText}
+                    onChange={(e) => setEnglishText(e.target.value)}
+                    rows={3}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-slate-200 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                    placeholder="Enter English caption or translation..."
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3">
+                {(layoutFormat === "classic" || layoutFormat === "single-top") && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300">Top Meme Caption</label>
+                    <input
+                      type="text"
+                      value={memeTopText}
+                      onChange={(e) => setMemeTopText(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      placeholder="When someone offers you food during fasting..."
+                    />
+                  </div>
+                )}
+
+                {(layoutFormat === "classic" || layoutFormat === "single-bottom") && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300">Bottom Meme Caption</label>
+                    <input
+                      type="text"
+                      value={memeBottomText}
+                      onChange={(e) => setMemeBottomText(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      placeholder="Alhamdulillah for another Ramadan!"
+                    />
+                  </div>
+                )}
+
+                {layoutFormat === "dialogue" && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-300">
+                      4-Line Dialogue Captions
+                    </label>
+                    {[0, 1, 2, 3].map((idx) => (
+                      <input
+                        key={idx}
+                        type="text"
+                        value={dialogueLines[idx] || ""}
+                        onChange={(e) =>
+                          setDialogueLines((prev) => {
+                            const next = [...prev];
+                            next[idx] = e.target.value;
+                            return next;
+                          })
+                        }
+                        placeholder={`Dialogue line ${idx + 1}...`}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Meme Typography & Stroke Controls */}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-400 block">Meme Font</span>
+                    <select
+                      value={memeFontId}
+                      onChange={(e) =>
+                        setMemeFontId(e.target.value as "impact" | "sans" | "serif")
+                      }
+                      aria-label="Meme font style"
+                      className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-emerald-300 font-semibold focus:outline-none focus:border-emerald-500"
+                    >
+                      {MEME_FONT_OPTIONS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-400 block">Text Color</span>
+                    <div className="flex items-center gap-1.5">
+                      {["#FFFFFF", "#FEF08A", "#34D399", "#000000"].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setMemeTextColor(hex)}
+                          aria-label={`Set text color ${hex}`}
+                          className={`w-6 h-6 rounded-full border-2 ${
+                            memeTextColor === hex ? "border-emerald-400 scale-110" : "border-slate-600"
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-400 block">Outline</span>
+                    <div className="flex items-center gap-1.5">
+                      {["#000000", "#FFFFFF", "#064E3B"].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setMemeOutlineColor(hex)}
+                          aria-label={`Set outline color ${hex}`}
+                          className={`w-6 h-6 rounded-full border-2 ${
+                            memeOutlineColor === hex
+                              ? "border-emerald-400 scale-110"
+                              : "border-slate-600"
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Attribution / Signature */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -920,7 +1408,7 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
                 <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
                   <div className="flex items-center justify-between">
                     <label htmlFor="card-english-scale" className="text-slate-300 font-semibold">
-                      English Font Scale
+                      {layoutFormat === "card" ? "English Font Scale" : "Caption Font Scale"}
                     </label>
                     <span className="font-mono text-emerald-300">{englishScale}%</span>
                   </div>
@@ -934,6 +1422,65 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
                     onChange={(e) => setEnglishScale(parseInt(e.target.value, 10) || 100)}
                     className="w-full accent-emerald-500 cursor-pointer"
                   />
+                </div>
+              </div>
+
+              {/* Islamic Vector Stickers */}
+              <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-300">
+                    Decorative Vector Stickers (Offline)
+                  </label>
+                  <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+                    {(
+                      [
+                        { id: "corners", label: "Corners" },
+                        { id: "sides", label: "Sides" },
+                        { id: "bottom", label: "Bottom Row" },
+                      ] as const
+                    ).map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => setStickerPlacement(pos.id)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold transition ${
+                          stickerPlacement === pos.id
+                            ? "bg-emerald-600 text-white"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {MEME_STICKER_OPTIONS.map((st) => {
+                    const active = activeStickers.includes(st.id);
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => toggleSticker(st.id)}
+                        className={`min-h-8 px-3 py-1 rounded-xl text-xs font-semibold border transition active:scale-95 ${
+                          active
+                            ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                            : "bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {active ? `✓ ${st.label}` : `+ ${st.label}`}
+                      </button>
+                    );
+                  })}
+                  {activeStickers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveStickers([])}
+                      className="min-h-8 px-2.5 py-1 rounded-xl text-xs text-rose-300 hover:bg-rose-500/15 transition"
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

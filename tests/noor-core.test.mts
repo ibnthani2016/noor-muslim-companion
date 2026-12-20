@@ -18,7 +18,24 @@ import {
 import {
   migrateLegacyFastingLogs,
   summarizeFastingStore,
+  setFastingDayNote,
+  MAX_FASTING_NOTE_LENGTH,
 } from "@/utils/fastingLogs";
+import {
+  isValidFocusPin,
+  generateFocusSalt,
+  hashFocusPin,
+  verifyFocusPin,
+  isWithinFocusSchedule,
+  formatFocusTimer,
+} from "@/utils/focusLock";
+import {
+  MEME_LAYOUT_FORMATS,
+  MEME_STICKER_OPTIONS,
+  MEME_TEXT_SUGGESTIONS,
+  getRandomMemeSuggestion,
+  getRandomDialogueSuggestion,
+} from "@/data/cardTemplates";
 import {
   calculateZakatSummary,
   calculatePureGoldGrams,
@@ -28,6 +45,10 @@ import {
   CURATED_MEDIA,
   QURAN_RADIO_STREAMS,
   extractYouTubeVideoId,
+  recordRecentlyPlayed,
+  isValidDirectAudioUrl,
+  POPULAR_SPEAKERS,
+  POPULAR_RECITERS,
 } from "@/data/mediaData";
 import {
   getTranslations,
@@ -634,5 +655,110 @@ describe("Phase 9 Lifestyle Tools, Creative Studio, Media & Localization", () =>
       "<h2>Virtues</h2><p>First &amp; second.<br/>Line two &quot;quoted&quot;.</p>"
     );
     assert.equal(cleaned, 'Virtues\n\nFirst & second.\nLine two "quoted".');
+  });
+});
+
+describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
+  it("validates, hashes, and verifies Focus PINs without storing plaintext", async () => {
+    assert.equal(isValidFocusPin("123"), false);
+    assert.equal(isValidFocusPin("1234"), true);
+    assert.equal(isValidFocusPin("123456"), true);
+    assert.equal(isValidFocusPin("1234567"), false);
+    assert.equal(isValidFocusPin("12ab"), false);
+
+    const salt = generateFocusSalt();
+    const hash = await hashFocusPin("4829", salt);
+    assert.notEqual(hash, "4829");
+    assert.ok(hash.length >= 16);
+    assert.equal(await verifyFocusPin("4829", { pinHash: hash, pinSalt: salt }), true);
+    assert.equal(await verifyFocusPin("1111", { pinHash: hash, pinSalt: salt }), false);
+  });
+
+  it("evaluates Focus schedules accurately for always, custom, overnight, and fasting hours", () => {
+    assert.equal(isWithinFocusSchedule({ type: "always" }, new Date()), true);
+
+    const noon = new Date("2026-03-04T12:30:00"); // Wednesday
+    const night = new Date("2026-03-04T23:30:00");
+    const fajr = new Date("2026-03-04T05:15:00");
+    const maghrib = new Date("2026-03-04T18:20:00");
+
+    assert.equal(isWithinFocusSchedule({ type: "ramadan-hours" }, noon, fajr, maghrib), true);
+    assert.equal(isWithinFocusSchedule({ type: "ramadan-hours" }, night, fajr, maghrib), false);
+    assert.equal(isWithinFocusSchedule({ type: "ramadan-hours" }, noon, null, null), false);
+
+    assert.equal(
+      isWithinFocusSchedule(
+        { type: "scheduled", startTime: "09:00", endTime: "17:00", days: [3] },
+        noon
+      ),
+      true
+    );
+    assert.equal(
+      isWithinFocusSchedule(
+        { type: "scheduled", startTime: "09:00", endTime: "17:00", days: [0, 6] },
+        noon
+      ),
+      false
+    );
+    assert.equal(
+      isWithinFocusSchedule(
+        { type: "scheduled", startTime: "22:00", endTime: "05:00" },
+        night
+      ),
+      true
+    );
+
+    assert.equal(formatFocusTimer(90), "01:30");
+    assert.equal(formatFocusTimer(3661), "01:01:01");
+  });
+
+  it("exposes meme layouts, stickers, and non-repeating random suggestions", () => {
+    assert.equal(MEME_LAYOUT_FORMATS.length, 5);
+    assert.equal(MEME_STICKER_OPTIONS.length, 6);
+    assert.equal(MEME_TEXT_SUGGESTIONS.top.length, 10);
+    assert.equal(MEME_TEXT_SUGGESTIONS.bottom.length, 10);
+
+    const firstTop = MEME_TEXT_SUGGESTIONS.top[0];
+    const next = getRandomMemeSuggestion(firstTop, () => 0);
+    assert.notEqual(next.top, firstTop);
+    assert.ok(next.bottom.length > 0);
+
+    const dialogue = getRandomDialogueSuggestion(MEME_TEXT_SUGGESTIONS.dialogue[0][0], () => 0);
+    assert.equal(dialogue.length, 4);
+    assert.notEqual(dialogue[0], MEME_TEXT_SUGGESTIONS.dialogue[0][0]);
+  });
+
+  it("tracks recently played media, validates direct HTTPS audio, and includes documentaries & kids", () => {
+    assert.ok(POPULAR_SPEAKERS.length >= 4);
+    assert.ok(POPULAR_RECITERS.length >= 4);
+    assert.ok(CURATED_MEDIA.some((m) => m.category === "documentaries" && m.youtubeId?.length === 11));
+    assert.ok(CURATED_MEDIA.some((m) => m.category === "kids" && m.youtubeId?.length === 11));
+
+    assert.equal(isValidDirectAudioUrl("https://server8.mp3quran.net/afs/018.mp3"), true);
+    assert.equal(isValidDirectAudioUrl("http://insecure.example/audio.mp3"), false);
+    assert.equal(isValidDirectAudioUrl("javascript:alert(1)"), false);
+
+    let list = recordRecentlyPlayed([], { id: "m1", kind: "video" }, 100, 3);
+    list = recordRecentlyPlayed(list, { id: "radio-kahf", kind: "radio" }, 200, 3);
+    list = recordRecentlyPlayed(list, { id: "m1", kind: "video" }, 300, 3);
+    assert.equal(list.length, 2);
+    assert.equal(list[0].id, "m1");
+    assert.equal(list[0].playedAt, 300);
+    list = recordRecentlyPlayed(list, { id: "m2", kind: "video" }, 400, 2);
+    assert.equal(list.length, 2);
+    assert.equal(list[0].id, "m2");
+  });
+
+  it("saves, trims, caps, and clears per-day fasting notes", () => {
+    const base = { logs: { "2026-03-01": "ramadan" as const }, qazaOwedTarget: 2, notes: {} };
+    const withNote = setFastingDayNote(base, "2026-03-01", "  Felt energized today  ");
+    assert.equal(withNote.notes?.["2026-03-01"], "Felt energized today");
+
+    const capped = setFastingDayNote(withNote, "2026-03-02", "x".repeat(400));
+    assert.equal(capped.notes?.["2026-03-02"]?.length, MAX_FASTING_NOTE_LENGTH);
+
+    const cleared = setFastingDayNote(capped, "2026-03-01", "   ");
+    assert.equal(cleared.notes?.["2026-03-01"], undefined);
+    assert.equal(cleared.logs["2026-03-01"], "ramadan");
   });
 });

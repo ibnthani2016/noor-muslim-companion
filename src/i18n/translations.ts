@@ -33,6 +33,7 @@ export interface TranslationDictionary {
   navZakat: string;
   navCards: string;
   navMedia: string;
+  navFocus: string;
   moreToolsTitle: string;
   calendarLabel: string;
   calendarDesc: string;
@@ -42,6 +43,8 @@ export interface TranslationDictionary {
   cardsDesc: string;
   mediaLabel: string;
   mediaDesc: string;
+  focusLabel: string;
+  focusDesc: string;
   settingsTitle: string;
   tabLocation: string;
   tabCalculation: string;
@@ -76,6 +79,7 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     navZakat: "Zakat",
     navCards: "Studio",
     navMedia: "Media",
+    navFocus: "Focus",
     moreToolsTitle: "More Tools & Media",
     calendarLabel: "Hijri Calendar",
     calendarDesc: "Monthly grid & Sunnah fasts",
@@ -85,6 +89,8 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     cardsDesc: "Design & share Ayah posters",
     mediaLabel: "Media Hub",
     mediaDesc: "Lectures, Tafseer & Nasheeds",
+    focusLabel: "Ibadah Focus",
+    focusDesc: "PIN lock, fasting hours & quiet timer",
     settingsTitle: "Settings & Preferences",
     tabLocation: "Location",
     tabCalculation: "Calculation",
@@ -117,6 +123,7 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     navZakat: "الزكاة",
     navCards: "البطاقات",
     navMedia: "المرئيات",
+    navFocus: "التركيز",
     moreToolsTitle: "أدوات ومكتبة إسلامية",
     calendarLabel: "التقويم الهجري",
     calendarDesc: "التقويم الشهري وصيام السنة",
@@ -126,6 +133,8 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     cardsDesc: "تصميم ومشاركة بطاقات الآيات",
     mediaLabel: "المرئيات والصوتيات",
     mediaDesc: "دروس وتفسير وإذاعة القرآن",
+    focusLabel: "وضع العبادة والتركيز",
+    focusDesc: "قفل برمز ومؤقت خشوع وأوقات الصيام",
     settingsTitle: "الإعدادات والتفضيلات",
     tabLocation: "الموقع",
     tabCalculation: "الحساب",
@@ -158,6 +167,7 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     navZakat: "Zakat",
     navCards: "Studio",
     navMedia: "Médias",
+    navFocus: "Focus",
     moreToolsTitle: "Outils & Médias",
     calendarLabel: "Calendrier Hégirien",
     calendarDesc: "Vue mensuelle & jeûnes Sunnah",
@@ -167,6 +177,8 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     cardsDesc: "Créer des cartes de versets",
     mediaLabel: "Espace Médias",
     mediaDesc: "Conférences, Tafsir & Radio Coran",
+    focusLabel: "Mode Ibadah Focus",
+    focusDesc: "Verrou PIN & minuteur de recueillement",
     settingsTitle: "Paramètres & Préférences",
     tabLocation: "Ville",
     tabCalculation: "Calcul",

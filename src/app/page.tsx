@@ -65,6 +65,10 @@ const CardStudio = dynamic(
   () => import("@/components/CardStudio").then((m) => m.CardStudio),
   { loading: () => <TabLoadingSkeleton /> }
 );
+const IbadahFocus = dynamic(
+  () => import("@/components/IbadahFocus").then((m) => m.IbadahFocus),
+  { loading: () => <TabLoadingSkeleton /> }
+);
 const SettingsModal = dynamic(
   () => import("@/components/SettingsModal").then((m) => m.SettingsModal),
   { ssr: false }
@@ -122,6 +126,7 @@ export default function Home() {
   const [themeSchedule, setThemeSchedule] = useState<ThemeScheduleMode>("manual");
   const [uiLang, setUiLang] = useState<UiLanguage>("en");
   const [largeTextMode, setLargeTextMode] = useState<boolean>(false);
+  const [isFocusSessionActive, setIsFocusSessionActive] = useState<boolean>(false);
 
   // Persistent Quran Mini-Player Bridge
   const [miniAudio, setMiniAudio] = useState<MiniAudioSnapshot>(EMPTY_MINI_SNAPSHOT);
@@ -255,12 +260,14 @@ export default function Home() {
     }
   }, [activeTab, quranJumpRequest]);
 
-  // Screen Wake Lock: keep phone screen awake during Quran reading/audio, Adhkar, or Qibla alignment
+  // Screen Wake Lock: keep phone screen awake during Quran reading/audio, Adhkar, Qibla, or Ibadah Focus
   const shouldKeepScreenAwake =
     miniAudio.isPlaying ||
+    isFocusSessionActive ||
     activeTab === "quran" ||
     activeTab === "adhkar" ||
-    activeTab === "qibla";
+    activeTab === "qibla" ||
+    activeTab === "focus";
 
   const {
     isSupported: wakeLockSupported,
@@ -465,6 +472,13 @@ export default function Home() {
 
         {activeTab === "calendar" && (
           <HijriCalendar hijriOffset={hijriOffset} onChangeHijriOffset={setHijriOffset} />
+        )}
+
+        {activeTab === "focus" && (
+          <IbadahFocus
+            prayers={localizedPrayers}
+            onActiveSessionChange={setIsFocusSessionActive}
+          />
         )}
       </main>
 
