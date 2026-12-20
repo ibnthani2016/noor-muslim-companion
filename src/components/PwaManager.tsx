@@ -29,12 +29,21 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
     if (typeof window === "undefined") return;
     let cancelled = false;
     queueMicrotask(() => {
-      if (!cancelled && localStorage.getItem("noor_pwa_install_dismissed") === "true") {
+      if (cancelled) return;
+      setIsOffline(!navigator.onLine);
+      if (localStorage.getItem("noor_pwa_install_dismissed") === "true") {
         setDismissedInstall(true);
+      }
+      const ua = navigator.userAgent || "";
+      const isIos = /iPad|iPhone|iPod/.test(ua);
+      const isStandalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+      if (isIos && !isStandalone) {
+        setShowIosHint(true);
       }
     });
 
-    setIsOffline(!navigator.onLine);
     const onOnline = () => {
       setIsOffline(false);
       showToast("Back online. Offline caches are active.", "success");
@@ -52,40 +61,59 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
     };
     window.addEventListener("pointerdown", requestDurabilityOnce, { passive: true });
 
-    // Register scope-relative Service Worker (`./sw.js` resolves under `/` locally and `/noor-muslim-companion/` on GitHub Pages)
+    // Register scope-relative Service Worker ONLY in production builds so Next.js dev mode
+    // never pairs fresh SSR HTML with stale Stale-While-Revalidate Turbopack chunks.
     // Skip inside Capacitor native shells so the web SW cannot intercept bundled bridge assets.
     if (!Capacitor.isNativePlatform() && "serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("./sw.js")
-        .then((reg) => {
-          reg.addEventListener("updatefound", () => {
-            const installing = reg.installing;
-            if (!installing) return;
-            installing.addEventListener("statechange", () => {
-              if (installing.state === "installed" && navigator.serviceWorker.controller) {
-                showToast("A newer version of Noor is ready.", "info", {
-                  actionLabel: "Reload",
-                  onAction: () => {
-                    let reloaded = false;
-                    const reloadOnce = () => {
-                      if (reloaded) return;
-                      reloaded = true;
-                      window.location.reload();
-                    };
-                    navigator.serviceWorker.addEventListener("controllerchange", reloadOnce, {
-                      once: true,
-                    });
-                    installing.postMessage({ type: "SKIP_WAITING" });
-                    setTimeout(reloadOnce, 600);
-                  },
-                });
-              }
+      if (process.env.NODE_ENV === "production") {
+        navigator.serviceWorker
+          .register("./sw.js")
+          .then((reg) => {
+            reg.addEventListener("updatefound", () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener("statechange", () => {
+                if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                  showToast("A newer version of Noor is ready.", "info", {
+                    actionLabel: "Reload",
+                    onAction: () => {
+                      let reloaded = false;
+                      const reloadOnce = () => {
+                        if (reloaded) return;
+                        reloaded = true;
+                        window.location.reload();
+                      };
+                      navigator.serviceWorker.addEventListener("controllerchange", reloadOnce, {
+                        once: true,
+                      });
+                      installing.postMessage({ type: "SKIP_WAITING" });
+                      setTimeout(reloadOnce, 600);
+                    },
+                  });
+                }
+              });
             });
+          })
+          .catch(() => {
+            // Ignore SW registration failure in restricted webviews
           });
-        })
-        .catch(() => {
-          // Ignore SW registration failure in restricted webviews
+      } else {
+        // Self-heal dev sessions that previously registered ./sw.js on localhost
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((reg) => {
+            reg.unregister().catch(() => {});
+          });
         });
+        if ("caches" in window) {
+          caches.keys().then((keys) => {
+            keys
+              .filter((k) => k.startsWith("noor-app-shell-"))
+              .forEach((k) => {
+                caches.delete(k).catch(() => {});
+              });
+          });
+        }
+      }
     }
 
     // Android / Desktop Chrome WebAPK Install Prompt
@@ -94,16 +122,6 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-
-    // Detect non-installed iOS Safari session
-    const ua = navigator.userAgent || "";
-    const isIos = /iPad|iPhone|iPod/.test(ua);
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-    if (isIos && !isStandalone) {
-      setShowIosHint(true);
-    }
 
     return () => {
       cancelled = true;
