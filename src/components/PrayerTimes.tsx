@@ -786,7 +786,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
           const Icon = PRAYER_ICONS[prayer.id] || Clock;
           const isNext = prayer.isNext;
           const isSunrise = prayer.id === "sunrise";
-          const isObligatory = OBLIGATORY_IDS.includes(prayer.id as any);
+          const isObligatory = (OBLIGATORY_IDS as readonly string[]).includes(prayer.id);
           const currentStatus: SalahStatus = isObligatory
             ? todayRecord[prayer.id as keyof Omit<DailySalahRecord, "excused">] || "unlogged"
             : "unlogged";

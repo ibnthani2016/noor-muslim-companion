@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import type { LocationCoords } from "@/types";
 import {
   calculateQiblaBearing,
@@ -53,10 +53,11 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   const currentHeading = useManualMode ? manualOffset : deviceHeading;
 
   // Shortest-path continuous dial angle so crossing 0°/359° never spins backwards 359°
-  const continuousHeadingRef = useRef<number>(currentHeading);
-  const delta = ((currentHeading - continuousHeadingRef.current + 540) % 360) - 180;
-  continuousHeadingRef.current = continuousHeadingRef.current + delta;
-  const smoothDialAngle = -continuousHeadingRef.current;
+  const [continuousHeading, setContinuousHeading] = useState<number>(currentHeading);
+  const delta = ((currentHeading - continuousHeading + 540) % 360) - 180;
+  const nextContinuousHeading = continuousHeading + delta;
+  if (Math.abs(delta) > 0.001) setContinuousHeading(nextContinuousHeading);
+  const smoothDialAngle = -nextContinuousHeading;
 
   // The needle rotation relative to user phone's top
   const relativeAngle = (qiblaAngle - currentHeading + 360) % 360;

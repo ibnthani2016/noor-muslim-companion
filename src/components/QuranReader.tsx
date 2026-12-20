@@ -1313,7 +1313,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       setIsPlaying(false);
       isPlayingRef.current = false;
       if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-        navigator.mediaSession.playbackState = "paused";
+        Object.assign(navigator.mediaSession, { playbackState: "paused" });
       }
     }
   };

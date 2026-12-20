@@ -135,7 +135,7 @@ export function usePrayerTimes() {
   // Construct structured prayer items
   const prayersList = useMemo<PrayerTimeItem[]>(() => {
     const now = currentTime.getTime();
-    const isNext = (p: any) => nextPrayerKey === p;
+    const isNext = (p: typeof nextPrayerKey) => nextPrayerKey === p;
     const isPast = (date: Date) => date.getTime() < now;
 
     // If after Isha (nextPrayerKey === Prayer.None), Fajr is highlighted as next
