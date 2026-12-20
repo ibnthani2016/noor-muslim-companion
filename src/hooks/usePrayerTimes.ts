@@ -336,7 +336,25 @@ export function usePrayerTimes() {
 
   const nextPrayerItem = prayersList.find((p) => p.isNext) || prayersList[0];
 
+  // Prayer times for any other date (used to schedule alerts days ahead)
+  const getTimesForDate = useCallback(
+    (date: Date) => {
+      const coords = new Coordinates(location.latitude, location.longitude);
+      const pt = new PrayerTimes(coords, date, calculationParameters);
+      return {
+        fajr: pt.fajr,
+        sunrise: pt.sunrise,
+        dhuhr: pt.dhuhr,
+        asr: pt.asr,
+        maghrib: pt.maghrib,
+        isha: pt.isha,
+      };
+    },
+    [location, calculationParameters]
+  );
+
   return {
+    getTimesForDate,
     location,
     setLocation: updateLocation,
     updateLocation,
