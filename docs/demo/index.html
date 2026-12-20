@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noor (نُور) Interactive Demo, Icon &amp; Splash Studio</title>
+  <style>
+    :root {
+      --bg: #071411;
+      --bg-elev: #0d1f1a;
+      --bg-card: #102620;
+      --bg-soft: #153129;
+      --border: rgba(212, 168, 75, 0.22);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --ink: #f4efe4;
+      --ink-muted: #9eb3aa;
+      --accent: #d4a84b;
+      --accent-soft: rgba(212, 168, 75, 0.14);
+      --emerald: #10b981;
+      --emerald-deep: #064e3b;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      --bezel: #040807;
+      --bezel-edge: rgba(255, 255, 255, 0.14);
+    }
+
+    [data-mode="parchment"] {
+      --bg: #f6efe2;
+      --bg-elev: #fffcf5;
+      --bg-card: #ffffff;
+      --bg-soft: #ede2cf;
+      --border: rgba(6, 78, 59, 0.2);
+      --border-subtle: rgba(35, 26, 18, 0.1);
+      --ink: #231a12;
+      --ink-muted: #645646;
+      --accent: #9a6e17;
+      --accent-soft: rgba(154, 110, 23, 0.12);
+      --emerald: #047857;
+      --emerald-deep: #064e3b;
+      --shadow: 0 20px 50px rgba(35, 26, 18, 0.12);
+      --bezel: #1d1a16;
+      --bezel-edge: rgba(35, 26, 18, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Outfit", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    .arabic {
+      font-family: "Amiri", "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif;
+      direction: rtl;
+    }
+
+    /* Subtle geometric watermark header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, #0b5d47, #042b21);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: #f0cf7b;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .brand-title {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      background: var(--bg-soft);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .mode-btn.active {
+      background: var(--bg-card);
+      color: var(--ink);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+    }
+
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 28px 20px 110px;
+    }
+
+    .hero {
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto 28px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4vw, 44px);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+    }
+    .hero p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+    }
+
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .stat {
+      padding: 7px 13px;
+      border-radius: 12px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .stat strong {
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Section switcher */
+    .main-tabs {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin: 26px 0 30px;
+    }
+    .main-tab {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elev);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 18px;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .main-tab.active {
+      background: var(--emerald-deep);
+      color: #f9f5eb;
+      border-color: var(--border);
+      box-shadow: 0 8px 24px rgba(6, 78, 59, 0.35);
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Filter rail */
+    .filter-rail {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    .pill {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elev);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .pill:hover { color: var(--ink); border-color: var(--border); }
+    .pill.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Phone stage layout */
+    .stage {
+      display: grid;
+      grid-template-columns: minmax(290px, 340px) minmax(0, 1fr);
+      gap: 32px;
+      align-items: center;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: 28px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 34px;
+    }
+    @media (max-width: 820px) {
+      .stage { grid-template-columns: 1fr; padding: 20px; }
+    }
+
+    .phone-frame {
+      width: 286px;
+      margin: 0 auto;
+      background: var(--bezel);
+      border-radius: 40px;
+      padding: 11px;
+      border: 2px solid var(--bezel-edge);
+      box-shadow: 0 28px 60px rgba(0, 0, 0, 0.5);
+      position: relative;
+    }
+    .phone-notch {
+      position: absolute;
+      top: 17px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 88px;
+      height: 19px;
+      background: #000;
+      border-radius: 999px;
+      z-index: 3;
+      pointer-events: none;
+    }
+    .phone-screen {
+      width: 100%;
+      aspect-ratio: 390 / 844;
+      border-radius: 30px;
+      overflow: hidden;
+      background: #020617;
+      position: relative;
+    }
+    .phone-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+      transition: opacity 0.25s ease;
+    }
+    .phone-counter {
+      text-align: center;
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-top: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stage-info {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .stage-section-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .stage-title {
+      margin: 0;
+      font-size: clamp(22px, 2.8vw, 30px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .stage-ar {
+      font-size: 20px;
+      color: var(--accent);
+      margin-top: -6px;
+    }
+    .stage-desc {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--ink-muted);
+    }
+    .feature-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .feature-list li::before {
+      content: "✦";
+      color: var(--accent);
+      font-size: 12px;
+      margin-top: 2px;
+      flex-shrink: 0;
+    }
+
+    .stage-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .btn {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary {
+      background: var(--emerald-deep);
+      color: #fff;
+      border-color: var(--border);
+    }
+    .btn.accent {
+      background: var(--accent);
+      color: #161108;
+      border-color: transparent;
+    }
+
+    .progress-bar {
+      height: 4px;
+      background: var(--bg-soft);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--emerald), var(--accent));
+      transition: width 0.25s ease;
+    }
+
+    /* Contact sheet grid */
+    .grid-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin: 0 0 14px;
+    }
+    .grid-head h2 { margin: 0; font-size: 18px; }
+    .grid-head span { font-size: 12px; color: var(--ink-muted); }
+
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 14px;
+    }
+    .shot-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.18s ease, border-color 0.18s ease;
+      text-align: left;
+      padding: 0;
+      color: inherit;
+      font: inherit;
+    }
+    .shot-card:hover { transform: translateY(-3px); border-color: var(--border); }
+    .shot-card.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .shot-thumb {
+      width: 100%;
+      aspect-ratio: 390 / 600;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+      background: #020617;
+    }
+    .shot-meta { padding: 10px 11px; }
+    .shot-cat {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+    }
+    .shot-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+
+    /* Brand Studio */
+    .studio-block {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: 26px;
+      padding: 26px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow);
+    }
+    .studio-block h2 {
+      margin: 0 0 6px;
+      font-size: 21px;
+    }
+    .studio-sub {
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      line-height: 1.55;
+    }
+
+    .callout-compare {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border-subtle);
+      margin-bottom: 20px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+    .callout-compare img {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: #fff;
+    }
+
+    .icon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 14px;
+    }
+    .icon-option {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 16px;
+      cursor: pointer;
+      text-align: center;
+      color: inherit;
+      font: inherit;
+      transition: all 0.18s ease;
+    }
+    .icon-option:hover { border-color: var(--border); transform: translateY(-2px); }
+    .icon-option.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .icon-preview-box {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 12px;
+      border-radius: 25px;
+      overflow: hidden;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+    .icon-preview-box svg { width: 100%; height: 100%; display: block; }
+    .icon-name { font-size: 14px; font-weight: 700; }
+    .icon-tag {
+      font-size: 11px;
+      color: var(--accent);
+      font-weight: 600;
+      margin: 3px 0 6px;
+    }
+    .icon-note {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+
+    /* OS Mask Row */
+    .masks-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .mask-card {
+      background: var(--bg-soft);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+    .mask-ios { width: 76px; height: 76px; border-radius: 17px; overflow: hidden; box-shadow: 0 8px 18px rgba(0,0,0,0.3); }
+    .mask-circle { width: 76px; height: 76px; border-radius: 50%; overflow: hidden; box-shadow: 0 8px 18px rgba(0,0,0,0.3); }
+    .mask-pwa { width: 76px; height: 76px; border-radius: 11px; overflow: hidden; box-shadow: 0 8px 18px rgba(0,0,0,0.3); }
+    .mask-mini-dock {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #1b2838, #0f172a);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1);
+    }
+    .dock-dummy {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      opacity: 0.55;
+    }
+    .mask-mini { width: 44px; height: 44px; border-radius: 11px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.45); }
+    .mask-ios svg, .mask-circle svg, .mask-pwa svg, .mask-mini svg { width: 100%; height: 100%; display: block; }
+
+    /* Splash grid */
+    .splash-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      gap: 28px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .splash-layout { grid-template-columns: 1fr; }
+    }
+    .splash-list {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 1120px) {
+      .splash-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    }
+    .splash-option {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 18px;
+      padding: 12px;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      transition: all 0.18s ease;
+    }
+    .splash-option:hover { border-color: var(--border); }
+    .splash-option.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .splash-mini-wrap {
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 10px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .splash-name { font-size: 13px; font-weight: 700; }
+    .splash-note { font-size: 11px; color: var(--ink-muted); margin-top: 3px; line-height: 1.4; }
+
+    /* Live splash phone canvas */
+    .splash-stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 46px 24px 36px;
+      position: relative;
+      overflow: hidden;
+      text-align: center;
+    }
+    .splash-icon-slot {
+      width: 96px;
+      height: 96px;
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      position: relative;
+      z-index: 2;
+    }
+    .splash-icon-slot svg { width: 100%; height: 100%; display: block; }
+    .splash-wordmark {
+      position: relative;
+      z-index: 2;
+    }
+    .splash-wordmark .ar {
+      font-size: 38px;
+      line-height: 1.1;
+      display: block;
+    }
+    .splash-wordmark .en {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      display: block;
+      margin-top: 4px;
+    }
+    .splash-footer {
+      position: relative;
+      z-index: 2;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.72;
+    }
+    .splash-arch-frame {
+      position: absolute;
+      inset: 18px;
+      border: 1px solid rgba(212, 168, 75, 0.42);
+      border-radius: 130px 130px 22px 22px;
+      pointer-events: none;
+    }
+    .splash-arch-frame::after {
+      content: "";
+      position: absolute;
+      inset: 6px;
+      border: 1px solid rgba(212, 168, 75, 0.22);
+      border-radius: 124px 124px 18px 18px;
+    }
+    .splash-glow {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -55%);
+      pointer-events: none;
+      filter: blur(32px);
+    }
+
+    @keyframes splashPop {
+      0% { opacity: 0; transform: scale(0.76) translateY(10px); }
+      65% { opacity: 1; transform: scale(1.03) translateY(0); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes splashFadeUp {
+      0% { opacity: 0; transform: translateY(12px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .animating .splash-icon-slot { animation: splashPop 0.75s cubic-bezier(0.2, 0.9, 0.3, 1) forwards; }
+    .animating .splash-wordmark { animation: splashFadeUp 0.6s ease 0.22s both; }
+    .animating .splash-footer { animation: splashFadeUp 0.6s ease 0.45s both; }
+
+    /* Sticky bottom pick bar */
+    .pick-bar {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: 14px;
+      z-index: 45;
+      max-width: 920px;
+      margin: 0 auto;
+      background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 11px 16px;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+    }
+    .pick-bar.visible { display: flex; }
+    .pick-summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .pick-mini { width: 34px; height: 34px; border-radius: 9px; overflow: hidden; flex-shrink: 0; }
+    .pick-mini svg { width: 100%; height: 100%; display: block; }
+    .toast {
+      position: fixed;
+      top: 72px;
+      right: 20px;
+      background: var(--emerald-deep);
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 60;
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge arabic">ن</div>
+        <div>
+          <div class="brand-title">Noor (<span class="arabic">نُور</span>) Showcase</div>
+          <div class="brand-sub">All 9 sections, subsections, icon &amp; splash studio</div>
+        </div>
+      </div>
+      <div class="mode-switch" role="group" aria-label="Showcase backdrop theme">
+        <button class="mode-btn active" data-backdrop="night">Emerald Night</button>
+        <button class="mode-btn" data-backdrop="parchment">Warm Parchment</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">Interactive Walkthrough &amp; Brand Options</div>
+      <h1>Explore every corner of Noor, then choose its icon &amp; launch screen.</h1>
+      <p>
+        Every mobile screen below was captured directly from the live production build of Noor at 390&times;844 phone dimensions. Switch to the Brand Studio to mix and match 5 custom app icons with 5 launch splash screens.
+      </p>
+      <div class="stats">
+        <div class="stat"><strong>9</strong> main sections</div>
+        <div class="stat"><strong>26</strong> live mobile screens</div>
+        <div class="stat"><strong>132</strong> Hisn chapters (267 adhkar)</div>
+        <div class="stat"><strong>4</strong> English Tafsir books</div>
+        <div class="stat"><strong>5</strong> themes &amp; <strong>3</strong> languages</div>
+      </div>
+    </section>
+
+    <div class="main-tabs" role="tablist">
+      <button class="main-tab active" role="tab" data-panel="demo-panel">1. Guided App Demo (26 Screens)</button>
+      <button class="main-tab" role="tab" data-panel="brand-panel">2. Icon &amp; Splash Options (5 &times; 5)</button>
+    </div>
+
+    <!-- PANEL 1: INTERACTIVE APP DEMO -->
+    <section id="demo-panel" class="panel active">
+      <div class="filter-rail" id="filter-rail"></div>
+
+      <div class="stage">
+        <div>
+          <div class="phone-frame">
+            <div class="phone-notch"></div>
+            <div class="phone-screen">
+              <img id="stage-img" alt="Selected Noor app screen" />
+            </div>
+          </div>
+          <div class="phone-counter" id="stage-counter"></div>
+        </div>
+
+        <div class="stage-info">
+          <div class="stage-section-badge" id="stage-badge"></div>
+          <h2 class="stage-title" id="stage-title"></h2>
+          <div class="stage-ar arabic" id="stage-ar"></div>
+          <p class="stage-desc" id="stage-desc"></p>
+          <ul class="feature-list" id="stage-bullets"></ul>
+          <div class="progress-bar"><div class="progress-fill" id="stage-progress"></div></div>
+          <div class="stage-controls">
+            <button class="btn" id="prev-btn">&larr; Previous</button>
+            <button class="btn primary" id="next-btn">Next Screen &rarr;</button>
+            <button class="btn" id="tour-btn">Auto-Tour</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-head">
+        <h2>All Screens Overview</h2>
+        <span id="grid-count">Click any screen to open it in the phone viewer</span>
+      </div>
+      <div class="shots-grid" id="shots-grid"></div>
+    </section>
+
+    <!-- PANEL 2: ICON & SPLASH STUDIO -->
+    <section id="brand-panel" class="panel">
+      <div class="studio-block">
+        <h2>App Icon Options</h2>
+        <p class="studio-sub">
+          Right now, the Android APK still shows the default blue Capacitor icon, and the web manifest icon has rounded corners baked into the square image. Every option below is drawn as a crisp full-bleed vector so it masks cleanly on iPhone, Android circles, and desktop docks.
+        </p>
+
+        <div class="callout-compare">
+          <img src="../../public/icons/icon-512.png" alt="Current web icon" />
+          <img src="../../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Current Android default icon" />
+          <div>
+            <strong style="color:var(--ink);display:block;margin-bottom:2px;">What is installed today (before picking)</strong>
+            Left: current PWA web icon (good crescent motif, rounded corners baked in). Right: current Android launcher icon (Capacitor placeholder logo).
+          </div>
+        </div>
+
+        <div class="icon-grid" id="icon-grid"></div>
+
+        <div class="masks-row">
+          <div class="mask-card">
+            <div class="mask-ios" data-icon-slot></div>
+            <span>iOS App Store Squircle</span>
+          </div>
+          <div class="mask-card">
+            <div class="mask-circle" data-icon-slot></div>
+            <span>Android Adaptive Circle</span>
+          </div>
+          <div class="mask-card">
+            <div class="mask-pwa" data-icon-slot></div>
+            <span>Windows / PWA Tile</span>
+          </div>
+          <div class="mask-card">
+            <div class="mask-mini-dock">
+              <div class="dock-dummy" style="background:linear-gradient(135deg,#3b82f6,#1d4ed8)"></div>
+              <div class="mask-mini" data-icon-slot></div>
+              <div class="dock-dummy" style="background:linear-gradient(135deg,#f59e0b,#b45309)"></div>
+              <div class="dock-dummy" style="background:linear-gradient(135deg,#64748b,#334155)"></div>
+            </div>
+            <span>44px Home-Screen Dock Test</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="studio-block">
+        <h2>Launch Splash Screen Options</h2>
+        <p class="studio-sub">
+          The splash screen appears for ~1 second while Noor opens. Pick any style below to pair it with your chosen app icon, then click <strong>Replay Launch</strong> to feel the opening transition.
+        </p>
+
+        <div class="splash-layout">
+          <div>
+            <div class="splash-list" id="splash-list"></div>
+            <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button class="btn primary" id="replay-splash-btn">Replay Launch Animation</button>
+              <button class="btn" id="adaptive-toggle-btn" style="display:none;">Preview Day / Night Mode</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen" id="splash-live-screen"></div>
+            </div>
+            <div class="phone-counter" id="splash-caption"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="pick-bar" id="pick-bar">
+    <div class="pick-summary">
+      <div class="pick-mini" data-icon-slot></div>
+      <div>
+        <div style="font-weight:700;" id="pick-text">Icon: Crescent Noor &bull; Splash: Emerald Nightfall</div>
+        <div style="font-size:11px;color:var(--ink-muted);">Tell me your favorite pair and I will generate all PNG, Android &amp; iOS assets.</div>
+      </div>
+    </div>
+    <button class="btn accent" id="copy-pick-btn">Copy My Choice</button>
+  </div>
+
+  <div class="toast" id="toast">Copied to clipboard!</div>
+
+  <script>
+    const SCREENS = [
+      {
+        file: "01-prayer-hero.jpg", section: "Prayer", ar: "أوقات الصلاة",
+        title: "Prayer Times Hero & Daily Progress",
+        desc: "Your home screen puts the live countdown to the next prayer, your chosen city, theme toggle, Athan speaker control, and daily Quran resume card front and center.",
+        bullets: [
+          "Works 100% offline using Adhan astronomical math for any city or pinned GPS spot",
+          "Quick jump buttons to Nearby Masjids and the 30-Day Prayer Timetable",
+          "Shows Hijri date and daily Ayat progress with one-tap Read or Listen"
+        ]
+      },
+      {
+        file: "02-prayer-cards.jpg", section: "Prayer", ar: "متابعة الصلوات",
+        title: "Five Prayer Cards & Salah Tracker",
+        desc: "Each obligatory prayer card lets you log your status in a single tap, alongside Sunrise (Shuruq) and Sunnah times like Duha, Midnight, and Last Third.",
+        bullets: [
+          "Track On Time, In Jama'ah, Late, or Missed (Qaza) directly on each card",
+          "Schedules prayer and Adhkar alerts 3 days ahead so tomorrow's Fajr always rings",
+          "Clean Arabic prayer names paired with crisp tabular times"
+        ]
+      },
+      {
+        file: "03-prayer-fasting.jpg", section: "Prayer", ar: "الصيام ورمضان",
+        title: "Ramadan & Fasting Hero Mode",
+        desc: "Switch the top hero card between Salah Focus and Ramadan & Fasting to see Suhoor end (Fajr) and Iftar (Maghrib) countdowns during fasting days.",
+        bullets: [
+          "Instant toggle right above the hero card without leaving Prayer",
+          "Synced directly with the unified Fasting Tracker logs in Calendar",
+          "Quick shortcut banner from Salah Focus shows today's Iftar time"
+        ]
+      },
+      {
+        file: "04-prayer-timetable.jpg", section: "Prayer", ar: "الجدول الشهري",
+        title: "30-Day Prayer Timetable Sheet",
+        desc: "View a full month of calculated prayer times in one scrollable table for planning travel, work shifts, or Ramadan Suhoor and Iftar.",
+        bullets: [
+          "Computed offline for your active calculation method and Madhab",
+          "Highlights today's row clearly inside a mobile-friendly sheet",
+          "Supports CSV or print-friendly review"
+        ]
+      },
+      {
+        file: "05-prayer-masjids.jpg", section: "Prayer", ar: "المساجد القريبة",
+        title: "Nearby Masjids & Home Iqamah Pin",
+        desc: "Find mosques around your location and pin a home masjid with your local Iqamah timings right beside the daily Salah schedule.",
+        bullets: [
+          "Looks up mosques near your active coordinates",
+          "Save personal Iqamah adjustments for your neighborhood masjid",
+          "One-tap directions shortcut for quick navigation"
+        ]
+      },
+      {
+        file: "06-quran-index.jpg", section: "Quran", ar: "القرآن الكريم",
+        title: "Surah Index, Bookmarks & Verse Search",
+        desc: "Browse all 114 surahs, jump straight to favorites like Ayat al-Kursi, Al-Kahf, or Al-Mulk, or search across verses and translations.",
+        bullets: [
+          "Switch between Surahs search and full Verses search with instant local hits",
+          "Resume button remembers your exact last read verse and scroll point",
+          "Shows Juz progress toward your personal Khatmah goal"
+        ]
+      },
+      {
+        file: "07-quran-cards.jpg", section: "Quran", ar: "آيات القراءة",
+        title: "Verse-by-Verse Study Cards",
+        desc: "Read Uthmani Arabic with clear translation, per-verse audio play, repeat-until-stopped loop for memorization, bookmarks, and private notes.",
+        bullets: [
+          "Supports automatic next-surah continuation and Bismillah recitation",
+          "Word-by-Word meanings toggle and hands-free auto-scroll",
+          "Create a shareable Da'wah card straight from any ayah"
+        ]
+      },
+      {
+        file: "08-quran-tafsir.jpg", section: "Quran", ar: "التفسير",
+        title: "Multi-Edition Full English Tafsir",
+        desc: "Read scholar-translated English exegesis alongside Arabic Al-Muyassar inside a tidy scrollable reader panel with offline caching.",
+        bullets: [
+          "4 editions: Al-Mukhtasar (default), Ibn Kathir, Ma'arif al-Qur'an, and Al-Jalalayn",
+          "Switch view between Both, English only, or Arabic only with Copy button",
+          "Every verse opened is saved in IndexedDB for instant offline reuse"
+        ]
+      },
+      {
+        file: "09-quran-mushaf.jpg", section: "Quran", ar: "المصحف الشريف",
+        title: "Continuous 604-Page Mushaf View",
+        desc: "Flip into a flowing, traditional Mushaf reading experience while keeping quick access to Tafsir, audio playback, and page navigation.",
+        bullets: [
+          "Madani 604-page mapping for authentic Juz and page reading",
+          "Tap any verse to reveal translation, Tafsir, or recitation controls",
+          "Calm line spacing scaled for mobile readability"
+        ]
+      },
+      {
+        file: "10-quran-settings.jpg", section: "Quran", ar: "إعدادات المصحف",
+        title: "Reader Settings & Offline Downloads",
+        desc: "Customize Arabic font size, reciter, Hifdh repeat pause, Word-by-Word mode, Auto-Scroll speed, and manage offline audio & text caches.",
+        bullets: [
+          "Download Juz 30 audio or all 114 surah texts for fully offline travel",
+          "Hifdh delay slider pauses 0 to 10 seconds between repeated verses",
+          "Storage breakdown shows exactly how much device cache is used"
+        ]
+      },
+      {
+        file: "11-adhkar-focus.jpg", section: "Adhkar", ar: "أذكار الصباح والمساء",
+        title: "Adhkar Focus Deck & Daily Situations",
+        desc: "Curated Morning, Evening, After Salah, and Before Sleep cards with large thumb-friendly counting, plus 8 Hisn situational strips.",
+        bullets: [
+          "Smart default switches tab by time of day (Morning, Evening, Sleep)",
+          "Includes Arabic, transliteration, English meaning, hadith source, and virtue",
+          "Hybrid audio playback for Quranic verses like Ayat al-Kursi and the 3 Quls"
+        ]
+      },
+      {
+        file: "12-adhkar-library.jpg", section: "Adhkar", ar: "حصن المسلم",
+        title: "Full Hisn al-Muslim Library (132 Chapters)",
+        desc: "The new searchable Library tab holds all 132 chapters and 267 adhkar from Hisn al-Muslim while keeping the curated sections intact.",
+        bullets: [
+          "Lazy-loaded on demand so app startup stays fast",
+          "Search works in English or Arabic (ignores Arabic vowel marks)",
+          "MIT-licensed open dataset with full attribution notice included"
+        ]
+      },
+      {
+        file: "13-adhkar-library-open.jpg", section: "Adhkar", ar: "قراءة الأذكار",
+        title: "Expanded Library Chapter & Counters",
+        desc: "Open any chapter to read Arabic and English side by side, tap to count required repetitions with gentle vibration, or copy the text.",
+        bullets: [
+          "Per-dhikr repeat target built into the large tap button",
+          "One-tap Copy button formats Arabic, English, and repeat count cleanly",
+          "Full-width readable layout verified with zero horizontal overflow at 390px"
+        ]
+      },
+      {
+        file: "14-adhkar-tasbih.jpg", section: "Adhkar", ar: "المسبحة",
+        title: "Digital Tasbih, Custom Presets & Streaks",
+        desc: "Count Subhanallah, Alhamdulillah, Allahu Akbar, or your own custom dhikr presets with eyes-free tapping, gentle sound cues, and streak tracking.",
+        bullets: [
+          "Add and delete custom dhikr phrases with personal target counts",
+          "Tracks lifetime total and daily consecutive streak",
+          "Eyes-free focus mode lets you tap anywhere without looking down"
+        ]
+      },
+      {
+        file: "15-qibla-compass.jpg", section: "Qibla", ar: "القبلة",
+        title: "Qibla Compass & Solar Guidance",
+        desc: "Live compass dial computes the exact great-circle bearing to the Kaaba from your city or pinned coordinates, plus a manual simulator.",
+        bullets: [
+          "Shortest-path smooth rotation crosses 0°/359° without spinning backward",
+          "Solar Qibla guidance offers a sun-bearing backup when sensors wobble",
+          "Shows exact distance to Makkah in kilometers"
+        ]
+      },
+      {
+        file: "16-hijri-calendar.jpg", section: "Calendar", ar: "التقويم الهجري",
+        title: "Hijri Calendar & Islamic Events Export",
+        desc: "Explore the monthly Hijri grid, adjust the local moon-sighting offset, inspect upcoming sacred dates, and export reminders to your phone calendar.",
+        bullets: [
+          "Generates standard .ics calendar files for Ramadan, Eid, Ashura, and Arafah",
+          "Moon-sighting adjustment slider from -2 to +2 days",
+          "Clear dual Hijri and Gregorian date display"
+        ]
+      },
+      {
+        file: "17-fasting-tracker.jpg", section: "Calendar", ar: "سجل الصيام",
+        title: "Unified Fasting Tracker & Daily Notes",
+        desc: "Log Ramadan, Shawwal 6, Monday/Thursday Sunnah, White Days, and Qaza make-up fasts, complete with optional private daily notes.",
+        bullets: [
+          "Unified local store keeps Prayer hero mode and Calendar counts in sync",
+          "Records short personal notes per day (e.g., travel, recovery, intention)",
+          "Progress rings summarize completed vs remaining fasts"
+        ]
+      },
+      {
+        file: "18-zakat-mal.jpg", section: "Zakat", ar: "حاسبة الزكاة",
+        title: "Zakat al-Mal Calculator & Payout Log",
+        desc: "Calculate annual 2.5% Zakat with zero-key live gold and silver spot rates, multi-karat jewelry purity, Hawl reminders, and partial payout logs.",
+        bullets: [
+          "Supports 24K, 22K, 21K, and 18K gold weights across major currencies",
+          "Record partial charity distributions to see remaining balance due",
+          "Saves historical snapshots and includes a Print Summary view"
+        ]
+      },
+      {
+        file: "19-zakat-fitr.jpg", section: "Zakat", ar: "زكاة الفطر والفدية",
+        title: "Zakat al-Fitr (Fitrana) & Fidyah",
+        desc: "Quick household calculator for end-of-Ramadan Fitrana and missed-fast Fidyah amounts using regional default rates you can edit freely.",
+        bullets: [
+          "Multiply instantly by household members or missed days",
+          "Adjust per-person amount to match your local masjid announcement",
+          "Updates live in your chosen currency"
+        ]
+      },
+      {
+        file: "20-card-studio.jpg", section: "Cards", ar: "بطاقات الدعوة",
+        title: "Islamic Da'wah Card Studio",
+        desc: "Turn any Quran verse into a share-ready graphic rendered offline on Canvas 2D with geometric overlays, custom backgrounds, and crisp Arabic.",
+        bullets: [
+          "Built-in Surah/Ayah picker plus 16:9 Wallpaper, 1:1 Post, and 9:16 Story sizes",
+          "Vector overlays: 8-Point Stars, Mihrab Arch, or Minimal Clean",
+          "Upload a device-only photo with adjustable dark scrim and text sliders"
+        ]
+      },
+      {
+        file: "21-card-meme.jpg", section: "Cards", ar: "صانع الميمز",
+        title: "Clean Islamic Meme & Sticker Mode",
+        desc: "Switch layouts to craft lighthearted, wholesome Ramadan and masjid-life graphics with classic captions, decorative stickers, and random prompts.",
+        bullets: [
+          "Multiple meme frame layouts with readable bold caption presets",
+          "Corner, side, or bottom sticker bars with tasteful Islamic motifs",
+          "All image processing stays privately on your device"
+        ]
+      },
+      {
+        file: "22-media-hub.jpg", section: "Media", ar: "المحتوى المرئي",
+        title: "Islamic Media Hub & Quran Radio",
+        desc: "Browse curated lectures, tafseer, documentaries, nasheeds, and kids picks, stream direct MP3 Quran radio, or save your own YouTube links.",
+        bullets: [
+          "Direct Quran Audio Radio strip with offline-ready MP3 options",
+          "Series grouping, Watched status toggles, and Favorites filter",
+          "Personal Library auto-fills YouTube titles with manual fallback"
+        ]
+      },
+      {
+        file: "23-ibadah-focus.jpg", section: "Focus", ar: "وضع التركيز",
+        title: "Ibadah Focus Lock & Ambient Sound",
+        desc: "Enter a distraction-free worship timer for Quran revision, Tahajjud, or Dhikr with gentle ambient audio and an optional exit PIN lock.",
+        bullets: [
+          "Choose Pure Silence, Soft Rain, or a 5-minute Dhikr Chime",
+          "Optional PIN guard helps keep study sessions uninterrupted",
+          "Keeps the phone screen awake automatically during active sessions"
+        ]
+      },
+      {
+        file: "24-settings-location.jpg", section: "Settings", ar: "الموقع والإعدادات",
+        title: "Country/City Search & Exact Map Pinning",
+        desc: "Pick from expanded global countries and cities, use live GPS, or paste exact coordinates or a Google Maps link for pinpoint prayer times.",
+        bullets: [
+          "Save multiple favorite locations (e.g., Home, Work, Travel)",
+          "Full tabs for Location, Calculation, Theme/Offsets, Alarms, and Backup",
+          "Includes JSON export/import for all worship logs, notes, and bookmarks"
+        ]
+      },
+      {
+        file: "25-settings-themes.jpg", section: "Settings", ar: "المظهر واللغة",
+        title: "5 Themes, 3 Languages & Large Text",
+        desc: "Choose between Emerald Night, OLED Black, Warm Dark, Light, and Warm Light, enable Auto Sunrise/Maghrib switching, or switch language.",
+        bullets: [
+          "English (LTR), Arabic (full RTL flip), and French (LTR) localization",
+          "Senior Large-Text Mode scales typography across the entire app",
+          "Auto-Sun gently pairs Warm Light with Sepia or Light with Emerald Night"
+        ]
+      },
+      {
+        file: "26-theme-warm-light.jpg", section: "Settings", ar: "الوضع الفاتح الدافئ",
+        title: "Warm Light Ivory Parchment Theme",
+        desc: "See the Prayer screen transformed into warm ivory parchment with espresso ink and subtle brass-emerald accents for calm daytime reading.",
+        bullets: [
+          "Easier on the eyes than harsh pure-white screens outdoors",
+          "Consistent contrast across Prayer, Quran, Tafsir, Adhkar, and Settings",
+          "Preserves dark surfaces where needed for media video contrast"
+        ]
+      }
+    ];
+
+    const ICONS = [
+      {
+        id: "crescent-noor",
+        name: "Crescent Noor",
+        tag: "Signature Emerald & Gold",
+        note: "Refined full-bleed evolution of the current web icon with interlocking octagram lines and a crisp gold crescent.",
+        svg: `<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="cnBg" cx="50%" cy="46%" r="65%">
+              <stop offset="0%" stop-color="#0d5f49"/>
+              <stop offset="65%" stop-color="#063327"/>
+              <stop offset="100%" stop-color="#031a14"/>
+            </radialGradient>
+            <linearGradient id="cnGold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fae19c"/>
+              <stop offset="55%" stop-color="#d8a846"/>
+              <stop offset="100%" stop-color="#a87920"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" fill="url(#cnBg)"/>
+          <rect x="108" y="108" width="296" height="296" rx="14" fill="none" stroke="#1e8e6e" stroke-opacity="0.45" stroke-width="10"/>
+          <rect x="108" y="108" width="296" height="296" rx="14" fill="none" stroke="#1e8e6e" stroke-opacity="0.45" stroke-width="10" transform="rotate(45 256 256)"/>
+          <path d="M276 138a122 122 0 1 0 92 200a98 98 0 1 1 -92 -200Z" fill="url(#cnGold)"/>
+          <g transform="translate(314 214)">
+            <rect x="-26" y="-26" width="52" height="52" rx="4" fill="url(#cnGold)"/>
+            <rect x="-26" y="-26" width="52" height="52" rx="4" fill="url(#cnGold)" transform="rotate(45)"/>
+          </g>
+        </svg>`
+      },
+      {
+        id: "noon-calligraphy",
+        name: "Noon Calligraphy",
+        tag: "Minimal Arabic ن",
+        note: "Matches the ن badge inside Noor's header using Amiri calligraphic letterform with a gold diamond nuqta.",
+        svg: `<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="ncBg" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0b5c46"/>
+              <stop offset="100%" stop-color="#04241c"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" fill="url(#ncBg)"/>
+          <circle cx="256" cy="256" r="192" fill="none" stroke="#d4a84b" stroke-opacity="0.28" stroke-width="5"/>
+          <circle cx="256" cy="256" r="176" fill="none" stroke="#d4a84b" stroke-opacity="0.14" stroke-width="2"/>
+          <path d="M356 206 C364 236 370 264 366 292 C359 348 310 388 242 388 C168 388 124 342 128 282 C131 246 144 218 162 192 C169 182 178 184 176 196 C168 226 164 248 166 270 C170 318 202 346 250 344 C296 342 331 312 334 268 C335 250 331 232 325 216 C321 206 328 198 338 198 C347 198 353 200 356 206 Z" fill="#f9f2e1"/>
+          <rect x="234" y="138" width="44" height="44" rx="5" fill="#e5b853" transform="rotate(45 256 160)"/>
+        </svg>`
+      },
+      {
+        id: "mihrab-dawn",
+        name: "Mihrab Dawn",
+        tag: "Warm Light Parchment",
+        note: "Inspired by the Warm Light theme. Ivory stone archway opening to a calm emerald sanctuary and golden dawn sun.",
+        svg: `<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="mdBg" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#fcf7ec"/>
+              <stop offset="100%" stop-color="#ece0c8"/>
+            </linearGradient>
+            <linearGradient id="mdArch" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#0b6149"/>
+              <stop offset="100%" stop-color="#04291f"/>
+            </linearGradient>
+            <radialGradient id="mdSun" cx="50%" cy="62%" r="48%">
+              <stop offset="0%" stop-color="#fde69a"/>
+              <stop offset="60%" stop-color="#dda944"/>
+              <stop offset="100%" stop-color="#c38b23" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="512" height="512" fill="url(#mdBg)"/>
+          <path d="M104 424V242c0-78 66-132 152-162c86 30 152 84 152 162v182Z" fill="none" stroke="#c39738" stroke-opacity="0.45" stroke-width="8"/>
+          <path d="M132 424V250c0-66 56-112 124-138c68 26 124 72 124 138v174Z" fill="url(#mdArch)"/>
+          <circle cx="256" cy="300" r="102" fill="url(#mdSun)" opacity="0.55"/>
+          <path d="M196 346a60 60 0 0 1 120 0Z" fill="#f3c969"/>
+          <line x1="166" y1="346" x2="346" y2="346" stroke="#f3c969" stroke-width="6" stroke-linecap="round"/>
+          <rect x="242" y="190" width="28" height="28" rx="3" fill="#f3c969" transform="rotate(45 256 204)"/>
+        </svg>`
+      },
+      {
+        id: "lantern-light",
+        name: "Lantern of Light",
+        tag: "Geometric Fanous",
+        note: "Literal emblem for Noor (Light). A faceted brass lantern casting warm glow against midnight obsidian-emerald.",
+        svg: `<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="llBg" cx="50%" cy="54%" r="60%">
+              <stop offset="0%" stop-color="#144d3c"/>
+              <stop offset="55%" stop-color="#061d17"/>
+              <stop offset="100%" stop-color="#030d0a"/>
+            </radialGradient>
+            <radialGradient id="llGlow" cx="50%" cy="52%" r="48%">
+              <stop offset="0%" stop-color="#fff0b8"/>
+              <stop offset="55%" stop-color="#e3ad45" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#e3ad45" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="512" height="512" fill="url(#llBg)"/>
+          <circle cx="256" cy="276" r="145" fill="url(#llGlow)" opacity="0.5"/>
+          <line x1="256" y1="68" x2="256" y2="124" stroke="#dfb04f" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="256" cy="112" r="16" fill="none" stroke="#dfb04f" stroke-width="9"/>
+          <path d="M196 184L256 128L316 184Z" fill="#d9a541"/>
+          <path d="M174 184H338L312 360H200Z" fill="#183f33" stroke="#e4b656" stroke-width="10" stroke-linejoin="round"/>
+          <path d="M256 206c30 34 40 60 40 82a40 40 0 0 1-80 0c0-22 10-48 40-82Z" fill="#ffe79e"/>
+          <path d="M256 238c14 17 19 30 19 42a19 19 0 0 1-38 0c0-12 5-25 19-42Z" fill="#fffaf0"/>
+          <path d="M188 360H324L304 404H208Z" fill="#d9a541"/>
+        </svg>`
+      },
+      {
+        id: "rub-el-hizb",
+        name: "Rub el Hizb Compass",
+        tag: "Ultra-Clean Qibla Mark",
+        note: "Flat Swiss-minimal Quranic star with a centered Qibla diamond needle on OLED slate. Crispest on monochrome launchers.",
+        svg: `<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+          <rect width="512" height="512" fill="#04110f"/>
+          <g transform="translate(256 256)">
+            <rect x="-126" y="-126" width="252" height="252" rx="18" fill="none" stroke="#10b981" stroke-width="22"/>
+            <rect x="-126" y="-126" width="252" height="252" rx="18" fill="none" stroke="#10b981" stroke-width="22" transform="rotate(45)"/>
+            <circle cx="0" cy="0" r="88" fill="#052e23"/>
+            <polygon points="0,-68 24,0 0,68 -24,0" fill="#e5b853"/>
+            <polygon points="0,0 24,0 0,68 -24,0" fill="#f3efe4" opacity="0.28"/>
+            <circle cx="0" cy="0" r="10" fill="#04110f"/>
+          </g>
+        </svg>`
+      }
+    ];
+
+    const SPLASHES = [
+      {
+        id: "emerald-nightfall",
+        name: "Emerald Nightfall",
+        note: "Matches the default Emerald Night theme with a soft radial glow and gold typography.",
+        bg: "linear-gradient(175deg, #062b21 0%, #041712 58%, #020807 100%)",
+        text: "#f4efe4",
+        accent: "#dfb04f",
+        glow: "rgba(16, 185, 129, 0.25)",
+        footer: "Prayer · Quran · Adhkar · Qibla",
+        topNote: "",
+        arch: false
+      },
+      {
+        id: "ivory-dawn",
+        name: "Ivory Dawn",
+        note: "Calm Warm Light parchment opening with deep espresso ink. Feels like opening a printed Mushaf.",
+        bg: "linear-gradient(175deg, #fcf8ef 0%, #f5ecdc 65%, #e8dcc4 100%)",
+        text: "#231a12",
+        accent: "#065f46",
+        glow: "rgba(212, 168, 75, 0.25)",
+        footer: "Muslim Daily Companion",
+        topNote: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+        arch: false
+      },
+      {
+        id: "quiet-oled",
+        name: "Quiet OLED",
+        note: "True pitch-black zero-glare splash designed for checking Fajr times before dawn.",
+        bg: "#000000",
+        text: "#d6d1c4",
+        accent: "#c99b3b",
+        glow: "rgba(201, 155, 59, 0.12)",
+        footer: "Offline-First",
+        topNote: "",
+        arch: false
+      },
+      {
+        id: "golden-archway",
+        name: "Golden Archway",
+        note: "Editorial double-line brass mihrab border framing your icon and Bismillah calligraphy.",
+        bg: "linear-gradient(180deg, #073226 0%, #041f18 100%)",
+        text: "#f7f1e3",
+        accent: "#e3b654",
+        glow: "rgba(227, 182, 84, 0.22)",
+        footer: "Quran · Prayer · Zakat · Adhkar",
+        topNote: "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+        arch: true
+      },
+      {
+        id: "adaptive-system",
+        name: "Adaptive Auto-Theme",
+        note: "Follows your phone's light or dark system setting automatically for zero flash on launch.",
+        bg: "adaptive",
+        text: "#f4efe4",
+        accent: "#10b981",
+        glow: "rgba(16, 185, 129, 0.18)",
+        footer: "Syncs With System Theme",
+        topNote: "",
+        arch: false
+      }
+    ];
+
+    // State
+    let activeSection = "All";
+    let filteredScreens = [...SCREENS];
+    let currentIdx = 0;
+    let tourTimer = null;
+    let selectedIconId = ICONS[0].id;
+    let selectedSplashId = SPLASHES[0].id;
+    let adaptivePreview = "night";
+
+    // Backdrop toggle
+    document.querySelectorAll("[data-backdrop]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.documentElement.setAttribute("data-mode", btn.dataset.backdrop);
+        document.querySelectorAll("[data-backdrop]").forEach(b => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    // Main panel tabs
+    document.querySelectorAll(".main-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".main-tab").forEach(b => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === btn.dataset.panel));
+        document.getElementById("pick-bar").classList.toggle("visible", btn.dataset.panel === "brand-panel");
+      });
+    });
+
+    // Build section filter rail
+    const sections = ["All", ...new Set(SCREENS.map(s => s.section))];
+    const rail = document.getElementById("filter-rail");
+    sections.forEach(sec => {
+      const b = document.createElement("button");
+      b.className = "pill" + (sec === "All" ? " active" : "");
+      b.textContent = sec === "All" ? `All (${SCREENS.length})` : sec;
+      b.addEventListener("click", () => {
+        activeSection = sec;
+        filteredScreens = sec === "All" ? [...SCREENS] : SCREENS.filter(s => s.section === sec);
+        currentIdx = 0;
+        rail.querySelectorAll(".pill").forEach(p => p.classList.toggle("active", p === b));
+        renderStage();
+        renderGrid();
+      });
+      rail.appendChild(b);
+    });
+
+    function renderStage() {
+      const item = filteredScreens[currentIdx];
+      document.getElementById("stage-img").src = `shots/${item.file}`;
+      document.getElementById("stage-img").alt = item.title;
+      document.getElementById("stage-badge").textContent = `${item.section} • ${currentIdx + 1} of ${filteredScreens.length}`;
+      document.getElementById("stage-counter").textContent = `390 × 844 Mobile View (${item.file})`;
+      document.getElementById("stage-title").textContent = item.title;
+      document.getElementById("stage-ar").textContent = item.ar;
+      document.getElementById("stage-desc").textContent = item.desc;
+      document.getElementById("stage-bullets").innerHTML = item.bullets.map(t => `<li>${t}</li>`).join("");
+      const pct = ((currentIdx + 1) / filteredScreens.length) * 100;
+      document.getElementById("stage-progress").style.width = `${pct}%`;
+
+      document.querySelectorAll(".shot-card").forEach((c, i) => c.classList.toggle("active", i === currentIdx));
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById("shots-grid");
+      document.getElementById("grid-count").textContent = `Showing ${filteredScreens.length} screen${filteredScreens.length === 1 ? "" : "s"} — click any card to preview`;
+      grid.innerHTML = filteredScreens.map((s, i) => `
+        <button class="shot-card ${i === currentIdx ? "active" : ""}" data-idx="${i}">
+          <img class="shot-thumb" src="shots/${s.file}" alt="${s.title}" loading="lazy" />
+          <div class="shot-meta">
+            <div class="shot-cat">${s.section}</div>
+            <div class="shot-title">${s.title}</div>
+          </div>
+        </button>
+      `).join("");
+      grid.querySelectorAll(".shot-card").forEach(card => {
+        card.addEventListener("click", () => {
+          currentIdx = Number(card.dataset.idx);
+          renderStage();
+          document.querySelector(".stage").scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    }
+
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      currentIdx = (currentIdx - 1 + filteredScreens.length) % filteredScreens.length;
+      renderStage();
+    });
+    document.getElementById("next-btn").addEventListener("click", () => {
+      currentIdx = (currentIdx + 1) % filteredScreens.length;
+      renderStage();
+    });
+    document.getElementById("tour-btn").addEventListener("click", (e) => {
+      if (tourTimer) {
+        clearInterval(tourTimer);
+        tourTimer = null;
+        e.target.textContent = "Auto-Tour";
+      } else {
+        e.target.textContent = "Pause Tour";
+        tourTimer = setInterval(() => {
+          currentIdx = (currentIdx + 1) % filteredScreens.length;
+          renderStage();
+        }, 3200);
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!document.getElementById("demo-panel").classList.contains("active")) return;
+      if (e.key === "ArrowRight") { currentIdx = (currentIdx + 1) % filteredScreens.length; renderStage(); }
+      if (e.key === "ArrowLeft") { currentIdx = (currentIdx - 1 + filteredScreens.length) % filteredScreens.length; renderStage(); }
+    });
+
+    // Brand Studio rendering
+    function getSelectedIcon() { return ICONS.find(i => i.id === selectedIconId); }
+    function getSelectedSplash() { return SPLASHES.find(s => s.id === selectedSplashId); }
+
+    function buildSplashMarkup(splash, iconSvg, isMini = false) {
+      let bg = splash.bg;
+      let text = splash.text;
+      let accent = splash.accent;
+      let glow = splash.glow;
+      if (splash.bg === "adaptive") {
+        if (adaptivePreview === "day") {
+          bg = "#faf4e8"; text = "#231a12"; accent = "#065f46"; glow = "rgba(6, 95, 70, 0.14)";
+        } else {
+          bg = "#051310"; text = "#f4efe4"; accent = "#10b981"; glow = "rgba(16, 185, 129, 0.22)";
+        }
+      }
+      const pad = isMini ? "18px 10px 14px" : "56px 24px 38px";
+      const iconSz = isMini ? "42px" : "96px";
+      const iconRad = isMini ? "10px" : "22px";
+      const arSz = isMini ? "16px" : "40px";
+      const enSz = isMini ? "9px" : "20px";
+      const footSz = isMini ? "6px" : "10.5px";
+      const topSz = isMini ? "7px" : "13px";
+      return `
+        <div class="splash-stage" style="background:${bg};color:${text};padding:${pad};">
+          <div class="splash-glow" style="background:${glow};"></div>
+          ${splash.arch ? `<div class="splash-arch-frame" style="${isMini ? "inset:7px;border-radius:42px 42px 8px 8px;" : ""}"></div>` : ""}
+          <div class="arabic" style="position:relative;z-index:2;font-size:${topSz};color:${accent};opacity:0.88;min-height:1em;">${splash.topNote}</div>
+          <div style="display:flex;flex-direction:column;align-items:center;gap:${isMini ? "8px" : "18px"};position:relative;z-index:2;">
+            <div class="splash-icon-slot" style="width:${iconSz};height:${iconSz};border-radius:${iconRad};">${iconSvg}</div>
+            <div class="splash-wordmark">
+              <span class="arabic ar" style="font-size:${arSz};color:${accent};">نُور</span>
+              <span class="en" style="font-size:${enSz};">Noor</span>
+            </div>
+          </div>
+          <div class="splash-footer" style="font-size:${footSz};">${splash.footer}</div>
+        </div>`;
+    }
+
+    function renderBrandStudio(replay = false) {
+      const icon = getSelectedIcon();
+      const splash = getSelectedSplash();
+
+      const iconGrid = document.getElementById("icon-grid");
+      iconGrid.innerHTML = ICONS.map(ic => `
+        <button class="icon-option ${ic.id === selectedIconId ? "selected" : ""}" data-id="${ic.id}">
+          <div class="icon-preview-box">${ic.svg}</div>
+          <div class="icon-name">${ic.name}</div>
+          <div class="icon-tag">${ic.tag}</div>
+          <div class="icon-note">${ic.note}</div>
+        </button>
+      `).join("");
+      iconGrid.querySelectorAll(".icon-option").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedIconId = btn.dataset.id;
+          renderBrandStudio(true);
+        });
+      });
+
+      document.querySelectorAll("[data-icon-slot]").forEach(el => {
+        el.innerHTML = icon.svg;
+      });
+
+      const splashList = document.getElementById("splash-list");
+      splashList.innerHTML = SPLASHES.map(sp => `
+        <button class="splash-option ${sp.id === selectedSplashId ? "selected" : ""}" data-id="${sp.id}">
+          <div class="splash-mini-wrap">${buildSplashMarkup(sp, icon.svg, true)}</div>
+          <div class="splash-name">${sp.name}</div>
+          <div class="splash-note">${sp.note}</div>
+        </button>
+      `).join("");
+      splashList.querySelectorAll(".splash-option").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedSplashId = btn.dataset.id;
+          renderBrandStudio(true);
+        });
+      });
+
+      const live = document.getElementById("splash-live-screen");
+      live.innerHTML = buildSplashMarkup(splash, icon.svg, false);
+      if (replay) {
+        const inner = live.querySelector(".splash-stage");
+        void inner.offsetWidth;
+        inner.classList.add("animating");
+      }
+
+      const adaptiveBtn = document.getElementById("adaptive-toggle-btn");
+      adaptiveBtn.style.display = splash.id === "adaptive-system" ? "inline-flex" : "none";
+      adaptiveBtn.textContent = adaptivePreview === "night" ? "Preview Day Splash" : "Preview Night Splash";
+
+      document.getElementById("splash-caption").textContent = `${icon.name} + ${splash.name}`;
+      document.getElementById("pick-text").textContent = `Icon: ${icon.name}  •  Splash: ${splash.name}`;
+    }
+
+    document.getElementById("replay-splash-btn").addEventListener("click", () => renderBrandStudio(true));
+    document.getElementById("adaptive-toggle-btn").addEventListener("click", () => {
+      adaptivePreview = adaptivePreview === "night" ? "day" : "night";
+      renderBrandStudio(true);
+    });
+
+    document.getElementById("copy-pick-btn").addEventListener("click", async () => {
+      const icon = getSelectedIcon();
+      const splash = getSelectedSplash();
+      const msg = `Icon: ${icon.name} (${icon.id}) | Splash: ${splash.name} (${splash.id})`;
+      const toast = document.getElementById("toast");
+      try {
+        await navigator.clipboard.writeText(msg);
+        toast.textContent = `Copied: ${msg}`;
+      } catch {
+        toast.textContent = msg;
+      }
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 2600);
+    });
+
+    renderStage();
+    renderGrid();
+    renderBrandStudio(false);
+  </script>
+</body>
+</html>
