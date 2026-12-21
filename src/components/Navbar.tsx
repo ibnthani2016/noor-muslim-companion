@@ -50,14 +50,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-xl border-b border-emerald-900/40 px-3.5 sm:px-4 pb-2.5 safe-area-pt shadow-md shadow-black/30">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
         {/* Brand */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 text-white font-bold text-lg sm:text-xl shrink-0">
             <span className="font-serif">ن</span>
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="font-bold text-base sm:text-lg text-white tracking-tight">{t.appName}</h1>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
+          <div className="min-w-0 overflow-hidden">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="font-bold text-base sm:text-lg text-white tracking-tight truncate">{t.appName}</h1>
+              <span className="hidden sm:inline-flex shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/20">
                 نُور
               </span>
             </div>
@@ -68,15 +68,15 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Location badge */}
           <button
             onClick={onOpenSettings}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] rounded-full bg-slate-800/80 hover:bg-slate-800 text-xs text-slate-200 hover:text-white border border-slate-700/60 active:scale-95 transition shadow-sm"
+            className="flex items-center gap-1 px-2.5 sm:px-3 min-h-[38px] rounded-full bg-slate-800/80 hover:bg-slate-800 text-xs text-slate-200 hover:text-white border border-slate-700/60 active:scale-95 transition shadow-sm"
             title="Change City & Calculation Authority"
           >
             <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate max-w-[78px] sm:max-w-[140px] font-medium">{location.city}</span>
+            <span className="truncate max-w-[66px] sm:max-w-[140px] font-medium">{location.city}</span>
           </button>
 
           {/* Screen Wake Lock Toggle (Keep Screen On while reading/praying) */}

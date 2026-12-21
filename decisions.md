@@ -877,3 +877,17 @@ Android still carried the default blue Capacitor placeholder launcher icon and w
 
 #### Verification
 - Visually inspected `icon-512.png`, `icon-maskable-512.png`, `ic_launcher_foreground.png`, and `drawable-port-xxhdpi/splash.png`; verified `npm test`, `npm run build`, and `npx cap sync`.
+
+### [DEC-031] Raise app readability floor and splash screen lettering (2026-12-21)
+
+#### Context
+The user reported that lettering felt small across both the app screens (where 235 places used hardcoded `9px`/`10px`/`11px` utility classes that bypassed `html { font-size }` and Senior Large-Text Mode) and the Emerald Nightfall splash screen.
+
+#### Decision
+- Raised root font size in [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css) to `106.25%` (`17px` default) and overrode `.text-[9px]`, `.text-[10px]` (`0.72rem`), and `.text-[11px]` (`0.78rem`) into scalable `rem` units so every label scales cleanly in both standard mode and Senior Large-Text Mode (`118.75%`, `19px`).
+- Hardened [`src/components/Navbar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/Navbar.tsx) mobile layout (`flex-1 overflow-hidden` on brand, `shrink-0` on action buttons, hide `نُور` pill below `sm`, tighten city pill width) to prevent header overlap in Large-Text Mode at 390px.
+- Regenerated all 14 Android and iOS splash PNGs with noticeably larger `نُور`, `NOOR`, and footer lettering (`minDim * 0.175` Arabic, `0.078` English, `0.037` footer at higher contrast).
+- Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v11`.
+
+#### Verification
+- ESLint on `Navbar.tsx` clean (0 errors, 0 warnings); `npm test` 38/38 passed; `npm run build` and `npx cap sync` clean; headless Edge 390x844 verified `htmlFs=17px` (`text-[11px]=13.26px`) and Large-Text `htmlFs=19px` (`text-[11px]=14.82px`) with `overflow: false` across Prayer, Quran, Adhkar, and Qibla; visually inspected updated splash and both mobile screenshots.

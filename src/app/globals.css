@@ -6,6 +6,7 @@
 
 /* Mobile-Native Platform Baseline */
 html {
+  font-size: 106.25%;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
@@ -533,6 +534,17 @@ a,
 [data-theme="dawn-light"] .preserve-dark .text-emerald-100,
 [data-theme="warm-light"] .preserve-dark .text-emerald-100 {
   color: #d1fae5 !important;
+}
+
+/* Readability floor: lift hardcoded sub-12px labels into scalable rem units */
+.text-\[9px\],
+.text-\[10px\] {
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.text-\[11px\] {
+  font-size: 0.78rem;
+  line-height: 1.4;
 }
 
 /* Senior / Large-Text Accessibility Mode (scales root rem + ensures comfortable touch targets) */
