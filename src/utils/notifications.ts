@@ -1,6 +1,7 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Capacitor } from "@capacitor/core";
 import type { AthanVoiceId, PrayerTimeItem } from "@/types";
+import { getAthanVoiceMeta, playSoftOfflineChime } from "@/utils/athanAudio";
 
 export interface NotificationSettings {
   enabled: boolean;
@@ -57,26 +58,98 @@ const FUTURE_PRAYER_META = [
   { id: "isha", name: "Isha", arabic: "\u0627\u0644\u0639\u0634\u0627\u0621" },
 ] as const;
 
+const LEGACY_CHANNEL_ID = "prayer_athan_channel";
+const REMINDER_CHANNEL_ID = "noor_adhkar_reminders_v2";
+const TEST_ATHAN_NOTIFICATION_ID = 99999;
+
+const ATHAN_CHANNEL_MAP: Record<
+  AthanVoiceId,
+  { id: string; name: string; sound: string; iosSound: string; importance: 4 | 5 }
+> = {
+  makkah: {
+    id: "noor_athan_makkah_v2",
+    name: "Athan (Makkah)",
+    sound: "athan_makkah.mp3",
+    iosSound: "athan.wav",
+    importance: 5,
+  },
+  madinah: {
+    id: "noor_athan_madinah_v2",
+    name: "Athan (Madinah)",
+    sound: "athan_madinah.mp3",
+    iosSound: "athan.wav",
+    importance: 5,
+  },
+  aqsa: {
+    id: "noor_athan_aqsa_v2",
+    name: "Athan (Al-Aqsa)",
+    sound: "athan_aqsa.mp3",
+    iosSound: "athan.wav",
+    importance: 5,
+  },
+  chime: {
+    id: "noor_athan_chime_v2",
+    name: "Athan (Gentle Chime)",
+    sound: "athan.wav",
+    iosSound: "athan.wav",
+    importance: 4,
+  },
+};
+
+export function isNativeNotificationPlatform(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+function getAthanChannel(voiceId: AthanVoiceId = "makkah") {
+  return ATHAN_CHANNEL_MAP[voiceId] || ATHAN_CHANNEL_MAP.makkah;
+}
+
+function getNotificationSound(voiceId: AthanVoiceId = "makkah"): string {
+  const ch = getAthanChannel(voiceId);
+  return Capacitor.getPlatform() === "ios" ? ch.iosSound : ch.sound;
+}
+
 function clearWebTimers() {
   activeWebTimers.forEach((t) => clearTimeout(t));
   activeWebTimers = [];
 }
 
-async function ensureAndroidNotificationChannel() {
+async function ensureAndroidNotificationChannels() {
   if (androidChannelReady || Capacitor.getPlatform() !== "android") return;
   try {
+    // Remove old chime-only channel so Android picks up the new real Athan voice channels.
+    try {
+      await LocalNotifications.deleteChannel({ id: LEGACY_CHANNEL_ID });
+    } catch {
+      // Ignore if legacy channel never existed
+    }
+
+    for (const ch of Object.values(ATHAN_CHANNEL_MAP)) {
+      await LocalNotifications.createChannel({
+        id: ch.id,
+        name: ch.name,
+        description: "Exact prayer time call to prayer with selected Muezzin audio.",
+        importance: ch.importance,
+        visibility: 1,
+        sound: ch.sound,
+        vibration: true,
+        lights: true,
+        lightColor: "#10B981",
+      });
+    }
+
     await LocalNotifications.createChannel({
-      id: "prayer_athan_channel",
-      name: "Prayer Times & Adhkar",
-      description: "Daily prayer time reminders and Morning/Evening Adhkar notifications.",
-      importance: 4,
+      id: REMINDER_CHANNEL_ID,
+      name: "Adhkar & Pre-Prayer Reminders",
+      description: "Quiet reminders before Salah and for Morning/Evening Adhkar.",
+      importance: 3,
       visibility: 1,
-      sound: "athan.wav",
       vibration: true,
     });
+
     androidChannelReady = true;
   } catch (e) {
-    console.warn("Failed to create Android notification channel:", e);
+    console.warn("Failed to create Android notification channels:", e);
   }
 }
 
@@ -84,8 +157,9 @@ async function cancelPendingNativeNotifications() {
   if (!Capacitor.isNativePlatform()) return;
   try {
     const pending = await LocalNotifications.getPending();
-    if (pending.notifications.length > 0) {
-      await LocalNotifications.cancel({ notifications: pending.notifications });
+    const toCancel = pending.notifications.filter((n) => n.id !== TEST_ATHAN_NOTIFICATION_ID);
+    if (toCancel.length > 0) {
+      await LocalNotifications.cancel({ notifications: toCancel });
     }
   } catch (e) {
     console.warn("Failed to cancel pending native notifications:", e);
@@ -262,8 +336,12 @@ export async function schedulePrayerNotifications(
 
   if (Capacitor.isNativePlatform()) {
     try {
-      await ensureAndroidNotificationChannel();
+      await ensureAndroidNotificationChannels();
       await cancelPendingNativeNotifications();
+
+      const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+      const athanChannel = getAthanChannel(voiceId);
+      const athanSound = getNotificationSound(voiceId);
 
       if (eventsToSchedule.length > 0) {
         await LocalNotifications.schedule({
@@ -271,10 +349,12 @@ export async function schedulePrayerNotifications(
             id: ev.id,
             title: ev.title,
             body: ev.body,
-            schedule: { at: ev.at },
-            sound: ev.playSound ? "athan.wav" : undefined,
+            // allowWhileIdle forces setExactAndAllowWhileIdle so Doze does not swallow Fajr.
+            schedule: { at: ev.at, allowWhileIdle: true },
+            sound: ev.playSound ? athanSound : undefined,
             smallIcon: "ic_stat_name",
-            channelId: "prayer_athan_channel",
+            iconColor: "#10B981",
+            channelId: ev.playSound ? athanChannel.id : REMINDER_CHANNEL_ID,
           })),
         });
       }
@@ -283,16 +363,80 @@ export async function schedulePrayerNotifications(
     }
   } else if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
     // Schedule in-session Web Notifications for open browser/PWA tabs
+    const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
     for (const ev of eventsToSchedule) {
       const delayMs = ev.at.getTime() - now.getTime();
       if (delayMs > 0 && delayMs <= 24 * 60 * 60 * 1000) {
         const timer = setTimeout(() => {
           showWebNotification(ev.title, ev.body);
+          if (ev.playSound && isAudioEnabled) {
+            playWebAthanAudio(voiceId);
+          }
         }, delayMs);
         activeWebTimers.push(timer);
       }
     }
   }
+}
+
+export function playWebAthanAudio(voiceId: AthanVoiceId = "makkah") {
+  if (typeof window === "undefined") return;
+  const voice = getAthanVoiceMeta(voiceId);
+  if (!voice.url) {
+    playSoftOfflineChime();
+    return;
+  }
+  try {
+    const audio = new Audio(voice.url);
+    audio.play().catch(() => {
+      playSoftOfflineChime();
+    });
+  } catch {
+    playSoftOfflineChime();
+  }
+}
+
+export async function scheduleTestAthanNotification(
+  voiceId: AthanVoiceId = "makkah",
+  cityName: string = "your city",
+  delaySeconds: number = 10
+): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const granted = await requestNotificationPermissions();
+      if (!granted) return false;
+      await ensureAndroidNotificationChannels();
+      const ch = getAthanChannel(voiceId);
+      const fireAt = new Date(Date.now() + delaySeconds * 1000);
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: TEST_ATHAN_NOTIFICATION_ID,
+            title: `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+            body: `Testing prayer call audio for ${cityName}.`,
+            schedule: { at: fireAt, allowWhileIdle: true },
+            sound: getNotificationSound(voiceId),
+            smallIcon: "ic_stat_name",
+            iconColor: "#10B981",
+            channelId: ch.id,
+          },
+        ],
+      });
+      return true;
+    } catch (e) {
+      console.warn("Failed to schedule test Athan notification:", e);
+      return false;
+    }
+  }
+
+  const granted = await requestNotificationPermissions();
+  if (!granted) return false;
+  showWebNotification(
+    `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+    `Playing test prayer call for ${cityName}.`
+  );
+  playWebAthanAudio(voiceId);
+  return true;
 }
 
 export function showWebNotification(title: string, body: string) {

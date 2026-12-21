@@ -770,3 +770,22 @@ The user reported that lettering felt small across both the app screens (where 2
 
 #### Verification
 - ESLint on `Navbar.tsx` clean (0 errors, 0 warnings); `npm test` 38/38 passed; `npm run build` and `npx cap sync` clean; headless Edge 390x844 verified `htmlFs=17px` (`text-[11px]=13.26px`) and Large-Text `htmlFs=19px` (`text-[11px]=14.82px`) with `overflow: false` across Prayer, Quran, Adhkar, and Qibla; visually inspected updated splash and both mobile screenshots.
+
+### [DEC-032] Bundle real Muezzin Adhan MP3s, Doze-safe alarms, missing icon & per-voice channels (2026-12-21)
+
+#### Context
+The user reported that the Adhan did not call out at prayer times. Auditing `src/utils/notifications.ts` and `android/app/src/main/res/` uncovered four root causes:
+1. `athan.wav` was only a 2.6s synthetic chime instead of an actual Adhan recording.
+2. `LocalNotifications.schedule` omitted `allowWhileIdle: true`, so Android Doze deferred alarms with `setExact` instead of `setExactAndAllowWhileIdle`.
+3. `smallIcon: "ic_stat_name"` did not exist in `android/app/src/main/res/drawable/`.
+4. All alerts shared one locked Android channel (`prayer_athan_channel`), mixing silent reminders with prayer calls and preventing voice changes from updating the channel sound.
+
+#### Decision
+- Bundled `athan_makkah.mp3` (655 KB), `athan_madinah.mp3` (546 KB), and `athan_aqsa.mp3` (958 KB) into `android/app/src/main/res/raw/`, keeping `athan.wav` for the Gentle Chime voice and iOS (<30s sound cap).
+- Added monochrome white vector `android/app/src/main/res/drawable/ic_stat_name.xml` and `RECEIVE_BOOT_COMPLETED` permission to `AndroidManifest.xml`.
+- Upgraded [`src/utils/notifications.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/notifications.ts) with dedicated per-voice channels (`noor_athan_*_v2`, importance 5 for Adhan voices), a separate quiet `noor_adhkar_reminders_v2` channel (importance 3), legacy `prayer_athan_channel` cleanup, `allowWhileIdle: true`, web-tab `playWebAthanAudio`, and `scheduleTestAthanNotification` (id `99999`, preserved across reschedules).
+- Added a **Test Athan (10s)** action on native platforms and an OEM battery-optimization tip in [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx).
+- Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v12` and noted audio provenance in [`THIRD_PARTY_NOTICES.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/THIRD_PARTY_NOTICES.md).
+
+#### Verification
+- `tsc --noEmit` clean, ESLint 0 errors (1 pre-existing warning), `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean.

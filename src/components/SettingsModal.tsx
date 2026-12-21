@@ -33,8 +33,10 @@ import {
   upsertSavedLocation,
 } from "@/data/cities";
 import {
+  isNativeNotificationPlatform,
   NotificationSettings,
   requestNotificationPermissions,
+  scheduleTestAthanNotification,
   showWebNotification,
 } from "@/utils/notifications";
 import {
@@ -407,11 +409,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setNotifPermission(Notification.permission);
     }
     if (granted) {
-      showToast("Notification permissions enabled.", "success");
-      showWebNotification(
-        "Noor Prayer Alerts Active",
-        `You will receive prayer reminders for ${location.city}.`
-      );
+      if (isNativeNotificationPlatform()) {
+        const ok = await scheduleTestAthanNotification(
+          notificationSettings.athanVoice || "makkah",
+          location.city,
+          10
+        );
+        if (ok) {
+          showToast(
+            "Test Athan scheduled in 10 seconds. Lock your screen to test the call.",
+            "success"
+          );
+        } else {
+          showToast("Could not schedule test Athan. Check app notification settings.", "error");
+        }
+      } else {
+        showToast("Notification permissions enabled.", "success");
+        showWebNotification(
+          "Noor Prayer Alerts Active",
+          `You will receive prayer reminders for ${location.city}.`
+        );
+      }
     } else {
       showToast("Notifications are disabled in browser or OS settings.", "error");
     }
@@ -1344,23 +1362,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === "notifications" && (
             <div className="space-y-5">
-              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
-                <div>
-                  <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {notifPermission === "granted"
-                      ? "Browser alerts are enabled for open sessions."
-                      : notifPermission === "denied"
-                      ? "Blocked in browser settings. Re-enable in site permissions."
-                      : "Allow alerts when prayer windows begin."}
-                  </p>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {isNativeNotificationPlatform()
+                        ? "Uses exact wake-up alarms with your chosen Muezzin voice."
+                        : notifPermission === "granted"
+                        ? "Browser alerts are enabled for open tabs."
+                        : notifPermission === "denied"
+                        ? "Blocked in browser settings. Re-enable in site permissions."
+                        : "Allow alerts when prayer windows begin."}
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleRequestPermission}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
+                  >
+                    {isNativeNotificationPlatform()
+                      ? "Test Athan (10s)"
+                      : notifPermission === "granted"
+                      ? "Test Alert"
+                      : "Allow Alerts"}
+                  </button>
                 </div>
-                <button
-                  onClick={handleRequestPermission}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
-                >
-                  {notifPermission === "granted" ? "Test Alert" : "Allow Alerts"}
-                </button>
+                <p className="text-[11px] text-amber-300/90 leading-snug">
+                  On Infinix, Xiaomi, Tecno, and Samsung phones, set Noor&apos;s Battery setting to{" "}
+                  <strong>Unrestricted</strong> so Athan still calls when the screen is off.
+                </p>
               </div>
 
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/40 border border-slate-800">

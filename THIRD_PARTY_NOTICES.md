@@ -34,3 +34,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Bundled Android Adhan audio
+
+The native Android notification audio files in `android/app/src/main/res/raw/`
+(`athan_makkah.mp3`, `athan_madinah.mp3`, `athan_aqsa.mp3`) match the preview URLs
+already configured in `src/utils/athanAudio.ts` from https://www.islamcan.com/audio/adhan/
+(`azan1.mp3`, `azan2.mp3`, `azan3.mp3`). Verify redistribution rights for those
+recordings before commercial store distribution.
