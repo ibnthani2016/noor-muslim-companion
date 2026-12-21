@@ -789,3 +789,16 @@ The user reported that the Adhan did not call out at prayer times. Auditing `src
 
 #### Verification
 - `tsc --noEmit` clean, ESLint 0 errors (1 pre-existing warning), `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean.
+
+### [DEC-033] Loudness-normalize bundled Adhan audio for phone speakers (2026-12-21)
+
+#### Context
+Live phone testing on the Infinix X697 confirmed that the real Isha Adhan fired on time at 19:50, but sounded too quiet. Phone `STREAM_NOTIFICATION` volume was already high (13/15), and measuring the bundled MP3s showed low mastering levels (`-17.9 dB` RMS / `-4.7 dB` peak for Makkah, `-17.8 dB` RMS for Madinah, `-16.8 dB` RMS for Al-Aqsa, `-19.3 dB` RMS for `athan.wav`).
+
+#### Decision
+- Converted all 3 Adhan files to mono loudness-normalized 64 kbps AAC `.m4a` (`highpass=120Hz`, gentle `acompressor`, `loudnorm=I=-9.5:TP=-0.3:LRA=7`, `alimiter`) and removed the duplicate `.mp3` resources. Measured loudness rose to `-9.5 dB` RMS / `-0.4 dB` peak (Makkah, +8.4 dB), `-11.3 dB` RMS (Madinah, +6.5 dB), and `-10.3 dB` RMS (Al-Aqsa, +6.5 dB).
+- Boosted `athan.wav` (Android & iOS) by +6 dB with limiting (`-19.3 dB` -> `-12.8 dB` RMS, `-0.6 dB` peak).
+- Bumped Android Adhan channels to `v3` (`noor_athan_*_v3`) in [`src/utils/notifications.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/notifications.ts) and cleaned up `v2` channels on launch. Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v13`.
+
+#### Verification
+- Verified post-boost RMS/peak via Edge `AudioContext.decodeAudioData`; checked `tsc`, ESLint, `npm test`, `npm run build`, `npx cap sync`, rebuilt Capacitor 9 APK, installed on Infinix X697, and confirmed `v3` channels active.

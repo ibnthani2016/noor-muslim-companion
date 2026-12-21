@@ -58,7 +58,13 @@ const FUTURE_PRAYER_META = [
   { id: "isha", name: "Isha", arabic: "\u0627\u0644\u0639\u0634\u0627\u0621" },
 ] as const;
 
-const LEGACY_CHANNEL_ID = "prayer_athan_channel";
+const LEGACY_CHANNEL_IDS = [
+  "prayer_athan_channel",
+  "noor_athan_makkah_v2",
+  "noor_athan_madinah_v2",
+  "noor_athan_aqsa_v2",
+  "noor_athan_chime_v2",
+];
 const REMINDER_CHANNEL_ID = "noor_adhkar_reminders_v2";
 const TEST_ATHAN_NOTIFICATION_ID = 99999;
 
@@ -67,28 +73,28 @@ const ATHAN_CHANNEL_MAP: Record<
   { id: string; name: string; sound: string; iosSound: string; importance: 4 | 5 }
 > = {
   makkah: {
-    id: "noor_athan_makkah_v2",
+    id: "noor_athan_makkah_v3",
     name: "Athan (Makkah)",
-    sound: "athan_makkah.mp3",
+    sound: "athan_makkah.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   madinah: {
-    id: "noor_athan_madinah_v2",
+    id: "noor_athan_madinah_v3",
     name: "Athan (Madinah)",
-    sound: "athan_madinah.mp3",
+    sound: "athan_madinah.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   aqsa: {
-    id: "noor_athan_aqsa_v2",
+    id: "noor_athan_aqsa_v3",
     name: "Athan (Al-Aqsa)",
-    sound: "athan_aqsa.mp3",
+    sound: "athan_aqsa.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   chime: {
-    id: "noor_athan_chime_v2",
+    id: "noor_athan_chime_v3",
     name: "Athan (Gentle Chime)",
     sound: "athan.wav",
     iosSound: "athan.wav",
@@ -117,11 +123,13 @@ function clearWebTimers() {
 async function ensureAndroidNotificationChannels() {
   if (androidChannelReady || Capacitor.getPlatform() !== "android") return;
   try {
-    // Remove old chime-only channel so Android picks up the new real Athan voice channels.
-    try {
-      await LocalNotifications.deleteChannel({ id: LEGACY_CHANNEL_ID });
-    } catch {
-      // Ignore if legacy channel never existed
+    // Remove older channels so Android binds the loudness-normalized v3 audio files.
+    for (const oldId of LEGACY_CHANNEL_IDS) {
+      try {
+        await LocalNotifications.deleteChannel({ id: oldId });
+      } catch {
+        // Ignore if legacy channel never existed
+      }
     }
 
     for (const ch of Object.values(ATHAN_CHANNEL_MAP)) {
