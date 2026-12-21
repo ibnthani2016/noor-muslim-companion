@@ -118,6 +118,7 @@ const EMPTY_MINI_SNAPSHOT: MiniAudioSnapshot = {
 export default function Home() {
   const [activeTab, setActiveTab] = useState<NavTab>("prayer");
   const [hasLoadedQuranModule, setHasLoadedQuranModule] = useState(false);
+  const [hasLoadedMediaModule, setHasLoadedMediaModule] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showSetupPrompt, setShowSetupPrompt] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
@@ -259,6 +260,9 @@ export default function Home() {
   useEffect(() => {
     if (activeTab === "quran" || quranJumpRequest) {
       setHasLoadedQuranModule(true);
+    }
+    if (activeTab === "media") {
+      setHasLoadedMediaModule(true);
     }
   }, [activeTab, quranJumpRequest]);
 
@@ -468,7 +472,12 @@ export default function Home() {
           </div>
         )}
 
-        {activeTab === "media" && <MediaHub />}
+        {/* Keep MediaHub mounted once visited so Direct Quran Radio keeps playing across tabs */}
+        {hasLoadedMediaModule && (
+          <div className={activeTab === "media" ? "block" : "hidden"}>
+            <MediaHub isTabActive={activeTab === "media"} />
+          </div>
+        )}
 
         {activeTab === "cards" && <CardStudio initialAyah={cardStudioAyah} />}
 

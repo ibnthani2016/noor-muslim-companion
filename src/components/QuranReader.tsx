@@ -26,6 +26,7 @@ import { QuranAudioBar } from "@/components/quran/QuranAudioBar";
 import { QuranMushafView } from "@/components/quran/QuranMushafView";
 import { QuranVerseCard } from "@/components/quran/QuranVerseCard";
 import { showToast } from "@/components/ToastHost";
+import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import {
   SURAH_LIST,
   JUZ_DATA,
@@ -1648,28 +1649,56 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     audioProgress.duration,
   ]);
 
-  // Web Media Session API for Background Playback & OS Lockscreen Controls
+  // Web Media Session API + Android Foreground Service for Background Playback & OS Lockscreen Controls
   useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (!surahDetail) return;
+    if (!surahDetail) {
+      stopBackgroundAudio("quran");
+      return;
+    }
 
     const reciter = RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0];
     const isLooping = loopingAyahNumber === activeAyahNumber;
     const ayahLabel = activeAyahNumber === 0 ? "Bismillah (Opening)" : `Verse ${activeAyahNumber}`;
+    const title = `Surah ${surahDetail.transliteration} (${surahDetail.name}) — ${ayahLabel}${
+      isLooping ? " [Repeating]" : ""
+    }`;
+    const artist = `${reciter.name} (${reciter.arabicName})`;
+
+    if (isPlaying) {
+      startBackgroundAudio("quran", title, artist);
+    } else {
+      stopBackgroundAudio("quran");
+    }
+
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: `Surah ${surahDetail.transliteration} (${surahDetail.name}) — ${ayahLabel}${
-          isLooping ? " [Repeating]" : ""
-        }`,
-        artist: `${reciter.name} (${reciter.arabicName})`,
-        album: `Noor Companion • Holy Quran`,
-        artwork: [{ src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        title,
+        artist,
+        album: "Noor Companion • Holy Quran",
+        artwork: [
+          { src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
       });
 
       navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
-      navigator.mediaSession.setActionHandler("play", () => togglePlayPause());
-      navigator.mediaSession.setActionHandler("pause", () => togglePlayPause());
+      // Explicit play/pause handlers prevent OS audio-focus events from accidentally toggling state backward.
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (!isPlayingRef.current) togglePlayPause();
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        if (isPlayingRef.current) togglePlayPause();
+      });
+      navigator.mediaSession.setActionHandler("stop", () => {
+        if (audioRef.current) {
+          audioRef.current.pause();
+        }
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        stopBackgroundAudio("quran");
+      });
       navigator.mediaSession.setActionHandler("previoustrack", () => playPreviousAyah());
       navigator.mediaSession.setActionHandler("nexttrack", () => playNextAyah());
     } catch (err) {

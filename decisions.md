@@ -923,3 +923,21 @@ Live phone testing on the Infinix X697 confirmed that the real Isha Adhan fired 
 
 #### Verification
 - Verified post-boost RMS/peak via Edge `AudioContext.decodeAudioData`; checked `tsc`, ESLint, `npm test`, `npm run build`, `npx cap sync`, rebuilt Capacitor 9 APK, installed on Infinix X697, and confirmed `v3` channels active.
+
+### [DEC-034] Background audio foreground service, persistent MediaHub & explicit MediaSession handlers (2026-12-21)
+
+#### Context
+The user asked to verify and fix background playback for Quran and Media Hub. Auditing revealed three gaps:
+1. Android lacked a foreground `mediaPlayback` service and partial wake/Wi-Fi locks, so locked-screen playback and verse-to-verse advance could be halted by Doze/OEM power management.
+2. `src/app/page.tsx` unmounted `<MediaHub />` when switching tabs, stopping Direct Quran Audio Radio immediately, and `MediaHub` had no `navigator.mediaSession` metadata or controls.
+3. `QuranReader` wired both lock-screen `play` and `pause` events to `togglePlayPause()`, which could invert playback state during OS audio interruptions.
+
+#### Decision
+- Added native Android [`MediaPlaybackService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/MediaPlaybackService.java) (`foregroundServiceType="mediaPlayback"`, silent ongoing `noor_media_playback_v1` notification with `ic_stat_name`, timed `PARTIAL_WAKE_LOCK` + `WifiLock`, clean teardown on stop/task removal), [`NoorMediaPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorMediaPlugin.java), registered in [`MainActivity.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/MainActivity.java), and declared `WAKE_LOCK`, `FOREGROUND_SERVICE`, and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` in `AndroidManifest.xml`.
+- Added owner-guarded bridge [`src/utils/backgroundAudio.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/backgroundAudio.ts) so stopping idle radio never releases an active Quran wake lock.
+- Fixed explicit `play`, `pause`, and `stop` handlers + 512px artwork + foreground sync in [`src/components/QuranReader.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/QuranReader.tsx).
+- Kept `<MediaHub />` mounted once visited in [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx), added `MediaSession` + foreground sync for Direct Quran Audio Radio and direct MP3 lectures in [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx), hid YouTube `<iframe>` on tab leave, and documented YouTube's locked-screen embed policy inline.
+- Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v14`.
+
+#### Verification
+- `tsc --noEmit` clean, ESLint 0 errors, `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean. Compiled & installed on Capacitor 9 Android build.
