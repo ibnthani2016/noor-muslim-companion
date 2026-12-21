@@ -16,15 +16,16 @@ import {
 } from "@/data/mediaData";
 import {
   cacheAudioUrl,
+  getAllCachedAudioUrls,
   getOfflineAudioUrl,
-  isAudioUrlCached,
   removeCachedAudioUrl,
 } from "@/utils/audioCache";
+import { RECITERS, SURAH_LIST, getSurahAudioUrl } from "@/data/quranData";
+import { MediaQuranLibrary } from "@/components/MediaQuranLibrary";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import {
   Play,
-  Pause,
   Search,
   Video,
   Clock,
@@ -91,15 +92,31 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   // Watched lectures tracking
   const [watchedIds, setWatchedIds] = useState<string[]>([]);
 
-  // Direct MP3 Quran Audio Radio Strip player + offline Cache Storage tracking
+  // Direct MP3 Quran Audio Radio / Full 114-Surah Library player + offline Cache Storage tracking
+  const [selectedReciterId, setSelectedReciterId] = useState<string>("alafasy");
   const [activeRadioId, setActiveRadioId] = useState<string | null>(null);
+  const [activeRadioMeta, setActiveRadioMeta] = useState<QuranRadioChannel | null>(null);
   const [isRadioPlaying, setIsRadioPlaying] = useState<boolean>(false);
   const [isRadioLoading, setIsRadioLoading] = useState<boolean>(false);
   const [cachedAudioMap, setCachedAudioMap] = useState<Record<string, boolean>>({});
   const [downloadingAudioMap, setDownloadingAudioMap] = useState<Record<string, boolean>>({});
+  const [juz30Progress, setJuz30Progress] = useState<{ active: boolean; done: number; total: number }>({
+    active: false,
+    done: 0,
+    total: 37,
+  });
   const [activeSpeakerFilter, setActiveSpeakerFilter] = useState<string>("");
   const radioAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const activeSurahNumberRef = useRef<number | null>(null);
+  const juz30CancelRef = useRef<boolean>(false);
+
+  const handleChangeReciterId = (reciterId: string) => {
+    setSelectedReciterId(reciterId);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_media_quran_reciter_v1", reciterId);
+    }
+  };
 
   // Chronological Recently Played history
   const [recentHistory, setRecentHistory] = useState<RecentMediaEntry[]>([]);
@@ -141,11 +158,13 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     };
   }, []);
 
-  // Sync Android foreground service + lock-screen MediaSession for Direct Quran Audio Radio
+  // Sync Android foreground service + lock-screen MediaSession for Direct Quran Audio Radio & Full 114-Surah MP3s
   useEffect(() => {
-    const channel = activeRadioId
-      ? QURAN_RADIO_STREAMS.find((c) => c.id === activeRadioId) || null
-      : null;
+    const channel =
+      activeRadioMeta ||
+      (activeRadioId
+        ? QURAN_RADIO_STREAMS.find((c) => c.id === activeRadioId) || null
+        : null);
 
     if (isRadioPlaying && channel) {
       startBackgroundAudio("media", channel.title, `${channel.reciter} • Noor Quran Radio`);
@@ -158,7 +177,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: channel.title,
         artist: channel.reciter,
-        album: "Noor Companion • Quran Radio",
+        album: "Noor Companion • Full Quran MP3",
         artwork: [
           { src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -184,6 +203,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           audio.pause();
           audio.currentTime = 0;
         }
+        activeSurahNumberRef.current = null;
         setIsRadioPlaying(false);
         setIsRadioLoading(false);
         stopBackgroundAudio("media");
@@ -191,29 +211,31 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     } catch {
       // Ignore unsupported MediaSession implementations
     }
-  }, [activeRadioId, isRadioPlaying, selectedMedia]);
+  }, [activeRadioId, activeRadioMeta, isRadioPlaying, selectedMedia]);
 
-  // Inspect offline cache status for all direct MP3 Quran radio & custom audio URLs
+  // Hydrate saved reciter preference and scan Cache Storage once for all 114 surahs + custom URLs
   useEffect(() => {
     let cancelled = false;
-    const urls = [
-      ...QURAN_RADIO_STREAMS.map((ch) => ch.streamUrl),
-      ...customMedia.map((m) => m.audioUrl).filter((u): u is string => Boolean(u)),
-    ];
-    Promise.all(
-      urls.map(async (u) => [u, await isAudioUrlCached(u)] as const)
-    ).then((pairs) => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("noor_media_quran_reciter_v1");
+      if (saved && RECITERS.some((r) => r.id === saved)) {
+        queueMicrotask(() => {
+          if (!cancelled) setSelectedReciterId(saved);
+        });
+      }
+    }
+    getAllCachedAudioUrls().then((urlSet) => {
       if (cancelled) return;
       const map: Record<string, boolean> = {};
-      for (const [u, ok] of pairs) map[u] = ok;
+      for (const u of urlSet) map[u] = true;
       setCachedAudioMap(map);
     });
     return () => {
       cancelled = true;
     };
-  }, [customMedia]);
+  }, [customMedia, selectedReciterId]);
 
-  const handleToggleRadio = async (channel: QuranRadioChannel) => {
+  const handleToggleRadio = async (channel: QuranRadioChannel, surahNumber?: number) => {
     const audio = radioAudioRef.current;
     if (!audio) return;
 
@@ -226,6 +248,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
     pushRecentlyPlayed(channel.id, "radio");
     setActiveRadioId(channel.id);
+    setActiveRadioMeta(channel);
+    activeSurahNumberRef.current = surahNumber ?? null;
     setIsRadioLoading(true);
 
     // Prefer offline cached Blob URL when available
@@ -253,6 +277,39 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         "info"
       );
     });
+  };
+
+  const handleDownloadJuz30 = async () => {
+    const reciter = RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0];
+    juz30CancelRef.current = false;
+    setJuz30Progress({ active: true, done: 0, total: 37 });
+    let saved = 0;
+    for (let s = 78; s <= 114; s++) {
+      if (juz30CancelRef.current) break;
+      const url = getSurahAudioUrl(s, reciter.id);
+      if (!cachedAudioMap[url]) {
+        const ok = await cacheAudioUrl(url);
+        if (ok) {
+          saved++;
+          setCachedAudioMap((prev) => ({ ...prev, [url]: true }));
+        }
+      } else {
+        saved++;
+      }
+      setJuz30Progress({ active: true, done: s - 77, total: 37 });
+    }
+    const wasCancelled = juz30CancelRef.current;
+    setJuz30Progress({ active: false, done: 0, total: 37 });
+    showToast(
+      wasCancelled
+        ? `Paused Juz 30 download (${saved} saved for ${reciter.name}).`
+        : `Juz 30 saved offline for ${reciter.name} (${saved}/37).`,
+      wasCancelled ? "info" : "success"
+    );
+  };
+
+  const handleCancelJuz30 = () => {
+    juz30CancelRef.current = true;
   };
 
   const handleToggleCacheDirectAudio = async (
@@ -509,6 +566,24 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           setIsRadioPlaying(true);
         }}
         onEnded={() => {
+          const curNum = activeSurahNumberRef.current;
+          if (curNum) {
+            const nextNum = curNum >= 114 ? 1 : curNum + 1;
+            const nextSurah = SURAH_LIST.find((s) => s.number === nextNum);
+            const reciter = RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0];
+            if (nextSurah) {
+              const nextChannel: QuranRadioChannel = {
+                id: `surah-${reciter.id}-${nextSurah.number}`,
+                title: `${nextSurah.number}. Surah ${nextSurah.transliteration}`,
+                reciter: reciter.name,
+                arabicTitle: nextSurah.name,
+                streamUrl: getSurahAudioUrl(nextSurah.number, reciter.id),
+                badge: "Full Surah MP3",
+              };
+              handleToggleRadio(nextChannel, nextSurah.number);
+              return;
+            }
+          }
           setIsRadioPlaying(false);
           setIsRadioLoading(false);
         }}
@@ -634,97 +709,21 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         </div>
       )}
 
-      {/* Direct Quran Audio Radio / MP3 Strip (with Offline Cache Storage download) */}
-      <div className="rounded-3xl bg-slate-900/75 border border-emerald-500/25 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Direct Quran Audio Radio (Offline-Ready MP3)
-            </h3>
-          </div>
-          <span className="text-[11px] text-slate-400">
-            {isRadioPlaying
-              ? "Playing in background (tab & lock-screen ready)"
-              : "Plays in background & with screen locked"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-          {QURAN_RADIO_STREAMS.map((ch) => {
-            const isCurrent = activeRadioId === ch.id;
-            const playingThis = isCurrent && isRadioPlaying;
-            const isCached = Boolean(cachedAudioMap[ch.streamUrl]);
-            const isDownloading = Boolean(downloadingAudioMap[ch.streamUrl]);
-            return (
-              <div
-                key={ch.id}
-                onClick={() => handleToggleRadio(ch)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    handleToggleRadio(ch);
-                  }
-                }}
-                className={`shrink-0 min-w-[235px] p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
-                  playingThis
-                    ? "bg-emerald-950/80 border-emerald-400 ring-1 ring-emerald-500/40"
-                    : "bg-slate-950/70 border-slate-800 hover:border-emerald-500/40"
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-white truncate">{ch.title}</span>
-                    {isCached && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[9px] font-bold text-emerald-300 uppercase shrink-0">
-                        Offline
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-400 truncate">{ch.reciter}</div>
-                  <div className="font-arabic text-xs text-emerald-300">{ch.arabicTitle}</div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={(e) => handleToggleCacheDirectAudio(ch.streamUrl, ch.title, e)}
-                    disabled={isDownloading}
-                    title={isCached ? "Remove offline copy" : "Save MP3 offline"}
-                    aria-label={isCached ? `Remove offline ${ch.title}` : `Download ${ch.title} offline`}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center border transition ${
-                      isCached
-                        ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-rose-500/20 hover:text-rose-300"
-                        : "bg-slate-900 border-slate-700 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/40"
-                    }`}
-                  >
-                    {isDownloading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : isCached ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                  <div
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                      playingThis ? "bg-rose-600 text-white" : "bg-emerald-700 text-white"
-                    }`}
-                  >
-                    {isCurrent && isRadioLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : playingThis ? (
-                      <Pause className="w-4 h-4 fill-white" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-white ml-0.5" />
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Direct Quran Audio Radio / Full 114-Surah Offline-Ready MP3 Library */}
+      <MediaQuranLibrary
+        selectedReciterId={selectedReciterId}
+        onChangeReciterId={handleChangeReciterId}
+        activeRadioId={activeRadioId}
+        isRadioPlaying={isRadioPlaying}
+        isRadioLoading={isRadioLoading}
+        cachedAudioMap={cachedAudioMap}
+        downloadingAudioMap={downloadingAudioMap}
+        onTogglePlay={handleToggleRadio}
+        onToggleCache={handleToggleCacheDirectAudio}
+        juz30Progress={juz30Progress}
+        onDownloadJuz30={handleDownloadJuz30}
+        onCancelJuz30={handleCancelJuz30}
+      />
 
       {/* Popular Speakers & Reciters Filter Strip */}
       <div className="space-y-2">
