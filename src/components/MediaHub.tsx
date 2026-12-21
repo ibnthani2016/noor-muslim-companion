@@ -21,6 +21,7 @@ import {
   removeCachedAudioUrl,
 } from "@/utils/audioCache";
 import { showToast } from "@/components/ToastHost";
+import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import {
   Play,
   Pause,
@@ -63,7 +64,11 @@ const CATEGORIES: { id: MediaFilterCategory; label: string; arabicLabel: string 
   { id: "family", label: "Family & Youth", arabicLabel: "الأسرة" },
 ];
 
-export const MediaHub: React.FC = () => {
+interface MediaHubProps {
+  isTabActive?: boolean;
+}
+
+export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const [activeCategory, setActiveCategory] = useState<MediaFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
@@ -132,8 +137,61 @@ export const MediaHub: React.FC = () => {
         URL.revokeObjectURL(activeBlobUrlRef.current);
         activeBlobUrlRef.current = null;
       }
+      stopBackgroundAudio("media");
     };
   }, []);
+
+  // Sync Android foreground service + lock-screen MediaSession for Direct Quran Audio Radio
+  useEffect(() => {
+    const channel = activeRadioId
+      ? QURAN_RADIO_STREAMS.find((c) => c.id === activeRadioId) || null
+      : null;
+
+    if (isRadioPlaying && channel) {
+      startBackgroundAudio("media", channel.title, `${channel.reciter} • Noor Quran Radio`);
+    } else if (!selectedMedia?.audioUrl) {
+      stopBackgroundAudio("media");
+    }
+
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !channel) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: channel.title,
+        artist: channel.reciter,
+        album: "Noor Companion • Quran Radio",
+        artwork: [
+          { src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+      });
+      navigator.mediaSession.playbackState = isRadioPlaying ? "playing" : "paused";
+      navigator.mediaSession.setActionHandler("play", () => {
+        const audio = radioAudioRef.current;
+        if (audio && audio.paused) {
+          audio.play().catch(() => {});
+        }
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        const audio = radioAudioRef.current;
+        if (audio && !audio.paused) {
+          audio.pause();
+          setIsRadioPlaying(false);
+        }
+      });
+      navigator.mediaSession.setActionHandler("stop", () => {
+        const audio = radioAudioRef.current;
+        if (audio) {
+          audio.pause();
+          audio.currentTime = 0;
+        }
+        setIsRadioPlaying(false);
+        setIsRadioLoading(false);
+        stopBackgroundAudio("media");
+      });
+    } catch {
+      // Ignore unsupported MediaSession implementations
+    }
+  }, [activeRadioId, isRadioPlaying, selectedMedia]);
 
   // Inspect offline cache status for all direct MP3 Quran radio & custom audio URLs
   useEffect(() => {
@@ -586,7 +644,9 @@ export const MediaHub: React.FC = () => {
             </h3>
           </div>
           <span className="text-[11px] text-slate-400">
-            {isRadioPlaying ? "Playing MP3 Stream" : "Tap play or download for offline listening"}
+            {isRadioPlaying
+              ? "Playing in background (tab & lock-screen ready)"
+              : "Plays in background & with screen locked"}
           </span>
         </div>
         <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
@@ -1220,15 +1280,17 @@ export const MediaHub: React.FC = () => {
               <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black shadow-inner border border-white/[0.08]">
                 {selectedMedia.youtubeId ? (
                   <>
-                    <iframe
-                      src={`https://www.youtube-nocookie.com/embed/${selectedMedia.youtubeId}?rel=0&modestbranding=1`}
-                      title={selectedMedia.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className={`w-full h-full border-0 transition-opacity duration-300 ${
-                        isAudioOnlyMode ? "opacity-15" : "opacity-100"
-                      }`}
-                    />
+                    {isTabActive && (
+                      <iframe
+                        src={`https://www.youtube-nocookie.com/embed/${selectedMedia.youtubeId}?rel=0&modestbranding=1`}
+                        title={selectedMedia.title}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        className={`w-full h-full border-0 transition-opacity duration-300 ${
+                          isAudioOnlyMode ? "opacity-15" : "opacity-100"
+                        }`}
+                      />
+                    )}
                     {isAudioOnlyMode && (
                       <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14 flex flex-col items-center justify-center space-y-2.5 bg-gradient-to-b from-slate-950/95 via-emerald-950/85 to-slate-950/60 text-slate-200 p-6 text-center">
                         <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -1236,7 +1298,7 @@ export const MediaHub: React.FC = () => {
                         </div>
                         <p className="text-sm font-semibold text-white">Focus Listening Mode</p>
                         <p className="text-xs text-slate-300 max-w-sm">
-                          Use the player bar below to play, pause, or scrub while keeping the screen calm.
+                          YouTube pauses embeds when the screen locks (YouTube policy). Use Direct Quran Audio Radio for locked-screen listening.
                         </p>
                       </div>
                     )}
@@ -1255,6 +1317,15 @@ export const MediaHub: React.FC = () => {
                     <audio
                       controls
                       src={modalOfflineAudioUrl || selectedMedia.audioUrl}
+                      onPlay={() =>
+                        startBackgroundAudio(
+                          "media",
+                          selectedMedia.title,
+                          selectedMedia.speakerOrArtist || "Direct Audio"
+                        )
+                      }
+                      onPause={() => stopBackgroundAudio("media")}
+                      onEnded={() => stopBackgroundAudio("media")}
                       className="w-full max-w-md"
                     />
                     <button
