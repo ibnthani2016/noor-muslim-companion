@@ -820,3 +820,18 @@ The user asked to verify and fix background playback for Quran and Media Hub. Au
 
 #### Verification
 - `tsc --noEmit` clean, ESLint 0 errors, `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean. Compiled & installed on Capacitor 9 Android build.
+
+### [DEC-035] Full 114-Surah Quran MP3 Library & Reciter Switcher in Media Hub (2026-12-21)
+
+#### Context
+The user chose Option 3 so Direct Quran Audio Radio lets users choose from all available full-surah reciters and switch freely while browsing all 114 surahs offline or online.
+
+#### Decision
+- Added `getAllCachedAudioUrls()` in [`src/utils/audioCache.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/audioCache.ts) for single-pass Cache Storage status checks across all 114 surahs.
+- Built [`src/components/MediaQuranLibrary.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaQuranLibrary.tsx) reusing `RECITERS` (all 11 full-surah reciters) and `SURAH_LIST` from `src/data/quranData.ts`, featuring a persistent reciter selector (`noor_media_quran_reciter_v1`), **Quick Picks (5)** vs **All 114 Surahs**, search by number/name/Arabic, **Offline Only** filter, **Save Juz 30** batch downloader with Cancel, and per-surah Play/Pause + Save/Delete controls.
+- Wired `MediaQuranLibrary` into [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) sharing the persistent `<audio>` player, lock-screen `MediaSession`, Android `MediaPlaybackService`, and continuous next-surah auto-advance on `onEnded`.
+- Bumped [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v15`.
+
+#### Verification
+- `tsc --noEmit` clean, ESLint 0 errors (2 pre-existing `<img>` warnings), `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean.
+- Headless Edge 390x844 verified 11 reciters selectable & persisted, 114 surah rows rendered with `overflow: false`, and live search (`Mulk` -> 1 match) with 0 page errors.

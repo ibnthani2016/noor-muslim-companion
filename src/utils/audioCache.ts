@@ -13,6 +13,22 @@ import {
 
 export const AUDIO_CACHE_NAME = "noor-quran-audio-v1";
 
+/** Return all cached MP3 URLs in one pass so full 114-surah lists render offline badges instantaneously. */
+export async function getAllCachedAudioUrls(): Promise<Set<string>> {
+  const result = new Set<string>();
+  if (!isCacheStorageAvailable()) return result;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const keys = await cache.keys();
+    for (const req of keys) {
+      result.add(req.url);
+    }
+  } catch {
+    // Ignore Cache Storage errors
+  }
+  return result;
+}
+
 // Check if Cache Storage API is supported in the current environment
 export function isCacheStorageAvailable(): boolean {
   return typeof window !== "undefined" && "caches" in window;
