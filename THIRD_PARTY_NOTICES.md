@@ -38,7 +38,7 @@ SOFTWARE.
 ## Bundled Android Adhan audio
 
 The native Android notification audio files in `android/app/src/main/res/raw/`
-(`athan_makkah.mp3`, `athan_madinah.mp3`, `athan_aqsa.mp3`) match the preview URLs
-already configured in `src/utils/athanAudio.ts` from https://www.islamcan.com/audio/adhan/
-(`azan1.mp3`, `azan2.mp3`, `azan3.mp3`). Verify redistribution rights for those
-recordings before commercial store distribution.
+(`athan_makkah.m4a`, `athan_madinah.m4a`, `athan_aqsa.m4a`) are mono loudness-normalized
+copies of the preview recordings already configured in `src/utils/athanAudio.ts` from
+https://www.islamcan.com/audio/adhan/ (`azan1.mp3`, `azan2.mp3`, `azan3.mp3`). Verify
+redistribution rights for those recordings before commercial store distribution.
