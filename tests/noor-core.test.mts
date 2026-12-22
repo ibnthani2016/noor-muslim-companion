@@ -53,8 +53,12 @@ import {
   isValidDirectAudioUrl,
   isApprovedSunniMediaItem,
   buildScholarScopedSearchLinks,
+  DEFAULT_SELECTED_SCHOLAR_IDS,
+  filterSunniScholars,
   NIGERIAN_SUNNI_SCHOLARS,
   GLOBAL_SUNNI_SCHOLARS,
+  sanitizeSelectedScholarIds,
+  SUNNI_SCHOLAR_DIRECTORY,
   POPULAR_SPEAKERS,
   POPULAR_RECITERS,
 } from "@/data/mediaData";
@@ -769,6 +773,19 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
     }
     const groupScoped = buildScholarScopedSearchLinks("Ramadan", "", "nigeria");
     assert.ok(decodeURIComponent(groupScoped[0].url).includes("Jafar Mahmud Adam"));
+    assert.equal(SUNNI_SCHOLAR_DIRECTORY.length, 40);
+    assert.equal(NIGERIAN_SUNNI_SCHOLARS.length, 34);
+    assert.equal(GLOBAL_SUNNI_SCHOLARS.length, 6);
+    assert.equal(new Set(SUNNI_SCHOLAR_DIRECTORY.map((s) => s.id)).size, 40);
+    assert.deepEqual(
+      sanitizeSelectedScholarIds(["non-sunni-fake", "spk-ng-jafar", "spk-ng-jafar", 42]),
+      ["spk-ng-jafar"]
+    );
+    assert.deepEqual(sanitizeSelectedScholarIds([]), DEFAULT_SELECTED_SCHOLAR_IDS);
+    assert.deepEqual(sanitizeSelectedScholarIds("bad"), DEFAULT_SELECTED_SCHOLAR_IDS);
+    assert.ok(filterSunniScholars("yoruba", "nigeria").length >= 8);
+    assert.ok(filterSunniScholars("kano", "ahlus-sunnah").length >= 4);
+    assert.equal(filterSunniScholars("", "jibwis").length, 5);
     assert.ok(POPULAR_SPEAKERS.length >= 12);
     assert.ok(POPULAR_RECITERS.length >= 4);
     assert.ok(CURATED_MEDIA.some((m) => m.category === "documentaries" && m.youtubeId?.length === 11));

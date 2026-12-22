@@ -886,3 +886,15 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Filter in-app catalog/search via `isApprovedSunniMediaItem()` (approved Sunni scholars, reciters, curated family channels, and user's own saved items).
   - Replace the single unrestricted YouTube search link in [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) with scholar-scoped cross-platform search links (`YouTube`, `Facebook`, `TikTok`, `Web (YT/FB/X)`) plus `NG Sunni / Global / All Sunni` scope pills and an honest note explaining why live third-party search cannot run keyless from a static app (YouTube Data API v3 requires a private key with 100-unit search quota; Meta/TikTok restrict unauthenticated keyword search).
   - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v19`.
+
+---
+
+### [DEC-040] Searchable 40-scholar Sunni Directory Picker & cross-category search hint (2026-12-22)
+- **Status:** Accepted
+- **Context:** Rather than choosing a static subset of Nigerian scholars for everyone, the user asked for users to search and pick scholars themselves while keeping choices strictly limited to Sunni Muslim scholars.
+- **Decision:**
+  - Expand `SUNNI_SCHOLAR_DIRECTORY` in [`src/data/mediaData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/mediaData.ts) to **40 vetted Sunni scholars** (34 Nigerian Sunni scholars first, spanning Hausa, English, Yoruba, and Arabic across North, South-West, and North-Central/Abuja, followed by 6 global Sunni speakers/artists).
+  - Add pure allowlist sanitizers (`sanitizeSelectedScholarIds`, rejecting non-directory IDs and falling back to the 13 starter picks) and multi-field filtering (`filterSunniScholars` by name, city, language, specialty, region, and orientation).
+  - Add [`src/components/SunniScholarPicker.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SunniScholarPicker.tsx) mobile-first bottom sheet / modal with live search, orientation/region filter chips, quick presets (`Starter (13)`, `Ahlus-Sunnah`, `All Nigeria (34)`, `Yoruba`, `English`), archival tags, and persistent `localStorage` (`noor_selected_sunni_scholars_v1`).
+  - Wire picker into [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx), add a `"Show X match(es) in All Media"` button when a category filter hides matching videos, and display 1-tap scholar-scoped external links when a picked scholar has 0 local curated videos yet.
+  - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v20`.
