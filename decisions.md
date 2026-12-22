@@ -972,3 +972,15 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
 #### Verification
 - `npm test` 38/38 passed, `npm run build` clean (static export).
 - Headless Edge checked `Prayer`, `Quran`, `Adhkar`, `Qibla`, `Calendar`, and `Settings` at 390x844 plus `Prayer` in both Normal and Large-Text modes at 360x800 and 390x844: `navClipped: []`, `overflow: false`, `sw === iw` on every case (`12.75px` < `13.8125px` < `14.875px` < `15.9375px`).
+
+---
+
+### [DEC-037] Android pinch-to-zoom & live system Display Font Size sync (2026-12-22)
+- **Status:** Accepted
+- **Context:** Following `[DEC-036]`, the user explicitly approved enabling pinch-to-zoom in the Android app and wiring Android's system Display Font Size setting (`Configuration.fontScale`) into Noor so text scales like WhatsApp without relying solely on manual toggles.
+- **Decision:**
+  - Set `android: { zoomEnabled: true }` in [`capacitor.config.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/capacitor.config.ts) and configure `MainActivity.java` (`onCreate` + `onResume`) with `setSupportZoom(true)`, `setBuiltInZoomControls(true)`, and `setDisplayZoomControls(false)` so pinch-to-zoom works without floating `+/-` buttons.
+  - Lock Chromium WebView's internal `setTextZoom(100)` in [`MainActivity.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/MainActivity.java) so Android never double-scales on top of CSS.
+  - Add `getSystemFontScale()` to the existing [`NoorMediaPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorMediaPlugin.java) (zero new npm dependencies), bridged through [`src/utils/backgroundAudio.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/backgroundAudio.ts).
+  - Add pure clamping helper [`src/utils/systemFontScale.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/systemFontScale.ts) (`[0.9, 1.35]` range, capping combined scale with Noor Large-Text Mode at `143.44%` / ~22.95px root font size) and apply `--noor-sys-font-scale` live on launch and `visibilitychange` in [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx) and [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css).
+  - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v17`.

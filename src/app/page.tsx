@@ -29,6 +29,8 @@ import {
   UI_LANG_STORAGE_KEY,
   UiLanguage,
 } from "@/i18n/translations";
+import { getAndroidSystemFontScale } from "@/utils/backgroundAudio";
+import { computeEffectiveSystemScale } from "@/utils/systemFontScale";
 
 const TabLoadingSkeleton = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
@@ -127,6 +129,7 @@ export default function Home() {
   const [themeSchedule, setThemeSchedule] = useState<ThemeScheduleMode>("manual");
   const [uiLang, setUiLang] = useState<UiLanguage>("en");
   const [largeTextMode, setLargeTextMode] = useState<boolean>(false);
+  const [systemFontScale, setSystemFontScale] = useState<number>(1);
   const [isFocusSessionActive, setIsFocusSessionActive] = useState<boolean>(false);
 
   // Persistent Quran Mini-Player Bridge
@@ -243,6 +246,10 @@ export default function Home() {
     document.documentElement.setAttribute("dir", getLanguageDirection(uiLang));
     document.documentElement.setAttribute("lang", uiLang);
     document.documentElement.setAttribute("data-large-text", largeTextMode ? "true" : "false");
+    document.documentElement.style.setProperty(
+      "--noor-sys-font-scale",
+      String(computeEffectiveSystemScale(systemFontScale, largeTextMode))
+    );
 
     const hex = THEME_STATUS_BAR_COLORS[effectiveTheme] || "#0f172a";
     const metaTags = document.querySelectorAll('meta[name="theme-color"]');
@@ -254,7 +261,26 @@ export default function Home() {
       meta.content = hex;
       document.head.appendChild(meta);
     }
-  }, [effectiveTheme, uiLang, largeTextMode]);
+  }, [effectiveTheme, uiLang, largeTextMode, systemFontScale]);
+
+  // Mirror Android's Display Font Size live on launch and when returning from Settings
+  useEffect(() => {
+    let cancelled = false;
+    const syncScale = () => {
+      getAndroidSystemFontScale().then((scale) => {
+        if (!cancelled) setSystemFontScale(scale);
+      });
+    };
+    syncScale();
+    const handleVisibility = () => {
+      if (!document.hidden) syncScale();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
 
   // Mount QuranReader lazily on first visit or quick-resume jump, then keep alive for persistent background audio
   useEffect(() => {

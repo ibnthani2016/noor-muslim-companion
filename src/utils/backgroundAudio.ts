@@ -3,6 +3,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 interface NoorMediaPlugin {
   start(options: { title: string; subtitle: string }): Promise<void>;
   stop(): Promise<void>;
+  getSystemFontScale(): Promise<{ fontScale: number }>;
 }
 
 const NoorMedia = registerPlugin<NoorMediaPlugin>("NoorMedia");
@@ -31,4 +32,14 @@ export function stopBackgroundAudio(owner: BackgroundAudioOwner): void {
   activeOwner = null;
   if (!isAndroidNative()) return;
   NoorMedia.stop().catch(() => {});
+}
+
+export async function getAndroidSystemFontScale(): Promise<number> {
+  if (!isAndroidNative()) return 1;
+  try {
+    const res = await NoorMedia.getSystemFontScale();
+    return typeof res?.fontScale === "number" ? res.fontScale : 1;
+  } catch {
+    return 1;
+  }
 }

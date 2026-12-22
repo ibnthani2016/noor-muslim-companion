@@ -1,6 +1,10 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  clampSystemFontScale,
+  computeEffectiveSystemScale,
+} from "@/utils/systemFontScale";
+import {
   Coordinates,
   CalculationMethod,
   PrayerTimes,
@@ -867,5 +871,21 @@ describe("Hisn al-Muslim library data", () => {
         assert.ok(Number.isInteger(count) && count >= 1, `chapter ${c.i} has an invalid count`);
       }
     }
+  });
+});
+
+describe("Android system font scale helper", () => {
+  it("clamps extreme OS font scales and caps combined Large-Text scaling", () => {
+    assert.equal(clampSystemFontScale(Number.NaN), 1);
+    assert.equal(clampSystemFontScale(0), 1);
+    assert.equal(clampSystemFontScale(0.75), 0.9);
+    assert.equal(clampSystemFontScale(1.15), 1.15);
+    assert.equal(clampSystemFontScale(2.0), 1.35);
+
+    assert.equal(computeEffectiveSystemScale(1.0, false), 1.0);
+    assert.equal(computeEffectiveSystemScale(1.3, false), 1.3);
+    assert.equal(computeEffectiveSystemScale(1.0, true), 1.0);
+    assert.equal(computeEffectiveSystemScale(1.15, true), 1.15);
+    assert.ok(computeEffectiveSystemScale(1.35, true) * 118.75 <= 143.5);
   });
 });
