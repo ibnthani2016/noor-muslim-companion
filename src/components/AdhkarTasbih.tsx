@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   ADHKAR_CATEGORIES,
   HISN_DAILY_CATEGORIES,
+  HISN_CHAPTER_TOTAL,
+  HISN_LIBRARY_TOTAL,
   type AdhkarCategoryId,
 } from "@/data/adhkarData";
 import { getAyahAudioUrl } from "@/data/quranData";
@@ -607,6 +609,12 @@ export const AdhkarTasbih: React.FC = () => {
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x bg-slate-900/80 p-1.5 rounded-2xl border border-slate-800">
         {PRIMARY_TABS.map((item) => {
           const isActive = activeTab === item.id;
+          const tabCount =
+            item.id === "library"
+              ? HISN_LIBRARY_TOTAL
+              : item.id === "tasbih"
+              ? null
+              : ADHKAR_CATEGORIES.find((c) => c.id === item.id)?.items.length ?? null;
           return (
             <button
               key={item.id}
@@ -619,6 +627,17 @@ export const AdhkarTasbih: React.FC = () => {
             >
               <span>{item.label}</span>
               <span className="font-arabic opacity-80">{item.arabic}</span>
+              {tabCount !== null && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono leading-none ${
+                    isActive
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-800 text-emerald-300/90"
+                  }`}
+                >
+                  {tabCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -645,6 +664,7 @@ export const AdhkarTasbih: React.FC = () => {
               >
                 <span>{cat.shortLabel}</span>
                 <span className="font-arabic text-xs opacity-80">{cat.arabicTitle}</span>
+                <span className="text-[10px] font-mono opacity-75">({cat.items.length})</span>
               </button>
             );
           })}
@@ -1002,9 +1022,11 @@ export const AdhkarTasbih: React.FC = () => {
                 {activeDeckCard.arabic}
               </p>
 
-              <p className="text-xs text-slate-400 italic leading-relaxed">
-                {activeDeckCard.transliteration}
-              </p>
+              {activeDeckCard.transliteration && (
+                <p className="text-xs text-slate-400 italic leading-relaxed">
+                  {activeDeckCard.transliteration}
+                </p>
+              )}
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                 {activeDeckCard.translation}
               </p>
@@ -1135,7 +1157,9 @@ export const AdhkarTasbih: React.FC = () => {
                       {dhikr.arabic}
                     </p>
 
-                    <p className="text-xs text-slate-400 italic mb-2">{dhikr.transliteration}</p>
+                    {dhikr.transliteration && (
+                      <p className="text-xs text-slate-400 italic mb-2">{dhikr.transliteration}</p>
+                    )}
                     <p className="text-xs text-slate-300 leading-relaxed mb-4">
                       {dhikr.translation}
                     </p>
@@ -1183,6 +1207,28 @@ export const AdhkarTasbih: React.FC = () => {
               })}
             </div>
           )}
+
+          {/* Direct jump to full searchable 132-chapter Hisn al-Muslim library */}
+          <button
+            type="button"
+            onClick={() => handleSelectTab("library")}
+            className="w-full flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/80 hover:bg-slate-800/90 border border-emerald-500/25 text-left transition active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-white">
+                  Full Hisn al-Muslim Library
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Search all {HISN_CHAPTER_TOTAL} chapters ({HISN_LIBRARY_TOTAL} authentic adhkar) offline
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-emerald-400 shrink-0" />
+          </button>
         </div>
       )}
 

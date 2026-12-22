@@ -440,11 +440,22 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
   it("ships 12 authentic Adhkar categories including 8 Hisn al-Muslim daily situations and valid Quran audio refs", () => {
     assert.equal(ADHKAR_CATEGORIES.length, 12);
     assert.equal(HISN_DAILY_CATEGORIES.length, 8);
+    const totalItems = ADHKAR_CATEGORIES.reduce((n, cat) => n + cat.items.length, 0);
+    assert.ok(totalItems >= 110, `Expected >= 110 total main Adhkar items, got ${totalItems}`);
+    const seenIds = new Set<string>();
+    const byId = new Map(ADHKAR_CATEGORIES.map((c) => [c.id, c]));
+    assert.ok((byId.get("morning")?.items.length ?? 0) >= 20);
+    assert.ok((byId.get("evening")?.items.length ?? 0) >= 16);
+    assert.ok((byId.get("after-salah")?.items.length ?? 0) >= 10);
+    assert.ok((byId.get("sleep")?.items.length ?? 0) >= 10);
     let quranRefCount = 0;
     for (const cat of ADHKAR_CATEGORIES) {
-      assert.ok(cat.items.length >= 2, `Category ${cat.id} must have >= 2 authentic items`);
+      assert.ok(cat.items.length >= 3, `Category ${cat.id} must have >= 3 authentic items`);
       for (const item of cat.items) {
+        assert.ok(!seenIds.has(item.id), `Duplicate dhikr id: ${item.id}`);
+        seenIds.add(item.id);
         assert.ok(item.arabic.length > 0);
+        assert.ok(!item.arabic.includes("((") && !item.arabic.includes("))"), `Unclean arabic wrapper in ${item.id}`);
         assert.ok(item.reference.length > 0);
         if (item.quranAudioRef) {
           quranRefCount++;
