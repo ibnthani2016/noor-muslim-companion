@@ -87,7 +87,8 @@ export type ScholarDirectoryFilter =
   | "ahlus-sunnah"
   | "jibwis"
   | "mainstream"
-  | "selected";
+  | "selected"
+  | "custom";
 
 export interface PopularCreator {
   id: string;
@@ -102,9 +103,12 @@ export interface PopularCreator {
   orientation?: ScholarOrientation;
   isDefault?: boolean;
   isArchival?: boolean;
+  isCustom?: boolean;
 }
 
 export const SELECTED_SCHOLARS_STORAGE_KEY = "noor_selected_sunni_scholars_v1";
+export const CUSTOM_SCHOLARS_STORAGE_KEY = "noor_custom_sunni_scholars_v1";
+export const MAX_CUSTOM_SCHOLARS = 100;
 
 export interface ScopedPlatformSearchLink {
   id: "youtube" | "facebook" | "tiktok" | "web";
@@ -674,16 +678,82 @@ export const GLOBAL_SUNNI_SCHOLARS: PopularCreator[] = SUNNI_SCHOLAR_DIRECTORY.f
 
 const VALID_SUNNI_SCHOLAR_IDS = new Set(SUNNI_SCHOLAR_DIRECTORY.map((s) => s.id));
 
+export function createCustomScholar(input: {
+  name: string;
+  region?: "nigeria" | "global";
+  city?: string;
+  language?: string;
+  badge?: string;
+}): PopularCreator | null {
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (name.length < 3) return null;
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  if (!slug) return null;
+  const region = input.region === "global" ? "global" : "nigeria";
+  const city = (input.city || "").trim().slice(0, 32);
+  const language = (input.language || "").trim().slice(0, 28);
+  const badge = (input.badge || "Custom Scholar").trim().slice(0, 28);
+  return {
+    id: `spk-custom-${slug}`,
+    name,
+    query: name,
+    role: "Speaker",
+    badge: badge || "Custom Scholar",
+    region,
+    subregion: region === "global" ? "Global" : undefined,
+    city: city || (region === "global" ? "Global" : undefined),
+    language: language || undefined,
+    isCustom: true,
+  };
+}
+
 /**
- * Strictly keeps only vetted Sunni scholar IDs from SUNNI_SCHOLAR_DIRECTORY.
+ * Validates and deduplicates user-added custom scholars stored in localStorage.
+ */
+export function sanitizeCustomScholars(raw: unknown): PopularCreator[] {
+  if (!Array.isArray(raw)) return [];
+  const result: PopularCreator[] = [];
+  const seenIds = new Set<string>(VALID_SUNNI_SCHOLAR_IDS);
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Partial<PopularCreator>;
+    if (typeof obj.name !== "string") continue;
+    const created = createCustomScholar({
+      name: obj.name,
+      region: obj.region === "global" ? "global" : "nigeria",
+      city: typeof obj.city === "string" ? obj.city : undefined,
+      language: typeof obj.language === "string" ? obj.language : undefined,
+      badge: typeof obj.badge === "string" ? obj.badge : undefined,
+    });
+    if (!created || seenIds.has(created.id)) continue;
+    seenIds.add(created.id);
+    result.push(created);
+    if (result.length >= MAX_CUSTOM_SCHOLARS) break;
+  }
+  return result;
+}
+
+/**
+ * Keeps valid vetted Sunni scholar IDs plus any user-added custom scholar IDs.
  * Falls back to the default Nigeria-first starter picks if input is missing or invalid.
  */
-export function sanitizeSelectedScholarIds(raw: unknown): string[] {
+export function sanitizeSelectedScholarIds(
+  raw: unknown,
+  customScholars: PopularCreator[] = []
+): string[] {
   if (!Array.isArray(raw)) return DEFAULT_SELECTED_SCHOLAR_IDS;
+  const allowed = new Set<string>([
+    ...VALID_SUNNI_SCHOLAR_IDS,
+    ...customScholars.map((s) => s.id),
+  ]);
   const cleaned: string[] = [];
   const seen = new Set<string>();
   for (const id of raw) {
-    if (typeof id === "string" && VALID_SUNNI_SCHOLAR_IDS.has(id) && !seen.has(id)) {
+    if (typeof id === "string" && allowed.has(id) && !seen.has(id)) {
       seen.add(id);
       cleaned.push(id);
     }
@@ -692,39 +762,45 @@ export function sanitizeSelectedScholarIds(raw: unknown): string[] {
 }
 
 /**
- * Filters the vetted Sunni scholar directory by free-text query (name, city, language, specialty, group)
- * and category filter pill.
+ * Filters the combined starter Sunni scholar directory plus any user-added custom scholars
+ * by free-text query (name, city, language, specialty, group) and category filter pill.
  */
 export function filterSunniScholars(
   rawQuery: string,
   filter: ScholarDirectoryFilter = "all",
-  selectedIds: string[] = []
+  selectedIds: string[] = [],
+  customScholars: PopularCreator[] = []
 ): PopularCreator[] {
   const q = rawQuery.toLowerCase().trim();
   const selectedSet = new Set(selectedIds);
-  return SUNNI_SCHOLAR_DIRECTORY.filter((s) => {
+  const combined = [...SUNNI_SCHOLAR_DIRECTORY, ...customScholars];
+  return combined.filter((s) => {
     const matchesFilter =
       filter === "all" ||
       (filter === "nigeria" && s.region === "nigeria") ||
       (filter === "global" && s.region === "global") ||
       (filter === "selected" && selectedSet.has(s.id)) ||
+      (filter === "custom" && Boolean(s.isCustom)) ||
       s.orientation === filter;
     if (!matchesFilter) return false;
     if (!q) return true;
-    const hay = `${s.name} ${s.query} ${s.city || ""} ${s.subregion || ""} ${s.language || ""} ${s.badge} ${s.orientation || ""} ${s.region || ""}`.toLowerCase();
+    const hay = `${s.name} ${s.query} ${s.city || ""} ${s.subregion || ""} ${s.language || ""} ${s.badge} ${s.orientation || ""} ${s.region || ""} ${s.isCustom ? "custom" : ""}`.toLowerCase();
     return hay.includes(q);
   });
 }
 
 /**
- * Checks whether a media item belongs to the approved Sunni scholar/reciter list,
- * curated family-safe channels, or the user's own saved personal library.
+ * Checks whether a media item belongs to the starter Sunni scholar/reciter list,
+ * user-added custom Sunni scholars, curated family-safe channels, or the user's saved videos.
  */
-export function isApprovedSunniMediaItem(item: MediaItem): boolean {
+export function isApprovedSunniMediaItem(
+  item: MediaItem,
+  customScholars: PopularCreator[] = []
+): boolean {
   if (item.isCustom) return true;
   const hay = `${item.speakerOrArtist} ${item.title}`.toLowerCase();
   if (hay.includes("omar & hana")) return true;
-  return [...POPULAR_SPEAKERS, ...POPULAR_RECITERS].some((c) =>
+  return [...POPULAR_SPEAKERS, ...POPULAR_RECITERS, ...customScholars].some((c) =>
     hay.includes(c.query.toLowerCase()) || hay.includes(c.name.toLowerCase())
   );
 }

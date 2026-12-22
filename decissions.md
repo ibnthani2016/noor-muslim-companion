@@ -898,3 +898,14 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Add [`src/components/SunniScholarPicker.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SunniScholarPicker.tsx) mobile-first bottom sheet / modal with live search, orientation/region filter chips, quick presets (`Starter (13)`, `Ahlus-Sunnah`, `All Nigeria (34)`, `Yoruba`, `English`), archival tags, and persistent `localStorage` (`noor_selected_sunni_scholars_v1`).
   - Wire picker into [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx), add a `"Show X match(es) in All Media"` button when a category filter hides matching videos, and display 1-tap scholar-scoped external links when a picked scholar has 0 local curated videos yet.
   - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v20`.
+
+---
+
+### [DEC-041] Open-ended custom Sunni scholar additions inside picker (2026-12-22)
+- **Status:** Accepted
+- **Context:** After `[DEC-040]` shipped the 40-scholar Sunni Directory Picker, the user clarified that the scholar list should be open-ended rather than capped at 40 entries, while staying focused on Sunni Muslim scholars.
+- **Decision:**
+  - Keep the 40 starter Sunni scholars (34 Nigerian + 6 Global) and add user-created custom scholars stored locally in `localStorage` (`noor_custom_sunni_scholars_v1`, validated and capped at 100 entries via `createCustomScholar` / `sanitizeCustomScholars` in [`src/data/mediaData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/mediaData.ts)).
+  - Extend [`src/components/SunniScholarPicker.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SunniScholarPicker.tsx) with an **Add Any Sunni Scholar** form (name, optional city/language/topic, Nigeria/Global toggle, and a self-confirmation checkbox stating the speaker is a trusted Sunni Muslim scholar), a 1-tap add shortcut when directory search returns 0 matches, a **Custom** filter pill, and per-row remove buttons for custom entries.
+  - Wire `customScholars` through `sanitizeSelectedScholarIds`, `filterSunniScholars`, `isApprovedSunniMediaItem`, and both top scholar rails in [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx).
+  - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v21`.
