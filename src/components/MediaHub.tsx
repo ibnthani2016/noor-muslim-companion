@@ -5,16 +5,19 @@ import { MediaItem, MediaCategory } from "@/types";
 import {
   buildScholarScopedSearchLinks,
   CURATED_MEDIA,
+  CUSTOM_SCHOLARS_STORAGE_KEY,
   DEFAULT_SELECTED_SCHOLAR_IDS,
   extractYouTubeVideoId,
   isApprovedSunniMediaItem,
   isValidDirectAudioUrl,
+  PopularCreator,
   POPULAR_RECITERS,
   QURAN_RADIO_STREAMS,
   QuranRadioChannel,
   RECENT_MEDIA_KEY,
   RecentMediaEntry,
   recordRecentlyPlayed,
+  sanitizeCustomScholars,
   sanitizeSelectedScholarIds,
   ScholarRegionScope,
   SELECTED_SCHOLARS_STORAGE_KEY,
@@ -80,6 +83,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const [activeCategory, setActiveCategory] = useState<MediaFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [scholarScope, setScholarScope] = useState<ScholarRegionScope>("nigeria");
+  const [customScholars, setCustomScholars] = useState<PopularCreator[]>([]);
   const [selectedScholarIds, setSelectedScholarIds] = useState<string[]>(DEFAULT_SELECTED_SCHOLAR_IDS);
   const [isScholarPickerOpen, setIsScholarPickerOpen] = useState<boolean>(false);
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
@@ -359,8 +363,17 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         if (rawWatched) setWatchedIds(JSON.parse(rawWatched));
         const rawRecent = localStorage.getItem(RECENT_MEDIA_KEY);
         if (rawRecent) setRecentHistory(JSON.parse(rawRecent) as RecentMediaEntry[]);
+        const rawCustomScholars = localStorage.getItem(CUSTOM_SCHOLARS_STORAGE_KEY);
+        const loadedCustomScholars = rawCustomScholars
+          ? sanitizeCustomScholars(JSON.parse(rawCustomScholars))
+          : [];
+        if (loadedCustomScholars.length > 0) setCustomScholars(loadedCustomScholars);
         const rawScholars = localStorage.getItem(SELECTED_SCHOLARS_STORAGE_KEY);
-        if (rawScholars) setSelectedScholarIds(sanitizeSelectedScholarIds(JSON.parse(rawScholars)));
+        if (rawScholars) {
+          setSelectedScholarIds(
+            sanitizeSelectedScholarIds(JSON.parse(rawScholars), loadedCustomScholars)
+          );
+        }
         const rawFav = localStorage.getItem("noor_media_favorites");
         if (rawFav) setFavoriteIds(JSON.parse(rawFav));
       } catch {
@@ -512,8 +525,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
   const filteredMedia = useMemo(() => {
     return allMediaItems.filter((item) => {
-      // Strictly limit showcased/searched catalog to approved Sunni scholars, reciters, curated family media & user's own saved items
-      if (!isApprovedSunniMediaItem(item)) return false;
+      // Strictly limit showcased/searched catalog to approved Sunni scholars, custom added scholars, reciters, family media & saved items
+      if (!isApprovedSunniMediaItem(item, customScholars)) return false;
       const matchesCategory =
         activeCategory === "all" ||
         (activeCategory === "favorites"
@@ -535,7 +548,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         (item.seriesName || "").toLowerCase().includes(q);
       return matchesCategory && matchesSpeaker && matchesQuery;
     });
-  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery, favoriteIds]);
+  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery, favoriteIds, customScholars]);
 
   const resolvedRecentItems = useMemo(() => {
     const results: Array<
@@ -565,15 +578,20 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     return Array.from(groups.entries());
   }, [filteredMedia]);
 
+  const allSunniScholars = useMemo(
+    () => [...SUNNI_SCHOLAR_DIRECTORY, ...customScholars],
+    [customScholars]
+  );
+
   const handleChangeSelectedScholars = (nextIds: string[]) => {
-    const clean = sanitizeSelectedScholarIds(nextIds);
+    const clean = sanitizeSelectedScholarIds(nextIds, customScholars);
     setSelectedScholarIds(clean);
     if (typeof window !== "undefined") {
       localStorage.setItem(SELECTED_SCHOLARS_STORAGE_KEY, JSON.stringify(clean));
     }
     if (
       activeSpeakerFilter &&
-      !SUNNI_SCHOLAR_DIRECTORY.some(
+      !allSunniScholars.some(
         (s) => s.query === activeSpeakerFilter && clean.includes(s.id)
       ) &&
       !POPULAR_RECITERS.some((r) => r.query === activeSpeakerFilter)
@@ -582,15 +600,44 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     }
   };
 
+  const handleAddCustomScholar = (scholar: PopularCreator) => {
+    const nextCustom = sanitizeCustomScholars([...customScholars, scholar]);
+    setCustomScholars(nextCustom);
+    const nextSelected = sanitizeSelectedScholarIds([...selectedScholarIds, scholar.id], nextCustom);
+    setSelectedScholarIds(nextSelected);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(CUSTOM_SCHOLARS_STORAGE_KEY, JSON.stringify(nextCustom));
+      localStorage.setItem(SELECTED_SCHOLARS_STORAGE_KEY, JSON.stringify(nextSelected));
+    }
+    showToast(`Added & pinned ${scholar.name}`, "success");
+  };
+
+  const handleRemoveCustomScholar = (id: string) => {
+    const removed = customScholars.find((s) => s.id === id);
+    const nextCustom = customScholars.filter((s) => s.id !== id);
+    setCustomScholars(nextCustom);
+    const nextSelected = sanitizeSelectedScholarIds(
+      selectedScholarIds.filter((sid) => sid !== id),
+      nextCustom
+    );
+    setSelectedScholarIds(nextSelected);
+    if (removed && activeSpeakerFilter === removed.query) setActiveSpeakerFilter("");
+    if (typeof window !== "undefined") {
+      localStorage.setItem(CUSTOM_SCHOLARS_STORAGE_KEY, JSON.stringify(nextCustom));
+      localStorage.setItem(SELECTED_SCHOLARS_STORAGE_KEY, JSON.stringify(nextSelected));
+    }
+    if (removed) showToast(`Removed ${removed.name}`, "info");
+  };
+
   const pickedNigerianScholars = useMemo(() => {
     const set = new Set(selectedScholarIds);
-    return SUNNI_SCHOLAR_DIRECTORY.filter((s) => s.region === "nigeria" && set.has(s.id));
-  }, [selectedScholarIds]);
+    return allSunniScholars.filter((s) => s.region === "nigeria" && set.has(s.id));
+  }, [allSunniScholars, selectedScholarIds]);
 
   const pickedGlobalScholars = useMemo(() => {
     const set = new Set(selectedScholarIds);
-    return SUNNI_SCHOLAR_DIRECTORY.filter((s) => s.region === "global" && set.has(s.id));
-  }, [selectedScholarIds]);
+    return allSunniScholars.filter((s) => s.region === "global" && set.has(s.id));
+  }, [allSunniScholars, selectedScholarIds]);
 
   const otherCategoryMatchCount = useMemo(() => {
     if (activeCategory === "all") return 0;
@@ -598,7 +645,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     const q = searchQuery.toLowerCase().trim();
     if (!spk && !q) return 0;
     return allMediaItems.filter((item) => {
-      if (!isApprovedSunniMediaItem(item)) return false;
+      if (!isApprovedSunniMediaItem(item, customScholars)) return false;
       const matchesSpeaker =
         !spk ||
         item.speakerOrArtist.toLowerCase().includes(spk) ||
@@ -611,7 +658,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         (item.seriesName || "").toLowerCase().includes(q);
       return matchesSpeaker && matchesQuery;
     }).length;
-  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery]);
+  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery, customScholars]);
 
   const scopedPlatformLinks = useMemo(() => {
     return buildScholarScopedSearchLinks(searchQuery, activeSpeakerFilter, scholarScope);
@@ -850,7 +897,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               >
                 <Search className="w-3 h-3" />
                 <span>
-                  Pick Scholars ({selectedScholarIds.length}/{SUNNI_SCHOLAR_DIRECTORY.length})
+                  Pick / Add Scholars ({selectedScholarIds.length})
                 </span>
               </button>
             </div>
@@ -1405,7 +1452,10 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
       {isScholarPickerOpen && (
         <SunniScholarPicker
           selectedIds={selectedScholarIds}
+          customScholars={customScholars}
           onChangeSelectedIds={handleChangeSelectedScholars}
+          onAddCustomScholar={handleAddCustomScholar}
+          onRemoveCustomScholar={handleRemoveCustomScholar}
           onClose={() => setIsScholarPickerOpen(false)}
         />
       )}

@@ -53,10 +53,12 @@ import {
   isValidDirectAudioUrl,
   isApprovedSunniMediaItem,
   buildScholarScopedSearchLinks,
+  createCustomScholar,
   DEFAULT_SELECTED_SCHOLAR_IDS,
   filterSunniScholars,
   NIGERIAN_SUNNI_SCHOLARS,
   GLOBAL_SUNNI_SCHOLARS,
+  sanitizeCustomScholars,
   sanitizeSelectedScholarIds,
   SUNNI_SCHOLAR_DIRECTORY,
   POPULAR_SPEAKERS,
@@ -786,6 +788,43 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
     assert.ok(filterSunniScholars("yoruba", "nigeria").length >= 8);
     assert.ok(filterSunniScholars("kano", "ahlus-sunnah").length >= 4);
     assert.equal(filterSunniScholars("", "jibwis").length, 5);
+    const custom = createCustomScholar({
+      name: "  Dr. Bilal   Philips ",
+      region: "global",
+      language: "English",
+      badge: "Aqeedah",
+    });
+    assert.ok(custom);
+    assert.equal(custom.name, "Dr. Bilal Philips");
+    assert.equal(custom.isCustom, true);
+    assert.equal(createCustomScholar({ name: "x" }), null);
+    const sanitizedCustom = sanitizeCustomScholars([
+      custom,
+      { name: "Dr. Bilal Philips" },
+      { name: "ab" },
+      null,
+    ]);
+    assert.equal(sanitizedCustom.length, 1);
+    assert.deepEqual(
+      sanitizeSelectedScholarIds(["non-sunni-fake", custom.id], sanitizedCustom),
+      [custom.id]
+    );
+    assert.equal(filterSunniScholars("bilal", "custom", [], sanitizedCustom).length, 1);
+    assert.equal(
+      isApprovedSunniMediaItem(
+        {
+          id: "ext-1",
+          title: "Foundations of Faith",
+          speakerOrArtist: "Dr. Bilal Philips",
+          category: "lectures",
+          duration: "Lecture",
+          thumbnailUrl: "",
+          description: "",
+        },
+        sanitizedCustom
+      ),
+      true
+    );
     assert.ok(POPULAR_SPEAKERS.length >= 12);
     assert.ok(POPULAR_RECITERS.length >= 4);
     assert.ok(CURATED_MEDIA.some((m) => m.category === "documentaries" && m.youtubeId?.length === 11));
