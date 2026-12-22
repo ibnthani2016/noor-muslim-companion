@@ -874,3 +874,15 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Keep morning-only wording (`أَصْبَحْنَا`) out of **Evening**, skip duplicate entries already curated in each category, and attach clean titles plus `Hisn al-Muslim (Ch. X)` references honestly.
   - Surface item counts on the primary tabs (`Morning 23`, `Evening 18`, `After Salah 11`, `Before Sleep 12`, `Library 267`) and Hisn chips, hide blank transliteration lines, and add a direct **Full Hisn al-Muslim Library** jump card at the bottom of every category in [`src/components/AdhkarTasbih.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AdhkarTasbih.tsx).
   - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v18` and strengthen `tests/noor-core.test.mts` to verify total count (`>= 110`), global ID uniqueness, and clean Arabic wrappers.
+
+---
+
+### [DEC-039] Nigeria-first Sunni scholar showcase & scholar-scoped cross-platform search (2026-12-22)
+- **Status:** Accepted
+- **Context:** The user requested that Media Hub showcase popular Nigerian Sunni scholars first, followed by global Sunni scholars, and keep searches scoped to those scholars across platforms like YouTube and Facebook.
+- **Decision:**
+  - Reorder and expand `POPULAR_SPEAKERS` in [`src/data/mediaData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/mediaData.ts) to 7 Nigerian Sunni scholars first (Sheikh Ja'far Mahmud Adam, Prof. Sani Umar R/Lemo, Prof. Isa Ali Pantami, Dr. Bashir Aliyu Umar, Sheikh Albani Zaria, Prof. AbdulRazzaq Alaro, Dr. Sharafuddeen Gbadebo Raji), followed by 6 global Sunni speakers/artists (Mufti Menk, Dr. Omar Suleiman, Dr. Yasir Qadhi, Nouman Ali Khan, Sheikh Assim Al-Hakeem, Maher Zain).
+  - Prepend 7 real, YouTube `oEmbed`-verified embeddable lectures (`ng-1` to `ng-7`) to `CURATED_MEDIA` so Nigerian Sunni media leads the showcase (`17` curated videos total).
+  - Filter in-app catalog/search via `isApprovedSunniMediaItem()` (approved Sunni scholars, reciters, curated family channels, and user's own saved items).
+  - Replace the single unrestricted YouTube search link in [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) with scholar-scoped cross-platform search links (`YouTube`, `Facebook`, `TikTok`, `Web (YT/FB/X)`) plus `NG Sunni / Global / All Sunni` scope pills and an honest note explaining why live third-party search cannot run keyless from a static app (YouTube Data API v3 requires a private key with 100-unit search quota; Meta/TikTok restrict unauthenticated keyword search).
+  - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v19`.

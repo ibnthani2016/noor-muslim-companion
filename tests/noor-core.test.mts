@@ -51,6 +51,10 @@ import {
   extractYouTubeVideoId,
   recordRecentlyPlayed,
   isValidDirectAudioUrl,
+  isApprovedSunniMediaItem,
+  buildScholarScopedSearchLinks,
+  NIGERIAN_SUNNI_SCHOLARS,
+  GLOBAL_SUNNI_SCHOLARS,
   POPULAR_SPEAKERS,
   POPULAR_RECITERS,
 } from "@/data/mediaData";
@@ -748,8 +752,24 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
     assert.notEqual(dialogue[0], MEME_TEXT_SUGGESTIONS.dialogue[0][0]);
   });
 
-  it("tracks recently played media, validates direct HTTPS audio, and includes documentaries & kids", () => {
-    assert.ok(POPULAR_SPEAKERS.length >= 4);
+  it("tracks recently played media, validates direct HTTPS audio, and leads with Nigerian Sunni scholars", () => {
+    assert.ok(NIGERIAN_SUNNI_SCHOLARS.length >= 6);
+    assert.ok(GLOBAL_SUNNI_SCHOLARS.length >= 5);
+    assert.equal(POPULAR_SPEAKERS[0].region, "nigeria");
+    assert.equal(POPULAR_SPEAKERS[NIGERIAN_SUNNI_SCHOLARS.length - 1].region, "nigeria");
+    assert.equal(POPULAR_SPEAKERS[NIGERIAN_SUNNI_SCHOLARS.length].region, "global");
+    assert.equal(CURATED_MEDIA[0].id, "ng-1");
+    for (const item of CURATED_MEDIA) {
+      assert.equal(isApprovedSunniMediaItem(item), true, `Unapproved item in curated media: ${item.id}`);
+    }
+    const scoped = buildScholarScopedSearchLinks("Zakat", "Isa Ali Pantami", "nigeria");
+    assert.equal(scoped.length, 4);
+    for (const link of scoped) {
+      assert.ok(decodeURIComponent(link.url).includes("Isa Ali Pantami"), `${link.id} missing scholar scope`);
+    }
+    const groupScoped = buildScholarScopedSearchLinks("Ramadan", "", "nigeria");
+    assert.ok(decodeURIComponent(groupScoped[0].url).includes("Jafar Mahmud Adam"));
+    assert.ok(POPULAR_SPEAKERS.length >= 12);
     assert.ok(POPULAR_RECITERS.length >= 4);
     assert.ok(CURATED_MEDIA.some((m) => m.category === "documentaries" && m.youtubeId?.length === 11));
     assert.ok(CURATED_MEDIA.some((m) => m.category === "kids" && m.youtubeId?.length === 11));
