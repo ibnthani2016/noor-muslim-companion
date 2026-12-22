@@ -14,7 +14,7 @@
 
 /* Mobile-Native Platform Baseline */
 html {
-  font-size: 106.25%;
+  font-size: calc(106.25% * var(--noor-sys-font-scale, 1));
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
@@ -558,7 +558,7 @@ a,
 
 /* Senior / Large-Text Accessibility Mode (scales root rem + ensures comfortable touch targets) */
 html[data-large-text="true"] {
-  font-size: 118.75%;
+  font-size: calc(118.75% * var(--noor-sys-font-scale, 1));
 }
 html[data-large-text="true"] button,
 html[data-large-text="true"] select,

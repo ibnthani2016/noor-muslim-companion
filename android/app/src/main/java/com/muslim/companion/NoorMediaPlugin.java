@@ -5,6 +5,7 @@ import android.content.Intent;
 
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -42,5 +43,13 @@ public class NoorMediaPlugin extends Plugin {
             // Safe if service is not running
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getSystemFontScale(PluginCall call) {
+        float fontScale = getContext().getResources().getConfiguration().fontScale;
+        JSObject result = new JSObject();
+        result.put("fontScale", fontScale);
+        call.resolve(result);
     }
 }
