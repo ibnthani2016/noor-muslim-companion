@@ -79,6 +79,15 @@ export function extractYouTubeVideoId(input: string): string | null {
 }
 
 export type ScholarRegionScope = "nigeria" | "global" | "all";
+export type ScholarOrientation = "ahlus-sunnah" | "jibwis" | "mainstream";
+export type ScholarDirectoryFilter =
+  | "all"
+  | "nigeria"
+  | "global"
+  | "ahlus-sunnah"
+  | "jibwis"
+  | "mainstream"
+  | "selected";
 
 export interface PopularCreator {
   id: string;
@@ -87,8 +96,15 @@ export interface PopularCreator {
   role: "Speaker" | "Reciter";
   badge: string;
   region?: "nigeria" | "global";
+  subregion?: "North" | "South-West" | "North-Central" | "Global";
+  city?: string;
   language?: string;
+  orientation?: ScholarOrientation;
+  isDefault?: boolean;
+  isArchival?: boolean;
 }
+
+export const SELECTED_SCHOLARS_STORAGE_KEY = "noor_selected_sunni_scholars_v1";
 
 export interface ScopedPlatformSearchLink {
   id: "youtube" | "facebook" | "tiktok" | "web";
@@ -135,10 +151,11 @@ export function isValidDirectAudioUrl(input: string): boolean {
 }
 
 /**
- * Sunni scholars ordered Nigeria-first, then widely followed global Sunni scholars & nasheed artists.
+ * Vetted Sunni scholar directory (34 Nigerian Sunni scholars first, then 6 global Sunni scholars).
+ * Users can search and pick their personal list exclusively from this Sunni directory.
  */
-export const POPULAR_SPEAKERS: PopularCreator[] = [
-  // Nigerian Sunni Scholars (Hausa, English, Yoruba & Arabic)
+export const SUNNI_SCHOLAR_DIRECTORY: PopularCreator[] = [
+  // === Default Starter Nigerian Sunni Scholars (7) ===
   {
     id: "spk-ng-jafar",
     name: "Sheikh Ja'far Mahmud Adam",
@@ -146,16 +163,25 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Tafsir",
     region: "nigeria",
-    language: "Hausa",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
+    isArchival: true,
   },
   {
     id: "spk-ng-sani",
     name: "Prof. Sani Umar R/Lemo",
     query: "Sani Umar Rijiyar Lemo",
     role: "Speaker",
-    badge: "Sunnah",
+    badge: "Hadith & Sunnah",
     region: "nigeria",
-    language: "Hausa",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-ng-pantami",
@@ -164,7 +190,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Tafsir",
     region: "nigeria",
-    language: "EN/Hausa",
+    subregion: "North-Central",
+    city: "Gombe / Abuja",
+    language: "English/Hausa",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-ng-bashir",
@@ -173,7 +203,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Fiqh & Tafsir",
     region: "nigeria",
-    language: "EN/Hausa",
+    subregion: "North",
+    city: "Kano",
+    language: "English/Hausa",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-ng-albani",
@@ -182,27 +216,368 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Aqeedah",
     region: "nigeria",
-    language: "Hausa",
+    subregion: "North",
+    city: "Zaria",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
+    isArchival: true,
   },
   {
     id: "spk-ng-alaro",
     name: "Prof. AbdulRazzaq Alaro",
     query: "AbdulRazzaq Alaro",
     role: "Speaker",
-    badge: "Fiqh",
+    badge: "Fiqh & Finance",
     region: "nigeria",
-    language: "YO/EN",
+    subregion: "South-West",
+    city: "Ilorin",
+    language: "Yoruba/English",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-ng-raji",
     name: "Dr. Sharafuddeen Raji",
     query: "Sharafuddeen Gbadebo Raji",
     role: "Speaker",
-    badge: "Sunnah",
+    badge: "Sunnah & Hadith",
     region: "nigeria",
-    language: "YO/AR",
+    subregion: "South-West",
+    city: "Ogbomoso",
+    language: "Yoruba/Arabic",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
-  // Global Sunni Scholars & Nasheed Artists
+  // === Additional Nigerian Sunni Scholars (27) ===
+  {
+    id: "spk-ng-abubakar-gumi",
+    name: "Sheikh Abubakar Mahmud Gumi",
+    query: "Abubakar Mahmud Gumi",
+    role: "Speaker",
+    badge: "Classic Tafsir",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kaduna",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+    isArchival: true,
+  },
+  {
+    id: "spk-ng-daurawa",
+    name: "Sheikh Aminu Ibrahim Daurawa",
+    query: "Aminu Ibrahim Daurawa",
+    role: "Speaker",
+    badge: "Tafsir & Family",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-gadon-kaya",
+    name: "Dr. Abdallah Usman Gadon Kaya",
+    query: "Abdallah Gadon Kaya",
+    role: "Speaker",
+    badge: "Tafsir & Aqeedah",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-mansur-sokoto",
+    name: "Prof. Mansur Ibrahim Sokoto",
+    query: "Mansur Sokoto",
+    role: "Speaker",
+    badge: "Sunnah & History",
+    region: "nigeria",
+    subregion: "North",
+    city: "Sokoto",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-maihula",
+    name: "Dr. Jabir Sani Maihula",
+    query: "Jabir Sani Maihula",
+    role: "Speaker",
+    badge: "Tafsir & Hadith",
+    region: "nigeria",
+    subregion: "North",
+    city: "Sokoto",
+    language: "Hausa/English",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-bin-uthman",
+    name: "Dr. Muhammad Bin Uthman",
+    query: "Muhammad Bin Uthman Kano",
+    role: "Speaker",
+    badge: "Aqeedah & Ethics",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa/English",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-yelwa",
+    name: "Prof. Mansur Isa Yelwa",
+    query: "Mansur Isa Yelwa",
+    role: "Speaker",
+    badge: "Fiqh & Finance",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kano",
+    language: "English/Hausa",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-jalingo",
+    name: "Dr. Ibrahim Jalo Jalingo",
+    query: "Ibrahim Jalo Jalingo",
+    role: "Speaker",
+    badge: "Tafsir & Fiqh",
+    region: "nigeria",
+    subregion: "North",
+    city: "Jalingo",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-disina",
+    name: "Dr. Ibrahim Disina",
+    query: "Ibrahim Disina",
+    role: "Speaker",
+    badge: "Da'wah & Tafsir",
+    region: "nigeria",
+    subregion: "North",
+    city: "North-West",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-bala-lau",
+    name: "Sheikh Abdullahi Bala Lau",
+    query: "Abdullahi Bala Lau",
+    role: "Speaker",
+    badge: "Tafsir & Da'wah",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Kaduna / Abuja",
+    language: "Hausa",
+    orientation: "jibwis",
+  },
+  {
+    id: "spk-ng-kabir-gombe",
+    name: "Sheikh Kabir Haruna Gombe",
+    query: "Kabiru Gombe",
+    role: "Speaker",
+    badge: "Tafsir & Da'wah",
+    region: "nigeria",
+    subregion: "North",
+    city: "Gombe",
+    language: "Hausa",
+    orientation: "jibwis",
+  },
+  {
+    id: "spk-ng-taliyawa",
+    name: "Sheikh Usman Isa Taliyawa",
+    query: "Usman Isa Taliyawa",
+    role: "Speaker",
+    badge: "Ramadan Tafsir",
+    region: "nigeria",
+    subregion: "North",
+    city: "Gombe",
+    language: "Hausa",
+    orientation: "jibwis",
+  },
+  {
+    id: "spk-ng-pakistani",
+    name: "Sheikh Abdullahi Saleh Pakistani",
+    query: "Abdullahi Saleh Pakistani",
+    role: "Speaker",
+    badge: "Tafsir & Lectures",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kano",
+    language: "Hausa",
+    orientation: "jibwis",
+  },
+  {
+    id: "spk-ng-jingir",
+    name: "Sheikh Sani Yahaya Jingir",
+    query: "Sani Yahaya Jingir",
+    role: "Speaker",
+    badge: "Ramadan Tafsir",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Jos",
+    language: "Hausa",
+    orientation: "jibwis",
+  },
+  {
+    id: "spk-ng-ahmad-gumi",
+    name: "Dr. Ahmad Abubakar Gumi",
+    query: "Ahmad Abubakar Gumi",
+    role: "Speaker",
+    badge: "Tafsir & Issues",
+    region: "nigeria",
+    subregion: "North",
+    city: "Kaduna",
+    language: "Hausa/English",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-akorede",
+    name: "Sheikh Qomarudeen Akorede",
+    query: "Qomarudeen Yunus Akorede",
+    role: "Speaker",
+    badge: "Aqeedah & Fiqh",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "South-West",
+    language: "Yoruba/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-shafii",
+    name: "Sheikh Dhikrullah Shafi'i",
+    query: "Dhikrullah Shafi'i",
+    role: "Speaker",
+    badge: "Shari'ah & Civic",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Lagos / Ibadan",
+    language: "English/Yoruba",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-bello",
+    name: "Sheikh Muyideen Ajani Bello",
+    query: "Muyideen Ajani Bello",
+    role: "Speaker",
+    badge: "Reminders",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Lagos / Ibadan",
+    language: "Yoruba",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-onikijipa",
+    name: "Sheikh Sulaiman Onikijipa",
+    query: "Sulaiman Faruq Onikijipa",
+    role: "Speaker",
+    badge: "Tafsir & Fiqh",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Lagos / Ilorin",
+    language: "Yoruba",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-akeugbagold",
+    name: "Sheikh Taofeeq Akeugbagold",
+    query: "Taofeeq Akeugbagold",
+    role: "Speaker",
+    badge: "Family & Social",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Oyo / Lagos",
+    language: "Yoruba",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-al-ilory",
+    name: "Sheikh Adam Abdullahi Al-Ilory",
+    query: "Adam Abdullahi Al-Ilory",
+    role: "Speaker",
+    badge: "Classic Sunni",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Lagos (Agege)",
+    language: "Yoruba/Arabic",
+    orientation: "mainstream",
+    isArchival: true,
+  },
+  {
+    id: "spk-ng-kamaldeen",
+    name: "Sheikh Kamaldeen Al-Adaby",
+    query: "Kamaldeen Al-Adaby",
+    role: "Speaker",
+    badge: "Classic Sunni",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Ilorin",
+    language: "Yoruba/Arabic",
+    orientation: "mainstream",
+    isArchival: true,
+  },
+  {
+    id: "spk-ng-amolohun",
+    name: "Sheikh Jamiu Amolohun",
+    query: "Jamiu Amolohun",
+    role: "Speaker",
+    badge: "Youth & Reminders",
+    region: "nigeria",
+    subregion: "South-West",
+    city: "Ogun",
+    language: "Yoruba",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-gusau",
+    name: "Dr. Murtadha Muhammad Gusau",
+    query: "Murtadha Gusau",
+    role: "Speaker",
+    badge: "Khutbahs & Ethics",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Okene, Kogi",
+    language: "English/Hausa",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-adeyemi",
+    name: "Imam Fuad Adeyemi",
+    query: "Fuad Adeyemi",
+    role: "Speaker",
+    badge: "Contemporary",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Abuja",
+    language: "English",
+    orientation: "mainstream",
+  },
+  {
+    id: "spk-ng-ibrahim-lemo",
+    name: "Dr. Ibrahim A. Sani Rijiyar Lemo",
+    query: "Ibrahim Abdullahi Sani Rijiyar Lemo",
+    role: "Speaker",
+    badge: "Ramadan Tafsir",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Abuja",
+    language: "Hausa/Arabic",
+    orientation: "ahlus-sunnah",
+  },
+  {
+    id: "spk-ng-haipang",
+    name: "Sheikh Abdurrazak Haipang",
+    query: "Abdurrazak Yahya Haipang",
+    role: "Speaker",
+    badge: "Da'wah & Sunnah",
+    region: "nigeria",
+    subregion: "North-Central",
+    city: "Abuja (Gwagwalada)",
+    language: "Hausa",
+    orientation: "ahlus-sunnah",
+  },
+  // === Global Sunni Scholars & Nasheed Artists (6) ===
   {
     id: "spk-menk",
     name: "Mufti Menk",
@@ -210,7 +585,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Reminders",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "English",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-omar",
@@ -219,7 +598,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Yaqeen",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "English",
+    orientation: "mainstream",
+    isDefault: true,
   },
   {
     id: "spk-yasir",
@@ -228,7 +611,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Seerah & Du'a",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "English",
+    orientation: "mainstream",
+    isDefault: true,
   },
   {
     id: "spk-nak",
@@ -237,7 +624,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Tafseer",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "English",
+    orientation: "mainstream",
+    isDefault: true,
   },
   {
     id: "spk-assim",
@@ -246,7 +637,11 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Fiqh Q&A",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "English",
+    orientation: "ahlus-sunnah",
+    isDefault: true,
   },
   {
     id: "spk-maher",
@@ -255,17 +650,71 @@ export const POPULAR_SPEAKERS: PopularCreator[] = [
     role: "Speaker",
     badge: "Nasheeds",
     region: "global",
+    subregion: "Global",
+    city: "Global",
     language: "EN/AR",
+    orientation: "mainstream",
+    isDefault: true,
   },
 ];
 
-export const NIGERIAN_SUNNI_SCHOLARS: PopularCreator[] = POPULAR_SPEAKERS.filter(
+export const DEFAULT_SELECTED_SCHOLAR_IDS: string[] = SUNNI_SCHOLAR_DIRECTORY.filter(
+  (s) => s.isDefault
+).map((s) => s.id);
+
+export const POPULAR_SPEAKERS: PopularCreator[] = SUNNI_SCHOLAR_DIRECTORY;
+
+export const NIGERIAN_SUNNI_SCHOLARS: PopularCreator[] = SUNNI_SCHOLAR_DIRECTORY.filter(
   (s) => s.region === "nigeria"
 );
 
-export const GLOBAL_SUNNI_SCHOLARS: PopularCreator[] = POPULAR_SPEAKERS.filter(
+export const GLOBAL_SUNNI_SCHOLARS: PopularCreator[] = SUNNI_SCHOLAR_DIRECTORY.filter(
   (s) => s.region === "global"
 );
+
+const VALID_SUNNI_SCHOLAR_IDS = new Set(SUNNI_SCHOLAR_DIRECTORY.map((s) => s.id));
+
+/**
+ * Strictly keeps only vetted Sunni scholar IDs from SUNNI_SCHOLAR_DIRECTORY.
+ * Falls back to the default Nigeria-first starter picks if input is missing or invalid.
+ */
+export function sanitizeSelectedScholarIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return DEFAULT_SELECTED_SCHOLAR_IDS;
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  for (const id of raw) {
+    if (typeof id === "string" && VALID_SUNNI_SCHOLAR_IDS.has(id) && !seen.has(id)) {
+      seen.add(id);
+      cleaned.push(id);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : DEFAULT_SELECTED_SCHOLAR_IDS;
+}
+
+/**
+ * Filters the vetted Sunni scholar directory by free-text query (name, city, language, specialty, group)
+ * and category filter pill.
+ */
+export function filterSunniScholars(
+  rawQuery: string,
+  filter: ScholarDirectoryFilter = "all",
+  selectedIds: string[] = []
+): PopularCreator[] {
+  const q = rawQuery.toLowerCase().trim();
+  const selectedSet = new Set(selectedIds);
+  return SUNNI_SCHOLAR_DIRECTORY.filter((s) => {
+    const matchesFilter =
+      filter === "all" ||
+      (filter === "nigeria" && s.region === "nigeria") ||
+      (filter === "global" && s.region === "global") ||
+      (filter === "selected" && selectedSet.has(s.id)) ||
+      s.orientation === filter;
+    if (!matchesFilter) return false;
+    if (!q) return true;
+    const hay = `${s.name} ${s.query} ${s.city || ""} ${s.subregion || ""} ${s.language || ""} ${s.badge} ${s.orientation || ""} ${s.region || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
 
 /**
  * Checks whether a media item belongs to the approved Sunni scholar/reciter list,

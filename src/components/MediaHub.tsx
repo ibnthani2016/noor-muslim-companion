@@ -5,19 +5,22 @@ import { MediaItem, MediaCategory } from "@/types";
 import {
   buildScholarScopedSearchLinks,
   CURATED_MEDIA,
+  DEFAULT_SELECTED_SCHOLAR_IDS,
   extractYouTubeVideoId,
-  GLOBAL_SUNNI_SCHOLARS,
   isApprovedSunniMediaItem,
   isValidDirectAudioUrl,
-  NIGERIAN_SUNNI_SCHOLARS,
   POPULAR_RECITERS,
   QURAN_RADIO_STREAMS,
   QuranRadioChannel,
   RECENT_MEDIA_KEY,
   RecentMediaEntry,
   recordRecentlyPlayed,
+  sanitizeSelectedScholarIds,
   ScholarRegionScope,
+  SELECTED_SCHOLARS_STORAGE_KEY,
+  SUNNI_SCHOLAR_DIRECTORY,
 } from "@/data/mediaData";
+import { SunniScholarPicker } from "@/components/SunniScholarPicker";
 import {
   cacheAudioUrl,
   getAllCachedAudioUrls,
@@ -77,6 +80,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const [activeCategory, setActiveCategory] = useState<MediaFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [scholarScope, setScholarScope] = useState<ScholarRegionScope>("nigeria");
+  const [selectedScholarIds, setSelectedScholarIds] = useState<string[]>(DEFAULT_SELECTED_SCHOLAR_IDS);
+  const [isScholarPickerOpen, setIsScholarPickerOpen] = useState<boolean>(false);
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
   const [isAudioOnlyMode, setIsAudioOnlyMode] = useState(false);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
@@ -354,6 +359,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         if (rawWatched) setWatchedIds(JSON.parse(rawWatched));
         const rawRecent = localStorage.getItem(RECENT_MEDIA_KEY);
         if (rawRecent) setRecentHistory(JSON.parse(rawRecent) as RecentMediaEntry[]);
+        const rawScholars = localStorage.getItem(SELECTED_SCHOLARS_STORAGE_KEY);
+        if (rawScholars) setSelectedScholarIds(sanitizeSelectedScholarIds(JSON.parse(rawScholars)));
         const rawFav = localStorage.getItem("noor_media_favorites");
         if (rawFav) setFavoriteIds(JSON.parse(rawFav));
       } catch {
@@ -557,6 +564,54 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     }
     return Array.from(groups.entries());
   }, [filteredMedia]);
+
+  const handleChangeSelectedScholars = (nextIds: string[]) => {
+    const clean = sanitizeSelectedScholarIds(nextIds);
+    setSelectedScholarIds(clean);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(SELECTED_SCHOLARS_STORAGE_KEY, JSON.stringify(clean));
+    }
+    if (
+      activeSpeakerFilter &&
+      !SUNNI_SCHOLAR_DIRECTORY.some(
+        (s) => s.query === activeSpeakerFilter && clean.includes(s.id)
+      ) &&
+      !POPULAR_RECITERS.some((r) => r.query === activeSpeakerFilter)
+    ) {
+      setActiveSpeakerFilter("");
+    }
+  };
+
+  const pickedNigerianScholars = useMemo(() => {
+    const set = new Set(selectedScholarIds);
+    return SUNNI_SCHOLAR_DIRECTORY.filter((s) => s.region === "nigeria" && set.has(s.id));
+  }, [selectedScholarIds]);
+
+  const pickedGlobalScholars = useMemo(() => {
+    const set = new Set(selectedScholarIds);
+    return SUNNI_SCHOLAR_DIRECTORY.filter((s) => s.region === "global" && set.has(s.id));
+  }, [selectedScholarIds]);
+
+  const otherCategoryMatchCount = useMemo(() => {
+    if (activeCategory === "all") return 0;
+    const spk = activeSpeakerFilter.toLowerCase().trim();
+    const q = searchQuery.toLowerCase().trim();
+    if (!spk && !q) return 0;
+    return allMediaItems.filter((item) => {
+      if (!isApprovedSunniMediaItem(item)) return false;
+      const matchesSpeaker =
+        !spk ||
+        item.speakerOrArtist.toLowerCase().includes(spk) ||
+        item.title.toLowerCase().includes(spk);
+      const matchesQuery =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.speakerOrArtist.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        (item.seriesName || "").toLowerCase().includes(q);
+      return matchesSpeaker && matchesQuery;
+    }).length;
+  }, [allMediaItems, activeCategory, activeSpeakerFilter, searchQuery]);
 
   const scopedPlatformLinks = useMemo(() => {
     return buildScholarScopedSearchLinks(searchQuery, activeSpeakerFilter, scholarScope);
@@ -778,18 +833,39 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>Nigerian Sunni Scholars</span>
             </div>
-            {activeSpeakerFilter && (
+            <div className="flex items-center gap-2">
+              {activeSpeakerFilter && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSpeakerFilter("")}
+                  className="text-[11px] text-emerald-300 hover:underline font-medium"
+                >
+                  Clear filter ({activeSpeakerFilter})
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setActiveSpeakerFilter("")}
-                className="text-[11px] text-emerald-300 hover:underline font-medium"
+                onClick={() => setIsScholarPickerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-bold text-emerald-200 active:scale-95 transition"
               >
-                Clear filter ({activeSpeakerFilter})
+                <Search className="w-3 h-3" />
+                <span>
+                  Pick Scholars ({selectedScholarIds.length}/{SUNNI_SCHOLAR_DIRECTORY.length})
+                </span>
               </button>
-            )}
+            </div>
           </div>
+          {pickedNigerianScholars.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => setIsScholarPickerOpen(true)}
+              className="w-full p-3 rounded-2xl border border-dashed border-slate-700 text-xs text-slate-400 hover:text-emerald-300 hover:border-emerald-500/40 transition text-left"
+            >
+              No Nigerian Sunni scholars pinned yet. Tap to search &amp; pick from 34 scholars.
+            </button>
+          ) : (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {NIGERIAN_SUNNI_SCHOLARS.map((spk) => {
+            {pickedNigerianScholars.map((spk) => {
               const active = activeSpeakerFilter === spk.query;
               return (
                 <button
@@ -820,6 +896,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               );
             })}
           </div>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -828,7 +905,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
             <span>Global Sunni Scholars &amp; Reciters</span>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {GLOBAL_SUNNI_SCHOLARS.map((spk) => {
+            {pickedGlobalScholars.map((spk) => {
               const active = activeSpeakerFilter === spk.query;
               return (
                 <button
@@ -1287,11 +1364,50 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
       )}
 
       {filteredMedia.length === 0 && (
-        <div className="py-16 text-center space-y-3">
+        <div className="py-12 px-4 rounded-3xl bg-slate-900/50 border border-white/[0.06] text-center space-y-3">
           <Tv className="w-10 h-10 text-slate-600 mx-auto" />
-          <h4 className="text-base font-semibold text-slate-300">No media found</h4>
-          <p className="text-xs text-slate-500">Try adjusting your search terms or selecting another category.</p>
+          <h4 className="text-base font-semibold text-slate-200">No local matches here</h4>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            {otherCategoryMatchCount > 0
+              ? `Found ${otherCategoryMatchCount} matching video(s) inside All Media.`
+              : activeSpeakerFilter
+              ? `Search ${activeSpeakerFilter} directly on YouTube, Facebook, TikTok, or Web below.`
+              : "Try adjusting your search terms or selecting another Sunni scholar."}
+          </p>
+          {otherCategoryMatchCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveCategory("all")}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition"
+            >
+              Show {otherCategoryMatchCount} match(es) in All Media
+            </button>
+          )}
+          {(searchQuery.trim() || activeSpeakerFilter) && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              {scopedPlatformLinks.map((link) => (
+                <a
+                  key={link.id}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs text-emerald-200 font-semibold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>{link.label}</span>
+                </a>
+              ))}
+            </div>
+          )}
         </div>
+      )}
+
+      {isScholarPickerOpen && (
+        <SunniScholarPicker
+          selectedIds={selectedScholarIds}
+          onChangeSelectedIds={handleChangeSelectedScholars}
+          onClose={() => setIsScholarPickerOpen(false)}
+        />
       )}
 
       {/* Embedded Video/Audio Player Modal */}
