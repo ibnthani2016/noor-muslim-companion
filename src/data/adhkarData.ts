@@ -1,4 +1,20 @@
 import type { DhikrItem } from "@/types";
+import hisnLibraryRaw from "./hisnLibrary.json" with { type: "json" };
+
+type HisnChapterEntry = {
+  i: number;
+  t: string;
+  a: string;
+  d: [string, string, number][];
+};
+
+const HISN_CHAPTERS = hisnLibraryRaw as HisnChapterEntry[];
+const HISN_CHAPTER_MAP = new Map<number, HisnChapterEntry>(
+  HISN_CHAPTERS.map((ch) => [ch.i, ch])
+);
+
+export const HISN_CHAPTER_TOTAL = HISN_CHAPTERS.length;
+export const HISN_LIBRARY_TOTAL = HISN_CHAPTERS.reduce((sum, ch) => sum + ch.d.length, 0);
 
 export type AdhkarCategoryId =
   | "morning"
@@ -41,7 +57,7 @@ const THREE_QULS_AUDIO_REF: { surah: number; ayah: number }[] = [
   { surah: 114, ayah: 6 },
 ];
 
-export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
+const BASE_ADHKAR_CATEGORIES: AdhkarCategory[] = [
   {
     id: "morning",
     title: "Morning Adhkar (Adhkar as-Sabah)",
@@ -539,8 +555,183 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = [
   },
 ];
 
+interface HisnRefSpec {
+  ch: number;
+  idx: number;
+  title: string;
+  quranAudioRef?: { surah: number; ayah: number }[];
+}
+
+function cleanHisnArabic(raw: string): string {
+  return raw
+    .replace(/\s+/g, " ")
+    .replace(/^\(\(+/, "")
+    .replace(/\)\)+$/, "")
+    .replace(/\(\(/g, "")
+    .replace(/\)\)/g, "")
+    .trim();
+}
+
+function cleanHisnEnglish(raw: string): string {
+  let text = raw.replace(/\s+/g, " ").trim();
+  if (text.startsWith("(") && text.endsWith(")")) {
+    let depth = 0;
+    let wrapsEntire = true;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "(") depth++;
+      else if (text[i] === ")") depth--;
+      if (depth === 0 && i < text.length - 1) {
+        wrapsEntire = false;
+        break;
+      }
+    }
+    if (wrapsEntire) text = text.slice(1, -1).trim();
+  }
+  return text;
+}
+
+const AYAT_KURSI_AUDIO_REF: { surah: number; ayah: number }[] = [{ surah: 2, ayah: 255 }];
+const BAQARAH_END_AUDIO_REF: { surah: number; ayah: number }[] = [
+  { surah: 2, ayah: 285 },
+  { surah: 2, ayah: 286 },
+];
+
+const HISN_EXPANSIONS: Record<AdhkarCategoryId, HisnRefSpec[]> = {
+  morning: [
+    { ch: 27, idx: 1, title: "Al-Ikhlas, Al-Falaq & An-Nas (3x)", quranAudioRef: THREE_QULS_AUDIO_REF },
+    { ch: 27, idx: 3, title: "By Allah We Enter Morning & Evening" },
+    { ch: 27, idx: 5, title: "Witnessing Allah's Oneness (4x)" },
+    { ch: 27, idx: 6, title: "Gratitude for Every Blessing" },
+    { ch: 27, idx: 7, title: "Seeking Well-Being in Body & Senses (3x)" },
+    { ch: 27, idx: 8, title: "Hasbiyallah (Allah Is Sufficient)" },
+    { ch: 27, idx: 9, title: "Pardon & Well-Being in Both Worlds" },
+    { ch: 27, idx: 10, title: "Creator of the Heavens & Earth" },
+    { ch: 27, idx: 13, title: "Ya Hayyu Ya Qayyum" },
+    { ch: 27, idx: 14, title: "Sovereignty Belongs to Allah (Morning)" },
+    { ch: 27, idx: 15, title: "Upon the Fitrah of Islam" },
+    { ch: 27, idx: 17, title: "Tahlil & Praise (10x)" },
+    { ch: 27, idx: 18, title: "Tahlil & Praise (100x)" },
+    { ch: 27, idx: 19, title: "SubhanAllahi wa bihamdihi Adada Khalqihi (3x)" },
+    { ch: 27, idx: 20, title: "Beneficial Knowledge & Accepted Deeds" },
+    { ch: 27, idx: 21, title: "Astaghfirullah wa Atubu Ilayh (100x)" },
+    { ch: 27, idx: 23, title: "Salawat on the Prophet (10x)" },
+  ],
+  evening: [
+    { ch: 27, idx: 1, title: "Al-Ikhlas, Al-Falaq & An-Nas (3x)", quranAudioRef: THREE_QULS_AUDIO_REF },
+    { ch: 27, idx: 7, title: "Seeking Well-Being in Body & Senses (3x)" },
+    { ch: 27, idx: 8, title: "Hasbiyallah (Allah Is Sufficient)" },
+    { ch: 27, idx: 9, title: "Pardon & Well-Being in Both Worlds" },
+    { ch: 27, idx: 10, title: "Creator of the Heavens & Earth" },
+    { ch: 27, idx: 11, title: "Protection from Every Harm (3x)" },
+    { ch: 27, idx: 12, title: "Pleased with Allah, Islam & Muhammad (3x)" },
+    { ch: 27, idx: 13, title: "Ya Hayyu Ya Qayyum" },
+    { ch: 27, idx: 16, title: "SubhanAllahi wa bihamdihi (100x)" },
+    { ch: 27, idx: 17, title: "Tahlil & Praise (10x)" },
+    { ch: 27, idx: 18, title: "Tahlil & Praise (100x)" },
+    { ch: 27, idx: 19, title: "SubhanAllahi wa bihamdihi Adada Khalqihi (3x)" },
+    { ch: 27, idx: 21, title: "Astaghfirullah wa Atubu Ilayh (100x)" },
+    { ch: 27, idx: 23, title: "Salawat on the Prophet (10x)" },
+  ],
+  "after-salah": [
+    { ch: 25, idx: 1, title: "Tahlil & Power Belong to Allah" },
+    { ch: 25, idx: 2, title: "Complete Praise & Devotion" },
+    { ch: 25, idx: 4, title: "Al-Ikhlas, Al-Falaq & An-Nas", quranAudioRef: THREE_QULS_AUDIO_REF },
+    { ch: 25, idx: 5, title: "Ayat al-Kursi After Prayer", quranAudioRef: AYAT_KURSI_AUDIO_REF },
+    { ch: 25, idx: 6, title: "Tahlil After Fajr & Maghrib (10x)" },
+    { ch: 25, idx: 7, title: "Beneficial Knowledge (After Fajr)" },
+  ],
+  sleep: [
+    { ch: 28, idx: 1, title: "Ayat al-Kursi Before Sleep", quranAudioRef: AYAT_KURSI_AUDIO_REF },
+    { ch: 28, idx: 2, title: "Final Two Verses of Al-Baqarah", quranAudioRef: BAQARAH_END_AUDIO_REF },
+    { ch: 28, idx: 3, title: "Placing Your Side Down in Allah's Name" },
+    { ch: 28, idx: 4, title: "Entrusting the Soul to Allah" },
+    { ch: 28, idx: 5, title: "Protection on the Day of Resurrection" },
+    { ch: 28, idx: 8, title: "Lord of the Seven Heavens" },
+    { ch: 28, idx: 9, title: "Praise for Provision & Shelter" },
+    { ch: 28, idx: 10, title: "Refuge from Evil of Self & Shaytan" },
+  ],
+  waking: [
+    { ch: 1, idx: 1, title: "Tahlil & Istighfar Upon Waking" },
+    { ch: 1, idx: 3, title: "Opening Verses of Aal-e-Imran (3:190-200)" },
+  ],
+  masjid: [
+    { ch: 12, idx: 0, title: "Dua Walking to the Masjid (Light)" },
+    { ch: 13, idx: 0, title: "Refuge from Shaytan When Entering" },
+    { ch: 15, idx: 1, title: "Declaration After the Athan" },
+    { ch: 15, idx: 3, title: "Dua for Al-Wasilah After the Athan" },
+  ],
+  travel: [
+    { ch: 100, idx: 0, title: "Traveler's Farewell for Family" },
+    { ch: 101, idx: 0, title: "Entrusting the Traveler's Faith" },
+    { ch: 101, idx: 1, title: "Praying for Taqwa & Ease for Traveler" },
+    { ch: 103, idx: 0, title: "Traveler's Supplication at Dawn" },
+  ],
+  anxiety: [
+    { ch: 30, idx: 0, title: "Fear, Loneliness or Sleeplessness" },
+    { ch: 34, idx: 0, title: "Grand Dua for Worry & Grief" },
+    { ch: 41, idx: 0, title: "Relief from Debt with Halal Provision" },
+    { ch: 82, idx: 0, title: "Seeking Refuge When Angry" },
+    { ch: 83, idx: 0, title: "Seeing Someone Afflicted by Trial" },
+  ],
+  istikhara: [
+    { ch: 43, idx: 0, title: "When a Matter Becomes Difficult" },
+  ],
+  eating: [
+    { ch: 69, idx: 1, title: "Blessing Food & Milk" },
+    { ch: 70, idx: 1, title: "Abundant Praise After a Meal" },
+    { ch: 71, idx: 0, title: "Guest's Dua for the Host" },
+    { ch: 72, idx: 0, title: "Dua for One Who Serves Food or Drink" },
+    { ch: 68, idx: 0, title: "Breaking the Fast (Iftar)" },
+    { ch: 68, idx: 1, title: "Asking for Mercy at Iftar" },
+    { ch: 73, idx: 0, title: "Dua for Host Who Provided Iftar" },
+  ],
+  rain: [
+    { ch: 61, idx: 0, title: "When the Wind Blows (Short)" },
+    { ch: 61, idx: 1, title: "When the Wind Blows (Complete)" },
+    { ch: 62, idx: 0, title: "Upon Hearing Thunder" },
+    { ch: 63, idx: 0, title: "Asking for Wholesome Rain" },
+    { ch: 63, idx: 1, title: "Allahumma Aghithna (3x)" },
+    { ch: 63, idx: 2, title: "Asking Mercy for Land & Creatures" },
+    { ch: 66, idx: 0, title: "When Rain Becomes Excessive" },
+  ],
+  ruqyah: [
+    { ch: 48, idx: 0, title: "Protection Dua for Children" },
+    { ch: 49, idx: 0, title: "Comforting the Sick (Tahoor)" },
+    { ch: 49, idx: 1, title: "Praying for Healing (7x)" },
+    { ch: 125, idx: 0, title: "Blessing to Guard Against Evil Eye" },
+    { ch: 128, idx: 0, title: "Foiling Shaytan's Plots" },
+  ],
+};
+
+export const ADHKAR_CATEGORIES: AdhkarCategory[] = BASE_ADHKAR_CATEGORIES.map((category) => {
+  const extras = HISN_EXPANSIONS[category.id] || [];
+  const mapped: DhikrItem[] = [];
+  for (const spec of extras) {
+    const chapter = HISN_CHAPTER_MAP.get(spec.ch);
+    const entry = chapter?.d[spec.idx];
+    if (!chapter || !entry) continue;
+    mapped.push({
+      id: `hisn-${category.id}-${spec.ch}-${spec.idx}`,
+      title: spec.title,
+      arabic: cleanHisnArabic(entry[0]),
+      transliteration: "",
+      translation: cleanHisnEnglish(entry[1]),
+      reference: `Hisn al-Muslim (Ch. ${spec.ch})`,
+      benefit: "",
+      targetCount: Math.max(1, entry[2]),
+      ...(spec.quranAudioRef ? { quranAudioRef: spec.quranAudioRef } : {}),
+    });
+  }
+  return { ...category, items: [...category.items, ...mapped] };
+});
+
 export const HISN_DAILY_CATEGORIES: AdhkarCategory[] = ADHKAR_CATEGORIES.filter(
   (c) => c.isHisnDaily
+);
+
+export const TOTAL_MAIN_ADHKAR = ADHKAR_CATEGORIES.reduce(
+  (sum, c) => sum + c.items.length,
+  0
 );
 
 export function getAdhkarCategoryById(id: AdhkarCategoryId): AdhkarCategory | undefined {
