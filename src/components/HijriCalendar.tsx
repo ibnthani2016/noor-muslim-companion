@@ -291,17 +291,17 @@ export const HijriCalendar: React.FC<HijriCalendarProps> = ({
           {/* Right Column: Moon-Sighting Offset & Fasting Badges */}
           <div className="flex flex-col gap-2.5">
             {onChangeHijriOffset && (
-              <div className="bg-slate-900/90 border border-slate-800 px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs">
+              <div className="bg-slate-900/90 border border-slate-800 px-3.5 py-2.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs">
                 <div className="flex items-center gap-1.5 text-slate-300 font-medium">
-                  <Sliders className="w-3.5 h-3.5 text-emerald-400" />
+                  <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>Moon-Sighting Offset:</span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {[-2, -1, 0, 1, 2].map((off) => (
                     <button
                       key={off}
                       onClick={() => onChangeHijriOffset(off)}
-                      className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold transition ${
                         hijriOffset === off
                           ? "bg-emerald-600 text-white"
                           : "bg-slate-800 text-slate-400 hover:text-white"

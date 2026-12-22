@@ -835,3 +835,19 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
 #### Verification
 - `tsc --noEmit` clean, ESLint 0 errors (2 pre-existing `<img>` warnings), `npm test` 38/38 passed, `npm run build` and `npx cap sync` clean.
 - Headless Edge 390x844 verified 11 reciters selectable & persisted, 114 surah rows rendered with `overflow: false`, and live search (`Mulk` -> 1 match) with 0 page errors.
+
+---
+
+### [DEC-036] WhatsApp-grade mobile type scale & Android pinch-zoom trade-off (2026-12-22)
+- **Status:** Accepted
+- **Context:** After `[DEC-031]` lifted `.text-[10px]` to `0.72rem` (12.2px) and `.text-[11px]` to `0.78rem` (13.3px), Tailwind's default `text-xs` (`0.75rem` = 12.75px, used on ~476 lines) remained smaller than `text-[11px]`, inverting title/subtitle hierarchy (for example in Settings rows where `text-xs font-bold` titles sat smaller than `text-[11px]` descriptions) and leaving UI copy noticeably smaller than WhatsApp Android (14-16sp). The user also asked whether pinch-zoom can work and what trade-offs apply.
+- **Decision:**
+  - Override Tailwind v4 `@theme` tokens in [`src/app/globals.css`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/globals.css): `--text-xs: 0.875rem` (14.875px normal / 16.625px Large-Text) and `--text-sm: 0.9375rem` (15.9375px normal / 17.8125px Large-Text) with comfortable line heights (`1.45` and `1.48`), keeping headings and countdown clocks proportional without inflating `html` font-size further.
+  - Adjust unlayered floor overrides so hierarchy is strictly ascending: `text-[9px]`/`text-[10px]` (`0.75rem` = 12.75px) < `text-[11px]` (`0.8125rem` = 13.8125px) < `text-xs` (`0.875rem` = 14.875px) < `text-sm` (`0.9375rem` = 15.9375px) < `text-base` (`1rem` = 17px).
+  - Fix two narrow-mobile wrapping glitches uncovered by 360px/390px verification: wrap the Moon-Sighting Offset card in [`src/components/HijriCalendar.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/HijriCalendar.tsx) and wrap the Calculation Location action buttons in [`src/components/PrayerTimes.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/PrayerTimes.tsx).
+  - Bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v16`.
+  - Leave Capacitor Android `zoomEnabled` at its default (`false`) for now pending user choice after explaining trade-offs (global pinch-zoom causes horizontal panning and oversized fixed bars; text-scale controls or Android system font scaling reflow cleanly like WhatsApp).
+
+#### Verification
+- `npm test` 38/38 passed, `npm run build` clean (static export).
+- Headless Edge checked `Prayer`, `Quran`, `Adhkar`, `Qibla`, `Calendar`, and `Settings` at 390x844 plus `Prayer` in both Normal and Large-Text modes at 360x800 and 390x844: `navClipped: []`, `overflow: false`, `sw === iw` on every case (`12.75px` < `13.8125px` < `14.875px` < `15.9375px`).

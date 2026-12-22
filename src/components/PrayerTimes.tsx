@@ -1102,14 +1102,14 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
         {/* Location Status & Geolocation Refresh */}
         <div className="rounded-2xl bg-slate-900/60 border border-white/[0.07] p-4 backdrop-blur-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-emerald-400" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
                 Calculation Location
               </h4>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {onOpenLocationSettings && (
                 <button
                   type="button"

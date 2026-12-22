@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+@theme {
+  /* WhatsApp / Material 3 mobile-first scale: lift text-xs and text-sm without bloating headings */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.48;
+}
+
 :root {
   --font-arabic: var(--font-amiri), serif;
 }
@@ -536,14 +544,15 @@ a,
   color: #d1fae5 !important;
 }
 
-/* Readability floor: lift hardcoded sub-12px labels into scalable rem units */
+/* Readability floor: lift hardcoded sub-12px labels into scalable rem units
+   strictly below text-xs (0.875rem) so title/subtitle hierarchy stays intact */
 .text-\[9px\],
 .text-\[10px\] {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.35;
 }
 .text-\[11px\] {
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
 
