@@ -3,16 +3,20 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { MediaItem, MediaCategory } from "@/types";
 import {
+  buildScholarScopedSearchLinks,
   CURATED_MEDIA,
   extractYouTubeVideoId,
+  GLOBAL_SUNNI_SCHOLARS,
+  isApprovedSunniMediaItem,
   isValidDirectAudioUrl,
+  NIGERIAN_SUNNI_SCHOLARS,
   POPULAR_RECITERS,
-  POPULAR_SPEAKERS,
   QURAN_RADIO_STREAMS,
   QuranRadioChannel,
   RECENT_MEDIA_KEY,
   RecentMediaEntry,
   recordRecentlyPlayed,
+  ScholarRegionScope,
 } from "@/data/mediaData";
 import {
   cacheAudioUrl,
@@ -72,6 +76,7 @@ interface MediaHubProps {
 export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const [activeCategory, setActiveCategory] = useState<MediaFilterCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [scholarScope, setScholarScope] = useState<ScholarRegionScope>("nigeria");
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
   const [isAudioOnlyMode, setIsAudioOnlyMode] = useState(false);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
@@ -500,6 +505,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
   const filteredMedia = useMemo(() => {
     return allMediaItems.filter((item) => {
+      // Strictly limit showcased/searched catalog to approved Sunni scholars, reciters, curated family media & user's own saved items
+      if (!isApprovedSunniMediaItem(item)) return false;
       const matchesCategory =
         activeCategory === "all" ||
         (activeCategory === "favorites"
@@ -550,6 +557,10 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     }
     return Array.from(groups.entries());
   }, [filteredMedia]);
+
+  const scopedPlatformLinks = useMemo(() => {
+    return buildScholarScopedSearchLinks(searchQuery, activeSpeakerFilter, scholarScope);
+  }, [searchQuery, activeSpeakerFilter, scholarScope]);
 
   const featuredItem = useMemo(() => {
     return CURATED_MEDIA.find((item) => item.isFeatured) || CURATED_MEDIA[0];
@@ -608,15 +619,15 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           </p>
         </div>
 
-        {/* Search Input + Quick YouTube Search Helper */}
-        <div className="w-full md:w-80 space-y-1.5">
+        {/* Search Input + Sunni Scholar-Scoped Cross-Platform Search Links */}
+        <div className="w-full md:w-96 space-y-2">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search scholars, topics, kids..."
+              placeholder="Search Nigerian & global Sunni scholars..."
               className="w-full bg-slate-950/80 border border-white/[0.08] rounded-2xl pl-10 pr-9 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
             />
             {searchQuery && (
@@ -629,20 +640,54 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               </button>
             )}
           </div>
-          {searchQuery.trim() && (
-            <div className="flex items-center justify-between px-1 text-[11px]">
-              <span className="text-slate-400">{filteredMedia.length} local match(es)</span>
-              <a
-                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-                  `${searchQuery.trim()} islamic`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-semibold"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Search YouTube</span>
-              </a>
+          {(searchQuery.trim() || activeSpeakerFilter) && (
+            <div className="rounded-2xl bg-slate-950/75 border border-white/[0.08] p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                <span className="text-slate-300 font-medium">
+                  {filteredMedia.length} local match(es)
+                </span>
+                {!activeSpeakerFilter && (
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: "nigeria", label: "NG Sunni" },
+                        { id: "global", label: "Global" },
+                        { id: "all", label: "All Sunni" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setScholarScope(opt.id)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition ${
+                          scholarScope === opt.id
+                            ? "bg-emerald-600 text-white"
+                            : "bg-slate-800 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {scopedPlatformLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] text-emerald-200 font-semibold transition"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span>{link.label}</span>
+                  </a>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Scoped to {activeSpeakerFilter || (scholarScope === "nigeria" ? "popular Nigerian Sunni scholars" : scholarScope === "global" ? "popular global Sunni scholars" : "Nigerian & global Sunni scholars")}. Links open directly on each platform (no free keyless search API exists for YouTube, Facebook, or TikTok).
+              </p>
             </div>
           )}
         </div>
@@ -725,91 +770,132 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         onCancelJuz30={handleCancelJuz30}
       />
 
-      {/* Popular Speakers & Reciters Filter Strip */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
-            <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Popular Speakers &amp; Reciters</span>
+      {/* Sunni Scholars & Reciters Strip (Nigerian Sunni First, Then Global Sunni) */}
+      <div className="space-y-3">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Nigerian Sunni Scholars</span>
+            </div>
+            {activeSpeakerFilter && (
+              <button
+                type="button"
+                onClick={() => setActiveSpeakerFilter("")}
+                className="text-[11px] text-emerald-300 hover:underline font-medium"
+              >
+                Clear filter ({activeSpeakerFilter})
+              </button>
+            )}
           </div>
-          {activeSpeakerFilter && (
-            <button
-              type="button"
-              onClick={() => setActiveSpeakerFilter("")}
-              className="text-[11px] text-emerald-300 hover:underline font-medium"
-            >
-              Clear filter ({activeSpeakerFilter})
-            </button>
-          )}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {NIGERIAN_SUNNI_SCHOLARS.map((spk) => {
+              const active = activeSpeakerFilter === spk.query;
+              return (
+                <button
+                  key={spk.id}
+                  type="button"
+                  onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
+                  className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
+                    active
+                      ? "bg-emerald-700/80 border-emerald-400 text-white"
+                      : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-emerald-500/40"
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold flex items-center justify-center">
+                    {spk.name
+                      .split(" ")
+                      .filter((w) => !["Dr.", "Prof.", "Sheikh"].includes(w))
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")}
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold leading-tight">{spk.name}</div>
+                    <div className="text-[10px] opacity-75">
+                      NG • {spk.language || spk.badge} • {spk.badge}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {POPULAR_SPEAKERS.map((spk) => {
-            const active = activeSpeakerFilter === spk.query;
-            return (
-              <button
-                key={spk.id}
-                type="button"
-                onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
-                className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
-                  active
-                    ? "bg-emerald-700/80 border-emerald-400 text-white"
-                    : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-emerald-500/40"
-                }`}
-              >
-                <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold flex items-center justify-center">
-                  {spk.name
-                    .split(" ")
-                    .filter((w) => w !== "Dr.")
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join("")}
-                </span>
-                <div>
-                  <div className="text-xs font-semibold leading-tight">{spk.name}</div>
-                  <div className="text-[10px] opacity-75">{spk.badge}</div>
-                </div>
-              </button>
-            );
-          })}
-          {POPULAR_RECITERS.map((rec) => {
-            const matchingRadio = QURAN_RADIO_STREAMS.find((ch) =>
-              ch.reciter.toLowerCase().includes(rec.query.toLowerCase())
-            );
-            const active = activeSpeakerFilter === rec.query;
-            return (
-              <button
-                key={rec.id}
-                type="button"
-                onClick={() => {
-                  if (matchingRadio && activeSpeakerFilter === rec.query) {
-                    setActiveSpeakerFilter("");
-                    return;
-                  }
-                  setActiveSpeakerFilter(active ? "" : rec.query);
-                  if (matchingRadio && !active) {
-                    showToast(`Tap play in Radio above for ${matchingRadio.reciter}.`, "info");
-                  }
-                }}
-                className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
-                  active
-                    ? "bg-teal-700/80 border-teal-400 text-white"
-                    : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-teal-500/40"
-                }`}
-              >
-                <span className="w-7 h-7 rounded-full bg-teal-500/20 border border-teal-500/35 text-teal-200 text-[11px] font-bold flex items-center justify-center">
-                  {rec.name
-                    .split(" ")
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join("")}
-                </span>
-                <div>
-                  <div className="text-xs font-semibold leading-tight">{rec.name}</div>
-                  <div className="text-[10px] opacity-75">Reciter • {rec.badge}</div>
-                </div>
-              </button>
-            );
-          })}
+
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+            <UserCheck className="w-3.5 h-3.5 text-teal-400" />
+            <span>Global Sunni Scholars &amp; Reciters</span>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {GLOBAL_SUNNI_SCHOLARS.map((spk) => {
+              const active = activeSpeakerFilter === spk.query;
+              return (
+                <button
+                  key={spk.id}
+                  type="button"
+                  onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
+                  className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
+                    active
+                      ? "bg-emerald-700/80 border-emerald-400 text-white"
+                      : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-emerald-500/40"
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/35 text-emerald-200 text-[11px] font-bold flex items-center justify-center">
+                    {spk.name
+                      .split(" ")
+                      .filter((w) => !["Dr.", "Prof.", "Sheikh"].includes(w))
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")}
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold leading-tight">{spk.name}</div>
+                    <div className="text-[10px] opacity-75">{spk.badge}</div>
+                  </div>
+                </button>
+              );
+            })}
+            {POPULAR_RECITERS.map((rec) => {
+              const matchingRadio = QURAN_RADIO_STREAMS.find((ch) =>
+                ch.reciter.toLowerCase().includes(rec.query.toLowerCase())
+              );
+              const active = activeSpeakerFilter === rec.query;
+              return (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => {
+                    if (matchingRadio && activeSpeakerFilter === rec.query) {
+                      setActiveSpeakerFilter("");
+                      return;
+                    }
+                    setActiveSpeakerFilter(active ? "" : rec.query);
+                    if (matchingRadio && !active) {
+                      showToast(`Tap play in Radio above for ${matchingRadio.reciter}.`, "info");
+                    }
+                  }}
+                  className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
+                    active
+                      ? "bg-teal-700/80 border-teal-400 text-white"
+                      : "bg-slate-900/80 border-slate-800 text-slate-300 hover:border-teal-500/40"
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-full bg-teal-500/20 border border-teal-500/35 text-teal-200 text-[11px] font-bold flex items-center justify-center">
+                    {rec.name
+                      .split(" ")
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")}
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold leading-tight">{rec.name}</div>
+                    <div className="text-[10px] opacity-75">Reciter • {rec.badge}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
