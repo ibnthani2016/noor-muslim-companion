@@ -22,7 +22,6 @@ import {
   Sun,
   Utensils,
   Sparkles,
-  Flame,
   CheckCircle2,
   Clock,
   Volume2,
@@ -31,9 +30,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Heart,
-  Calendar,
-  AlertCircle,
   StickyNote,
 } from "lucide-react";
 

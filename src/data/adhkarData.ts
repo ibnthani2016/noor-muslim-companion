@@ -596,6 +596,136 @@ const BAQARAH_END_AUDIO_REF: { surah: number; ayah: number }[] = [
   { surah: 2, ayah: 286 },
 ];
 
+const THREE_QULS_TRANSLIT =
+  "Bismillahir-Rahmanir-Rahim. Qul Huwallahu Ahad, Allahus-Samad, lam yalid wa lam yulad, wa lam yakun lahu kufuwan ahad. Bismillahir-Rahmanir-Rahim. Qul a'udhu bi-Rabbil-falaq, min sharri ma khalaq, wa min sharri ghasiqin idha waqab, wa min sharrin-naffathati fil-'uqad, wa min sharri hasidin idha hasad. Bismillahir-Rahmanir-Rahim. Qul a'udhu bi-Rabbin-nas, Malikin-nas, Ilahin-nas, min sharril-waswasil-khannas, alladhi yuwaswisu fi sudurin-nas, minal-jinnati wan-nas.";
+
+const AYAT_KURSI_TRANSLIT =
+  "Allahu la ilaha illa Huwa, Al-Hayyul-Qayyum. La ta'khudhuhu sinatun wa la nawm. Lahu ma fis-samawati wa ma fil-ard. Man dhal-ladhi yashfa'u 'indahu illa bi-idhnih. Ya'lamu ma bayna aydihim wa ma khalfahum, wa la yuhituna bishay'im-min 'ilmihi illa bima sha'a. Wasi'a kursiyyuhus-samawati wal-arda, wa la ya'uduhu hifdhuhuma, wa Huwal-'Aliyyul-'Adhim.";
+
+const BAQARAH_END_TRANSLIT =
+  "Amanar-Rasulu bima unzila ilayhi min Rabbihi wal-mu'minun, kullun amana billahi wa mala'ikatihi wa kutubihi wa rusulihi la nufarriqu bayna ahadim-min rusulih, wa qalu sami'na wa ata'na ghufranaka Rabbana wa ilaykal-masir. La yukallifullahu nafsan illa wus'aha, laha ma kasabat wa 'alayha maktasabat. Rabbana la tu'akhidhna in nasina aw akhta'na. Rabbana wa la tahmil 'alayna isran kama hamaltahu 'alal-ladhina min qablina. Rabbana wa la tuhammilna ma la taqata lana bih. Wa'fu 'anna, waghfir lana, warhamna. Anta Mawlana fansurna 'alal-qawmil-kafirin.";
+
+const HISN_TRANSLITERATIONS: Record<string, string> = {
+  "27:1": THREE_QULS_TRANSLIT,
+  "27:3":
+    "Allahumma bika asbahna, wa bika amsayna, wa bika nahya, wa bika namutu wa ilaykan-nushur. (Evening: Allahumma bika amsayna, wa bika asbahna, wa bika nahya, wa bika namutu wa ilaykal-masir.)",
+  "27:5":
+    "Allahumma inni asbahtu ush-hiduka wa ush-hidu hamalata 'arshika wa mala'ikataka wa jami'a khalqika annaka Antallahu la ilaha illa Anta wahdaka la sharika laka, wa anna Muhammadan 'abduka wa Rasuluk. (Evening: say 'amsaytu' instead of 'asbahtu'.)",
+  "27:6":
+    "Allahumma ma asbaha bi min ni'matin aw bi-ahadin min khalqika faminka wahdaka la sharika laka, falakal-hamdu wa lakash-shukr. (Evening: say 'amsa' instead of 'asbaha'.)",
+  "27:7":
+    "Allahumma 'afini fi badani, Allahumma 'afini fi sam'i, Allahumma 'afini fi basari, la ilaha illa Anta. Allahumma inni a'udhu bika minal-kufri wal-faqri, wa a'udhu bika min 'adhabil-qabri, la ilaha illa Anta.",
+  "27:8":
+    "Hasbiyallahu la ilaha illa Huwa, 'alayhi tawakkaltu wa Huwa Rabbul-'arshil-'adhim.",
+  "27:9":
+    "Allahumma inni as'alukal-'afwa wal-'afiyata fid-dunya wal-akhirah. Allahumma inni as'alukal-'afwa wal-'afiyata fi dini wa dunyaya wa ahli wa mali. Allahummastur 'awrati wa amin raw'ati. Allahummah-fadhni min bayni yadayya wa min khalfi wa 'an yamini wa 'an shimali wa min fawqi, wa a'udhu bi'adhamatika an ughtala min tahti.",
+  "27:10":
+    "Allahumma 'Alimal-ghaybi wash-shahadati Fatiras-samawati wal-ard, Rabba kulli shay'in wa malikahu, ash-hadu an la ilaha illa Anta, a'udhu bika min sharri nafsi wa min sharrish-shaytani wa sharakihi (wa shirkihi), wa an aqtarifa 'ala nafsi su'an aw ajurrahu ila Muslim.",
+  "27:11":
+    "Bismillahil-ladhi la yadurru ma'as-mihi shay'un fil-ardi wa la fis-sama'i wa Huwas-Sami'ul-'Alim.",
+  "27:12":
+    "Raditu billahi Rabba, wa bil-Islami dina, wa bi-Muhammadin (sallallahu 'alayhi wa sallam) Nabiyya.",
+  "27:13":
+    "Ya Hayyu Ya Qayyum birahmatika astaghith, aslih li sha'ni kullahu wa la takilni ila nafsi tarfata 'ayn.",
+  "27:14":
+    "Asbahna wa asbahal-mulku lillahi Rabbil-'alamin. Allahumma inni as'aluka khayra hadhal-yawm: fathahu wa nasrahu wa nurahu wa barakatahu wa hudahu, wa a'udhu bika min sharri ma fihi wa sharri ma ba'dah. (Evening: Amsayna wa amsal-mulku lillahi Rabbil-'alamin. Allahumma inni as'aluka khayra hadhihil-laylah: fathaha wa nasraha wa nuraha wa barakataha wa hudaha, wa a'udhu bika min sharri ma fiha wa sharri ma ba'daha.)",
+  "27:15":
+    "Asbahna 'ala fitratil-Islam, wa 'ala kalimatil-ikhlas, wa 'ala dini nabiyyina Muhammadin (sallallahu 'alayhi wa sallam), wa 'ala millati abina Ibrahima hanifan musliman wa ma kana minal-mushrikin. (Evening: say 'amsayna' instead of 'asbahna'.)",
+  "27:16": "Subhanallahi wa bihamdih.",
+  "27:17":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa Huwa 'ala kulli shay'in Qadir.",
+  "27:18":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa Huwa 'ala kulli shay'in Qadir.",
+  "27:19":
+    "Subhanallahi wa bihamdihi: 'adada khalqihi, wa rida nafsihi, wa zinata 'arshihi, wa midada kalimatih.",
+  "27:20":
+    "Allahumma inni as'aluka 'ilman nafi'a, wa rizqan tayyiba, wa 'amalan mutaqabbala.",
+  "27:21": "Astaghfirullaha wa atubu ilayh.",
+  "27:23": "Allahumma salli wa sallim 'ala nabiyyina Muhammad.",
+  "25:1":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa Huwa 'ala kulli shay'in Qadir. Allahumma la mani'a lima a'tayta, wa la mu'tiya lima mana'ta, wa la yanfa'u dhal-jaddi minkal-jadd.",
+  "25:2":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa Huwa 'ala kulli shay'in Qadir. La hawla wa la quwwata illa billah, la ilaha illallahu wa la na'budu illa iyyahu, lahun-ni'matu wa lahul-fadlu wa lahuth-thana'ul-hasan. La ilaha illallahu mukhlisina lahud-dina wa law karihal-kafirun.",
+  "25:4": THREE_QULS_TRANSLIT,
+  "25:5": AYAT_KURSI_TRANSLIT,
+  "25:6":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu, yuhyi wa yumitu wa Huwa 'ala kulli shay'in Qadir.",
+  "25:7":
+    "Allahumma inni as'aluka 'ilman nafi'a, wa rizqan tayyiba, wa 'amalan mutaqabbala.",
+  "28:1": AYAT_KURSI_TRANSLIT,
+  "28:2": BAQARAH_END_TRANSLIT,
+  "28:3":
+    "Bismika Rabbi wada'tu janbi, wa bika arfa'uhu, fa-in amsakta nafsi farhamha, wa in arsaltaha fahfadhha bima tahfadhu bihi 'ibadakas-salihin.",
+  "28:4":
+    "Allahumma innaka khalaqta nafsi wa Anta tawaffaha, laka mamatuha wa mahyaha, in ahyaytaha fahfadhha, wa in amattaha faghfir laha. Allahumma inni as'alukal-'afiyah.",
+  "28:5": "Allahumma qini 'adhabaka yawma tab'athu 'ibadak.",
+  "28:8":
+    "Allahumma Rabbas-samawatis-sab'i wa Rabbal-ardi wa Rabbal-'arshil-'adhim, Rabbana wa Rabba kulli shay', Faliqal-habbi wan-nawa, wa Munzilat-Tawrati wal-Injili wal-Furqan, a'udhu bika min sharri kulli shay'in Anta akhidhun binasiyatih. Allahumma Antal-Awwalu falaysa qablaka shay', wa Antal-Akhiru falaysa ba'daka shay', wa Antadh-Dhahiru falaysa fawqaka shay', wa Antal-Batinu falaysa dunaka shay'. Iqdi 'annad-dayna wa aghnina minal-faqr.",
+  "28:9":
+    "Al-hamdu lillahil-ladhi at'amana wa saqana, wa kafana, wa awana, fakam mimman la kafiya lahu wa la mu'wiya.",
+  "28:10":
+    "Allahumma 'Alimal-ghaybi wash-shahadati Fatiras-samawati wal-ard, Rabba kulli shay'in wa malikahu, ash-hadu an la ilaha illa Anta, a'udhu bika min sharri nafsi wa min sharrish-shaytani wa shirkihi, wa an aqtarifa 'ala nafsi su'an aw ajurrahu ila Muslim.",
+  "1:1":
+    "La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamdu wa Huwa 'ala kulli shay'in Qadir. Subhanallah, wal-hamdu lillah, wa la ilaha illallahu wallahu Akbar, wa la hawla wa la quwwata illa billahil-'Aliyyil-'Adhim. Rabbigh-fir li.",
+  "1:3":
+    "Inna fi khalqis-samawati wal-ardi wakhtilafil-layli wan-nahari la-ayatil-li-ulil-albab. Alladhina yadhkurunallaha qiyaman wa qu'udan wa 'ala junubihim wa yatafakkaruna fi khalqis-samawati wal-ardi Rabbana ma khalaqta hadha batila, Subhanaka faqina 'adhaban-nar. Rabbana innaka man tudkhilin-nara faqad akhzaytahu wa ma lidh-dhalimina min ansar. Rabbana innana sami'na munadiyan yunadi lil-imani an aminu bi-Rabbikum fa-amanna. Rabbana faghfir lana dhunubana wa kaffir 'anna sayyi'atina wa tawaffana ma'al-abrar. Rabbana wa atina ma wa'adtana 'ala rusulika wa la tukhzina yawmal-qiyamah, innaka la tukhliful-mi'ad. Fastajaba lahum Rabbuhum anni la udi'u 'amala 'amilin minkum min dhakarin aw untha ba'dukum min ba'd. Falladhina hajaru wa ukhriju min diyarihim wa udhu fi sabili wa qatalu wa qutilu la-ukaffiranna 'anhum sayyi'atihim wa la-udkhilannahum jannatin tajri min tahtihal-anharu thawaban min 'indillah, wallahu 'indahu husnuth-thawab. La yaghurrannaka taqallubul-ladhina kafaru fil-bilad. Mata'un qalilun thumma ma'wahum Jahannamu wa bi'sal-mihad. Lakinil-ladhinat-taqaw Rabbahum lahum jannatun tajri min tahtihal-anharu khalidina fiha nuzulan min 'indillah, wa ma 'indallahi khayrun lil-abrar. Wa inna min ahlil-kitabi laman yu'minu billahi wa ma unzila ilaykum wa ma unzila ilayhim khashi'ina lillahi la yashtaruna bi-ayatillahi thamanan qalila, ula'ika lahum ajruhum 'inda Rabbihim, innallaha sari'ul-hisab. Ya ayyuhal-ladhina amanu-sbiru wa sabiru wa rabitu wattaqullaha la'allakum tuflihun.",
+  "12:0":
+    "Allahummaj-'al fi qalbi nura, wa fi lisani nura, wa fi sam'i nura, wa fi basari nura, wa min fawqi nura, wa min tahti nura, wa 'an yamini nura, wa 'an shimali nura, wa min amami nura, wa min khalfi nura, waj-'al fi nafsi nura, wa a'dhim li nura, wa 'adhhim li nura, waj-'al li nura, waj-'alni nura. Allahumma a'tini nura, waj-'al fi 'asabi nura, wa fi lahmi nura, wa fi dami nura, wa fi sha'ri nura, wa fi bashari nura. (Allahummaj-'al li nuran fi qabri, wa nuran fi 'idhami. Wa zidni nura, wa zidni nura, wa zidni nura. Wa hab li nuran 'ala nur.)",
+  "13:0":
+    "A'udhu billahil-'Adhim, wa bi-Wajhihil-Karim, wa Sultanihil-Qadim, minash-shaytanir-rajim. Bismillah, was-salatu was-salamu 'ala Rasulillah. Allahummaf-tah li abwaba rahmatik.",
+  "15:1":
+    "Wa ana ash-hadu an la ilaha illallahu wahdahu la sharika lahu wa anna Muhammadan 'abduhu wa Rasuluh. Raditu billahi Rabba, wa bi-Muhammadin Rasula, wa bil-Islami dina.",
+  "15:3":
+    "Allahumma Rabba hadhihid-da'watit-tammah, was-salatil-qa'imah, ati Muhammadanil-wasilata wal-fadilah, wab'ath-hu maqaman mahmudanil-ladhi wa'adtah (innaka la tukhliful-mi'ad).",
+  "100:0": "Astawdi'ukumullaha-ladhi la tadi'u wada'i'uh.",
+  "101:0": "Astawdi'ullaha dinaka wa amanataka wa khawatima 'amalik.",
+  "101:1":
+    "Zawwadakallahut-taqwa, wa ghafara dhanbaka, wa yassara lakal-khayra haythu ma kunt.",
+  "103:0":
+    "Samma'a sami'un bihamdillahi wa husni bala'ihi 'alayna. Rabbana sahibna wa afdil 'alayna, 'a'idhan billahi minan-nar.",
+  "30:0":
+    "A'udhu bikalimatil-lahit-tammati min ghadabihi wa 'iqabihi, wa sharri 'ibadihi, wa min hamazatish-shayatini wa an yahdurun.",
+  "34:0":
+    "Allahumma inni 'abduka, ibnu 'abdika, ibnu amatik, nasiyati bi-yadik, madin fiyya hukmuk, 'adlun fiyya qada'uk, as'aluka bikulli ismin Huwa laka sammayta bihi nafsaka, aw anzaltahu fi kitabika, aw 'allamtahu ahadan min khalqika, awista'tharta bihi fi 'ilmil-ghaybi 'indak, an taj'alal-Qur'ana rabi'a qalbi, wa nura sadri, wa jala'a huzni, wa dhahaba hammi.",
+  "41:0":
+    "Allahummak-fini bihalalika 'an haramika, wa aghnini bifadlika 'amman siwak.",
+  "82:0": "A'udhu billahi minash-shaytanir-rajim.",
+  "83:0":
+    "Al-hamdu lillahil-ladhi 'afani mimmab-talaka bihi, wa faddalani 'ala kathirin mimman khalaqa tafdila.",
+  "43:0":
+    "Allahumma la sahla illa ma ja'altahu sahla, wa Anta taj'alul-hazna idha shi'ta sahla.",
+  "69:1":
+    "Allahumma barik lana fihi wa at'imna khayran minh (for food). Allahumma barik lana fihi wa zidna minh (for milk).",
+  "70:1":
+    "Al-hamdu lillahi hamdan kathiran tayyiban mubarakan fihi, ghayra makfiyyin wa la muwadda'in wa la mustaghnan 'anhu Rabbana.",
+  "71:0": "Allahumma barik lahum fima razaqtahum, waghfir lahum warhamhum.",
+  "72:0": "Allahumma at'im man at'amani, wasqi man saqani.",
+  "68:0": "Dhahabaz-zama'u wabtallatil-'uruq, wa thabatal-ajru in sha' Allah.",
+  "68:1":
+    "Allahumma inni as'aluka birahmatikal-lati wasi'at kulla shay'in an taghfira li.",
+  "73:0":
+    "Aftara 'indakumus-sa'imun, wa akala ta'amakumul-abrar, wa sallat 'alaykumul-mala'ikah.",
+  "61:0": "Allahumma inni as'aluka khayraha, wa a'udhu bika min sharriha.",
+  "61:1":
+    "Allahumma inni as'aluka khayraha, wa khayra ma fiha, wa khayra ma ursilat bih; wa a'udhu bika min sharriha, wa sharri ma fiha, wa sharri ma ursilat bih.",
+  "62:0": "Subhanal-ladhi yusabbihur-ra'du bihamdihi wal-mala'ikatu min khifatih.",
+  "63:0":
+    "Allahummas-qina ghaythan mughithan mari'an mari'an, nafi'an ghayra darrin, 'ajilan ghayra ajil.",
+  "63:1": "Allahumma aghithna, Allahumma aghithna, Allahumma aghithna.",
+  "63:2":
+    "Allahummas-qi 'ibadaka wa baha'imaka, wanshur rahmataka, wa ahyi baladakal-mayyit.",
+  "66:0":
+    "Allahumma hawalayna wa la 'alayna. Allahumma 'alal-akami wadh-dhirabi, wa butunil-awdiyati, wa manabitish-shajar.",
+  "48:0":
+    "U'idhukuma bikalimatil-lahit-tammati min kulli shaytanin wa hammah, wa min kulli 'aynin lammah. (Note: 'u'idhukuma' is for two children; say 'u'idhuka' for one boy or 'u'idhuki' for one girl.)",
+  "49:0": "La ba'sa tahurun in sha' Allah.",
+  "49:1": "As'alullahal-'Adhima Rabbal-'arshil-'Adhimi an yashfiyak.",
+  "125:0":
+    "Instruction: say 'Allahumma barik 'alayh / barik lah' (O Allah, bless it for him/her) when seeing something pleasing, fa-innal-'ayna haqq.",
+  "128:0":
+    "A'udhu bikalimatil-lahit-tammatil-lati la yujawizuhunna barrun wa la fajir, min sharri ma khalaqa wa bara'a wa dhara'a, wa min sharri ma yanzilu minas-sama'i wa min sharri ma ya'ruju fiha, wa min sharri ma dhara'a fil-ardi wa min sharri ma yakhruju minha, wa min sharri fitanil-layli wan-nahari, wa min sharri kulli tariqin illa tariqan yatruqu bikhayrin ya Rahman.",
+};
+
 const HISN_EXPANSIONS: Record<AdhkarCategoryId, HisnRefSpec[]> = {
   morning: [
     { ch: 27, idx: 1, title: "Al-Ikhlas, Al-Falaq & An-Nas (3x)", quranAudioRef: THREE_QULS_AUDIO_REF },
@@ -714,7 +844,7 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = BASE_ADHKAR_CATEGORIES.map((c
       id: `hisn-${category.id}-${spec.ch}-${spec.idx}`,
       title: spec.title,
       arabic: cleanHisnArabic(entry[0]),
-      transliteration: "",
+      transliteration: HISN_TRANSLITERATIONS[`${spec.ch}:${spec.idx}`] || "",
       translation: cleanHisnEnglish(entry[1]),
       reference: `Hisn al-Muslim (Ch. ${spec.ch})`,
       benefit: "",

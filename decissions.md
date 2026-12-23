@@ -929,3 +929,24 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Merge `deps/capacitor-9` into `main` with `--no-ff`, adopting Capacitor 9.2.0, `@capacitor/local-notifications@9.0.1`, `@types/node@26.6.12`, AGP 9.4.1, Gradle 9.8.2, `compileSdk`/`targetSdk 37`, and `minSdk 26`.
   - Keep `main`'s `docs/demo/` interactive showcase (26 screenshots), ESLint error cleanup (`bec2d7e`), and `eslint` 9.39.5 pin.
   - Note that `ios/App/CapApp-SPM/Package.swift` remains at `capacitor-swift-pm` `8.7.1` on Windows because `cap sync ios` requires symlink permissions; run `cap sync ios` on macOS/CI (or Windows Developer Mode) before building iOS.
+
+---
+
+### [DEC-044] Full phonetic transliterations for all 80 expanded Hisn al-Muslim items (2026-12-23)
+- **Status:** Accepted
+- **Context:** After `[DEC-038]` expanded the 12 main Adhkar tabs from 37 to 117 authentic items using `hisnLibrary.json`, the 80 expanded entries (69 unique `ch:idx` references) shipped with empty `transliteration` strings.
+- **Decision:**
+  - Add `HISN_TRANSLITERATIONS` in [`src/data/adhkarData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/adhkarData.ts) covering all 69 unique `ch:idx` pairs (including complete Three Quls, Ayat al-Kursi, Al-Baqarah 2:285-286, and Aal-e-Imran 3:190-200 phonetic readings plus evening wording notes where applicable).
+  - Add an assertion in [`tests/noor-core.test.mts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/tests/noor-core.test.mts) verifying every item across all 12 main categories has a non-empty `transliteration` (117/117).
+
+---
+
+### [DEC-045] Allowlisted YouTube Scholar RSS Cloudflare Worker proxy & cleanup (2026-12-23)
+- **Status:** Accepted
+- **Context:** YouTube, Facebook, and TikTok offer no free keyless search APIs, leaving Media Hub's in-app catalog limited to manually curated videos. Official YouTube channel Atom RSS feeds (`feeds/videos.xml?channel_id=...`) are free with zero API quota, though browsers cannot read them directly because of CORS.
+- **Decision:**
+  - Deploy a standalone Cloudflare Worker (`noor-scholar-feeds`, `https://noor-scholar-feeds.ibnthani2018.workers.dev`) under [`workers/scholar-feeds/`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/workers/scholar-feeds/cloudflare.config.ts) using the `cf` CLI, `compatibilityDate: "2026-12-23"`, `nodejs_compat`, structured JSON logs, Workers Logs, Issues, and 5% trace sampling (`observability.traces.headSamplingRate: 0.05`). Note that logs and traces beyond included plan quotas can incur charges.
+  - Lock the Worker strictly to **10 verified YouTube channel IDs** (6 Nigerian Sunni channels + 4 global Sunni/family channels) checked live on 2026-12-23, excluding third-party mirrors, commercial music labels, and general political aggregator channels.
+  - Bound upstream RSS reads to 512 KiB, enforce 6 s timeouts with `Promise.allSettled`, reject non-allowlisted `channel` parameters with HTTP 400, and cache responses for 15 minutes at Cloudflare's edge (`caches.default`) and client `localStorage`.
+  - Add [`src/utils/scholarFeeds.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/scholarFeeds.ts) and [`src/components/LiveScholarFeeds.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/LiveScholarFeeds.tsx) inside [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) with an opt-in **Load Live Feeds** toggle (marking multi-speaker academy/archive channels honestly), and bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v23`.
+  - Exclude `workers/` from root `tsconfig.json` and `eslint.config.mjs`, trim 9 safe ESLint warnings (`32 -> 23`), commit Next.js's auto-added `AGENTS.md` upgrade-reminder block, and remove already-merged branch refs (`deps/major-upgrade`, `origin/deps/major-upgrade`, `origin/deps/capacitor-9`).

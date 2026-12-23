@@ -310,14 +310,18 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
     };
   }, []);
 
-  const todayRecord: DailySalahRecord = salahHistory[todayKey] || {
-    fajr: "unlogged",
-    dhuhr: "unlogged",
-    asr: "unlogged",
-    maghrib: "unlogged",
-    isha: "unlogged",
-    excused: false,
-  };
+  const todayRecord: DailySalahRecord = useMemo(
+    () =>
+      salahHistory[todayKey] || {
+        fajr: "unlogged",
+        dhuhr: "unlogged",
+        asr: "unlogged",
+        maghrib: "unlogged",
+        isha: "unlogged",
+        excused: false,
+      },
+    [salahHistory, todayKey]
+  );
 
   const saveSalahHistory = (updated: Record<string, DailySalahRecord>) => {
     setSalahHistory(updated);

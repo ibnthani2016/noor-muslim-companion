@@ -149,7 +149,6 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
   const [revealedAyahs, setRevealedAyahs] = useState<Record<number, boolean>>({});
 
   // Ayah Range Loop State (From Verse X to Verse Y)
-  const [isRangeLoopOpen, setIsRangeLoopOpen] = useState<boolean>(false);
   const [rangeLoopEnabled, setRangeLoopEnabled] = useState<boolean>(false);
   const [rangeStartAyah, setRangeStartAyah] = useState<number>(1);
   const [rangeEndAyah, setRangeEndAyah] = useState<number>(5);

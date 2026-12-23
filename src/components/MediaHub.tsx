@@ -35,6 +35,7 @@ import {
 } from "@/utils/audioCache";
 import { RECITERS, SURAH_LIST, getSurahAudioUrl } from "@/data/quranData";
 import { MediaQuranLibrary } from "@/components/MediaQuranLibrary";
+import { LiveScholarFeeds } from "@/components/LiveScholarFeeds";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import {
@@ -1375,6 +1376,9 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           </div>
         </div>
       </div>
+
+      {/* Live Official YouTube Scholar RSS Feeds (Cloudflare Worker Proxy) */}
+      <LiveScholarFeeds isTabActive={isTabActive} onPlayItem={openVideoMedia} />
 
       {/* Categories Filter Bar + Personal YouTube Add + Group by Series Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">

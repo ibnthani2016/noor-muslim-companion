@@ -805,12 +805,11 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
     activeStickers,
     stickerPlacement,
     resolveFontFamily,
-    fontRevision,
   ]);
 
   useEffect(() => {
     renderCardToCanvas();
-  }, [renderCardToCanvas]);
+  }, [renderCardToCanvas, fontRevision]);
 
   // Download Image
   const handleDownloadImage = () => {

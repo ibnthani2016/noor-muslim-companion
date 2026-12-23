@@ -4,7 +4,7 @@
  * Leaves `noor-quran-audio-v1` untouched so user-downloaded Qari MP3s persist across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v22";
+const SHELL_CACHE = "noor-app-shell-v23";
 const ATHAN_CACHE = "noor-athan-audio-v1";
 const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1", ATHAN_CACHE]);
 

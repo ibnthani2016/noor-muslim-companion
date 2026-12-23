@@ -117,6 +117,15 @@ import {
   upsertVerseNote,
 } from "@/utils/quranStudy";
 import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
+import {
+  sanitizeLiveFeedItems,
+  toMediaItemFromLiveFeed,
+} from "@/utils/scholarFeeds";
+import {
+  parseYouTubeAtomFeed,
+  decodeXmlEntities,
+} from "../workers/scholar-feeds/src/rss";
+import { APPROVED_SCHOLAR_CHANNELS } from "../workers/scholar-feeds/src/channels";
 import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
 
 describe("Astronomical Prayer Times (adhan)", () => {
@@ -470,6 +479,7 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
         seenIds.add(item.id);
         assert.ok(item.arabic.length > 0);
         assert.ok(!item.arabic.includes("((") && !item.arabic.includes("))"), `Unclean arabic wrapper in ${item.id}`);
+        assert.ok(item.transliteration.trim().length > 0, `Missing transliteration in ${item.id}`);
         assert.ok(item.reference.length > 0);
         if (item.quranAudioRef) {
           quranRefCount++;
@@ -1036,5 +1046,48 @@ describe("Unified Media Hub search helpers", () => {
       matchQuranReciters(sampleReciters, "العفاسي").map((r) => r.id),
       ["alafasy"]
     );
+  });
+});
+
+describe("Live Official YouTube Scholar RSS Feeds", () => {
+  it("keeps the Worker allowlist strictly scoped to 10 verified Sunni & family channels", () => {
+    assert.equal(APPROVED_SCHOLAR_CHANNELS.length, 10);
+    const ngCount = APPROVED_SCHOLAR_CHANNELS.filter((c) => c.region === "nigeria").length;
+    const glCount = APPROVED_SCHOLAR_CHANNELS.filter((c) => c.region === "global").length;
+    assert.equal(ngCount, 6);
+    assert.equal(glCount, 4);
+    for (const ch of APPROVED_SCHOLAR_CHANNELS) {
+      assert.match(ch.channelId, /^UC[a-zA-Z0-9_-]{22}$/);
+    }
+  });
+
+  it("parses valid YouTube Atom XML entries and rejects malformed video IDs", () => {
+    const channel = APPROVED_SCHOLAR_CHANNELS[0];
+    const sampleXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+        <entry>
+          <yt:videoId>NY4wF_Vt-lQ</yt:videoId>
+          <title>Tafsir &amp; Guidance &#8212; Lesson 1</title>
+          <author><name>Official Channel</name></author>
+          <published>2026-12-22T10:00:00+00:00</published>
+        </entry>
+        <entry>
+          <yt:videoId>invalid-id</yt:videoId>
+          <title>Should Be Ignored</title>
+          <published>2026-12-22T10:00:00+00:00</published>
+        </entry>
+      </feed>`;
+    assert.equal(decodeXmlEntities("A &amp; B &lt;C&gt; &#39;ok&#39;"), "A & B <C> 'ok'");
+    const parsed = parseYouTubeAtomFeed(sampleXml, channel, 4);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].videoId, "NY4wF_Vt-lQ");
+    assert.equal(parsed[0].title, "Tafsir & Guidance — Lesson 1");
+    assert.equal(parsed[0].channelSlug, channel.id);
+
+    const sanitized = sanitizeLiveFeedItems([...parsed, { videoId: "bad", title: "x" }]);
+    assert.equal(sanitized.length, 1);
+    const media = toMediaItemFromLiveFeed(sanitized[0]);
+    assert.equal(media.youtubeId, "NY4wF_Vt-lQ");
+    assert.equal(media.thumbnailUrl, "https://i.ytimg.com/vi/NY4wF_Vt-lQ/hqdefault.jpg");
   });
 });
