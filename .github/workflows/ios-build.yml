@@ -45,11 +45,11 @@ jobs:
 
       - name: Build static web export for Capacitor
         env:
-          # Override GitHub Actions default so next.config.ts does NOT prepend
-          # the GitHub Pages /noor-muslim-companion basePath inside the iOS WebView.
-          GITHUB_ACTIONS: "false"
+          # Tell next.config.ts to keep root-relative paths for Capacitor's WebView
+          # instead of the GitHub Pages /noor-muslim-companion basePath.
+          CAPACITOR_BUILD: "true"
         run: |
-          npm run build
+          CAPACITOR_BUILD=true env -u GITHUB_ACTIONS npm run build
           test -f out/index.html
           if grep -q "/noor-muslim-companion/_next" out/index.html; then
             echo "ERROR: out/index.html unexpectedly contains GitHub Pages basePath"
