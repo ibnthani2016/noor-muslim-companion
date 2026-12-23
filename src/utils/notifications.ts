@@ -1,7 +1,54 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { AthanVoiceId, PrayerTimeItem } from "@/types";
 import { getAthanVoiceMeta, playSoftOfflineChime } from "@/utils/athanAudio";
+
+export interface AndroidAlarmVolumeStatus {
+  ok: boolean;
+  alarmVolume: number;
+  alarmMaxVolume: number;
+  alarmPercent: number;
+  canScheduleExactAlarms: boolean;
+}
+
+interface NoorAdhanNativePlugin {
+  scheduleAlarms(options: {
+    alarms: { id: number; atMs: number; title: string; body: string; voice: string }[];
+  }): Promise<void>;
+  cancelAlarms(): Promise<void>;
+  testAdhan(options: {
+    voice: string;
+    title: string;
+    body: string;
+    delaySeconds: number;
+  }): Promise<AndroidAlarmVolumeStatus>;
+  stopAdhan(): Promise<void>;
+  getAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus>;
+}
+
+const NoorAdhan = registerPlugin<NoorAdhanNativePlugin>("NoorAdhan");
+
+function isAndroidNative(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+}
+
+export async function getAndroidAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus | null> {
+  if (!isAndroidNative()) return null;
+  try {
+    return await NoorAdhan.getAlarmVolumeStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function stopNativeAdhanPlayback(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try {
+    await NoorAdhan.stopAdhan();
+  } catch {
+    // Safe if native service is idle
+  }
+}
 
 export interface NotificationSettings {
   enabled: boolean;
@@ -167,6 +214,13 @@ async function ensureAndroidNotificationChannels() {
 
 async function cancelPendingNativeNotifications() {
   if (!Capacitor.isNativePlatform()) return;
+  if (isAndroidNative()) {
+    try {
+      await NoorAdhan.cancelAlarms();
+    } catch {
+      // Safe if plugin unavailable
+    }
+  }
   try {
     const pending = await LocalNotifications.getPending();
     const toCancel = pending.notifications.filter((n) => n.id !== TEST_ATHAN_NOTIFICATION_ID);
@@ -355,7 +409,44 @@ export async function schedulePrayerNotifications(
       const athanChannel = getAthanChannel(voiceId);
       const athanSound = getNotificationSound(voiceId);
 
-      if (eventsToSchedule.length > 0) {
+      if (isAndroidNative()) {
+        const adhanEvents = eventsToSchedule.filter((ev) => ev.playSound);
+        const reminderEvents = eventsToSchedule.filter((ev) => !ev.playSound);
+
+        // Route prayer-time Adhan calls through native AlarmManager.setAlarmClock + USAGE_ALARM
+        // so playback uses the loud Alarm volume and cannot be cut off by incoming notifications.
+        let scheduledViaNativeAlarm = false;
+        try {
+          await NoorAdhan.scheduleAlarms({
+            alarms: adhanEvents.map((ev) => ({
+              id: ev.id,
+              atMs: ev.at.getTime(),
+              title: ev.title,
+              body: ev.body,
+              voice: voiceId,
+            })),
+          });
+          scheduledViaNativeAlarm = true;
+        } catch (e) {
+          console.warn("Native Adhan alarm scheduler unavailable, falling back:", e);
+        }
+
+        const localBatch = scheduledViaNativeAlarm ? reminderEvents : eventsToSchedule;
+        if (localBatch.length > 0) {
+          await LocalNotifications.schedule({
+            notifications: localBatch.map((ev) => ({
+              id: ev.id,
+              title: ev.title,
+              body: ev.body,
+              schedule: { at: ev.at, allowWhileIdle: true },
+              sound: ev.playSound ? athanSound : undefined,
+              smallIcon: "ic_stat_name",
+              iconColor: "#10B981",
+              channelId: ev.playSound ? athanChannel.id : REMINDER_CHANNEL_ID,
+            })),
+          });
+        }
+      } else if (eventsToSchedule.length > 0) {
         await LocalNotifications.schedule({
           notifications: eventsToSchedule.map((ev) => ({
             id: ev.id,
@@ -418,6 +509,19 @@ export async function scheduleTestAthanNotification(
       const granted = await requestNotificationPermissions();
       if (!granted) return false;
       await ensureAndroidNotificationChannels();
+      if (isAndroidNative()) {
+        try {
+          const res = await NoorAdhan.testAdhan({
+            voice: voiceId,
+            title: `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+            body: `Playing on Alarm volume for ${cityName}. Tap Stop Adhan to silence.`,
+            delaySeconds,
+          });
+          return Boolean(res?.ok);
+        } catch (e) {
+          console.warn("Native testAdhan unavailable, falling back to LocalNotifications:", e);
+        }
+      }
       const ch = getAthanChannel(voiceId);
       const fireAt = new Date(Date.now() + delaySeconds * 1000);
       await LocalNotifications.schedule({

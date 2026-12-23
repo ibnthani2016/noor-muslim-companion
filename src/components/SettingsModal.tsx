@@ -33,6 +33,7 @@ import {
   upsertSavedLocation,
 } from "@/data/cities";
 import {
+  getAndroidAlarmVolumeStatus,
   isNativeNotificationPlatform,
   NotificationSettings,
   requestNotificationPermissions,
@@ -416,10 +417,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           10
         );
         if (ok) {
-          showToast(
-            "Test Athan scheduled in 10 seconds. Lock your screen to test the call.",
-            "success"
-          );
+          const vol = await getAndroidAlarmVolumeStatus();
+          if (vol && vol.alarmPercent < 50) {
+            showToast(
+              `Test Athan scheduled in 10s on Alarm volume (${vol.alarmPercent}%). Raise your phone's Alarm slider for louder sound.`,
+              "info"
+            );
+          } else {
+            showToast(
+              "Test Athan scheduled in 10s on Alarm volume. Lock your screen to test.",
+              "success"
+            );
+          }
         } else {
           showToast("Could not schedule test Athan. Check app notification settings.", "error");
         }

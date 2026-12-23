@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NoorMediaPlugin.class);
+        registerPlugin(NoorAdhanPlugin.class);
         super.onCreate(savedInstanceState);
         applyWebViewDisplayPrefs();
     }

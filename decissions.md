@@ -960,3 +960,14 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Replace all three vocal Adhan tracks with verified Wikimedia Commons recordings checked via the Commons API: `athan_makkah.m4a` (`CC BY 3.0`, Seyfula Islam, Masjid al-Haram), `athan_madinah.m4a` (`CC BY 3.0`, ejaz215 / Freesound #33937, Al-Masjid an-Nabawi), and `athan_classic.m4a` (`CC0 1.0`, Atcovi, recited by Aaqib Azeez). Remove `athan_aqsa.m4a` and all `islamcan.com` references.
   - Keep `AthanVoiceId` `"aqsa"` unchanged for saved-preference compatibility while updating its visible label honestly to `"Classic Adhan (Aaqib Azeez)"`.
   - Encode mono 44.1 kHz 48 kbps AAC-LC `.m4a` files loudness-normalized to `-14 LUFS` (`TP=-1.0`) for both `android/app/src/main/res/raw/` and `public/audio/`, update `src/utils/athanAudio.ts` and `src/components/PrayerTimes.tsx` to use local `./audio/` paths, bump Android notification channels to `_v4` (retiring `_v3`), bump `public/sw.js` to `noor-app-shell-v24` / `noor-athan-audio-v2` (skipping `Range` requests), document full attributions in `THIRD_PARTY_NOTICES.md`, and verify both web and Android files exist in `tests/noor-core.test.mts`.
+
+---
+
+### [DEC-047] Native Android `USAGE_ALARM` Adhan playback engine (2026-12-23)
+- **Status:** Accepted
+- **Context:** Phone testing showed the Adhan sounded quiet and was cut off immediately whenever another notification arrived. Android `dumpsys notification` confirmed `@capacitor/local-notifications` channels use `USAGE_NOTIFICATION` (quiet Notification volume slider and Android's single-slot notification ringtone player, which cancels when any new alert arrives).
+- **Decision:**
+  - Add native Android `AdhanAlarmScheduler.java`, `AdhanAlarmReceiver.java`, `AdhanAlarmService.java`, and `NoorAdhanPlugin.java` (registered in `MainActivity.java` and declared in `AndroidManifest.xml`).
+  - Schedule prayer-time Adhan calls via `AlarmManager.setAlarmClock(...)` (with `canScheduleExactAlarms()` fallback to `setAndAllowWhileIdle`) so alarms bypass Doze and persist across reboots/time changes via `SharedPreferences` (`noor_adhan_alarms_v1`).
+  - Play raw Adhan resources through `MediaPlayer` on **`AudioAttributes.USAGE_ALARM`** with **`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`**, `setWillPauseWhenDucked(false)`, and a 5-minute safety wake lock, ignoring short notification ducks and stopping only on completion, explicit **Stop Adhan** notification action, or permanent `AUDIOFOCUS_LOSS`.
+  - Keep quiet pre-prayer and Adhkar reminders on `@capacitor/local-notifications`, surface a helpful Alarm-volume tip in `SettingsModal.tsx` when Alarm volume is below 50%, and bump `public/sw.js` to `noor-app-shell-v25`.
