@@ -1040,3 +1040,13 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Add pure search helpers (`normalizeSearchText`, `matchQuranSurahs`, `matchQuranRadioChannels`, `matchQuranReciters`) in [`src/data/mediaData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/mediaData.ts) supporting exact Surah numbers (including `"surah 18"` / `"#18"`), Arabic names (including single-letter surahs like `ص` and `ق`), English meanings, and forgiving transliteration matching (`"yasin"` -> `Ya-Sin`, `"surah kahf"` -> `Al-Kahf`, `"al mulk"` / `"almulk"` -> `Al-Mulk`).
   - Render live match counts (`Lectures`, `Surahs`, `Radio`, `Reciters`) under the top search bar plus an inline **Quran & Radio Matches** results card in [`src/components/MediaHub.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaHub.tsx) with direct Play/Pause, offline MP3 download/delete, reciter switching, and a 1-tap jump to the full 114-surah library pre-filled with the active search query via `focusRequest` in [`src/components/MediaQuranLibrary.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/MediaQuranLibrary.tsx).
   - Soften the lecture empty state whenever Quran/Radio/Reciter matches are displayed at the top, keep all Sunni scholar-scoped cross-platform links intact, and bump [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) to `noor-app-shell-v22`.
+
+---
+
+### [DEC-043] Merge Capacitor 9 upgrade (`deps/capacitor-9`) into `main` (2026-12-23)
+- **Status:** Accepted
+- **Context:** After building and testing the Capacitor 9 Android APK live on `Infinix_X697` (`07618251AM000851`, zero crashes, alarms intact, unified Media Hub search + 40-scholar picker + custom scholars verified), the user approved merging `deps/capacitor-9` into `main`.
+- **Decision:**
+  - Merge `deps/capacitor-9` into `main` with `--no-ff`, adopting Capacitor 9.2.0, `@capacitor/local-notifications@9.0.1`, `@types/node@26.6.12`, AGP 9.4.1, Gradle 9.8.2, `compileSdk`/`targetSdk 37`, and `minSdk 26`.
+  - Keep `main`'s `docs/demo/` interactive showcase (26 screenshots), ESLint error cleanup (`bec2d7e`), and `eslint` 9.39.5 pin.
+  - Note that `ios/App/CapApp-SPM/Package.swift` remains at `capacitor-swift-pm` `8.7.1` on Windows because `cap sync ios` requires symlink permissions; run `cap sync ios` on macOS/CI (or Windows Developer Mode) before building iOS.
