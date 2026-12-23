@@ -1,7 +1,7 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { AthanVoiceId, PrayerTimeItem } from "@/types";
-import { getAthanVoiceMeta, playSoftOfflineChime } from "@/utils/athanAudio";
+import { DEDICATED_FAJR_ATHAN, getAthanVoiceMeta, playSoftOfflineChime } from "@/utils/athanAudio";
 
 export interface AndroidAlarmVolumeStatus {
   ok: boolean;
@@ -61,6 +61,7 @@ export interface NotificationSettings {
   adhkarEvening: boolean;
   prePrayerMinutes?: 0 | 5 | 10 | 15;
   athanVoice?: AthanVoiceId;
+  dedicatedFajrAdhan?: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -74,6 +75,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   adhkarEvening: true,
   prePrayerMinutes: 0,
   athanVoice: "makkah",
+  dedicatedFajrAdhan: true,
 };
 
 let activeWebTimers: ReturnType<typeof setTimeout>[] = [];
@@ -272,7 +274,14 @@ export async function schedulePrayerNotifications(
   const maghribItem = prayers.find((p) => p.id === "maghrib");
 
   // Build unified list of scheduled events (5 prayers + Morning/Evening Adhkar)
-  const eventsToSchedule: { id: number; title: string; body: string; at: Date; playSound: boolean }[] = [];
+  const eventsToSchedule: {
+    id: number;
+    title: string;
+    body: string;
+    at: Date;
+    playSound: boolean;
+    isFajr?: boolean;
+  }[] = [];
 
   const preMins = settings.prePrayerMinutes || 0;
 
@@ -304,6 +313,7 @@ export async function schedulePrayerNotifications(
         body: `It is now time for ${prayer.name} (${prayer.formattedTime}) in ${cityName}.`,
         at: prayerTime,
         playSound: isAudioEnabled,
+        isFajr: prayer.id === "fajr",
       });
     }
   }
@@ -369,6 +379,7 @@ export async function schedulePrayerNotifications(
           body: `It is now time for ${meta.name} (${fmt(prayerTime)}) in ${cityName}.`,
           at: prayerTime,
           playSound: isAudioEnabled,
+          isFajr: meta.id === "fajr",
         });
       }
     }
@@ -406,6 +417,9 @@ export async function schedulePrayerNotifications(
       await cancelPendingNativeNotifications();
 
       const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+      const useDedicatedFajr = settings.dedicatedFajrAdhan !== false && voiceId !== "chime";
+      const resolveVoice = (isFajr?: boolean): AthanVoiceId | "fajr" =>
+        isFajr && useDedicatedFajr ? "fajr" : voiceId;
       const athanChannel = getAthanChannel(voiceId);
       const athanSound = getNotificationSound(voiceId);
 
@@ -423,7 +437,7 @@ export async function schedulePrayerNotifications(
               atMs: ev.at.getTime(),
               title: ev.title,
               body: ev.body,
-              voice: voiceId,
+              voice: resolveVoice(ev.isFajr),
             })),
           });
           scheduledViaNativeAlarm = true;
@@ -467,13 +481,16 @@ export async function schedulePrayerNotifications(
   } else if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
     // Schedule in-session Web Notifications for open browser/PWA tabs
     const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+    const useDedicatedFajr = settings.dedicatedFajrAdhan !== false && voiceId !== "chime";
     for (const ev of eventsToSchedule) {
       const delayMs = ev.at.getTime() - now.getTime();
       if (delayMs > 0 && delayMs <= 24 * 60 * 60 * 1000) {
+        const chosenVoice: AthanVoiceId | "fajr" =
+          ev.isFajr && useDedicatedFajr ? "fajr" : voiceId;
         const timer = setTimeout(() => {
           showWebNotification(ev.title, ev.body);
           if (ev.playSound && isAudioEnabled) {
-            playWebAthanAudio(voiceId);
+            playWebAthanAudio(chosenVoice);
           }
         }, delayMs);
         activeWebTimers.push(timer);
@@ -482,15 +499,16 @@ export async function schedulePrayerNotifications(
   }
 }
 
-export function playWebAthanAudio(voiceId: AthanVoiceId = "makkah") {
+export function playWebAthanAudio(voiceId: AthanVoiceId | "fajr" = "makkah") {
   if (typeof window === "undefined") return;
-  const voice = getAthanVoiceMeta(voiceId);
-  if (!voice.url) {
+  const targetUrl =
+    voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.url : getAthanVoiceMeta(voiceId).url;
+  if (!targetUrl) {
     playSoftOfflineChime();
     return;
   }
   try {
-    const audio = new Audio(voice.url);
+    const audio = new Audio(targetUrl);
     audio.play().catch(() => {
       playSoftOfflineChime();
     });
@@ -500,10 +518,12 @@ export function playWebAthanAudio(voiceId: AthanVoiceId = "makkah") {
 }
 
 export async function scheduleTestAthanNotification(
-  voiceId: AthanVoiceId = "makkah",
+  voiceId: AthanVoiceId | "fajr" = "makkah",
   cityName: string = "your city",
   delaySeconds: number = 10
 ): Promise<boolean> {
+  const voiceLabel =
+    voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.name : getAthanVoiceMeta(voiceId).name;
   if (Capacitor.isNativePlatform()) {
     try {
       const granted = await requestNotificationPermissions();
@@ -513,7 +533,7 @@ export async function scheduleTestAthanNotification(
         try {
           const res = await NoorAdhan.testAdhan({
             voice: voiceId,
-            title: `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+            title: `Test Athan (${voiceLabel})`,
             body: `Playing on Alarm volume for ${cityName}. Tap Stop Adhan to silence.`,
             delaySeconds,
           });
@@ -522,16 +542,19 @@ export async function scheduleTestAthanNotification(
           console.warn("Native testAdhan unavailable, falling back to LocalNotifications:", e);
         }
       }
-      const ch = getAthanChannel(voiceId);
+      const fallbackId: AthanVoiceId = voiceId === "fajr" ? "makkah" : voiceId;
+      const ch = getAthanChannel(fallbackId);
       const fireAt = new Date(Date.now() + delaySeconds * 1000);
       await LocalNotifications.schedule({
         notifications: [
           {
             id: TEST_ATHAN_NOTIFICATION_ID,
-            title: `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+            title: `Test Athan (${voiceLabel})`,
             body: `Testing prayer call audio for ${cityName}.`,
             schedule: { at: fireAt, allowWhileIdle: true },
-            sound: getNotificationSound(voiceId),
+            sound: voiceId === "fajr" && Capacitor.getPlatform() === "android"
+              ? "athan_fajr.m4a"
+              : getNotificationSound(fallbackId),
             smallIcon: "ic_stat_name",
             iconColor: "#10B981",
             channelId: ch.id,
@@ -548,7 +571,7 @@ export async function scheduleTestAthanNotification(
   const granted = await requestNotificationPermissions();
   if (!granted) return false;
   showWebNotification(
-    `Test Athan (${getAthanVoiceMeta(voiceId).name})`,
+    `Test Athan (${voiceLabel})`,
     `Playing test prayer call for ${cityName}.`
   );
   playWebAthanAudio(voiceId);

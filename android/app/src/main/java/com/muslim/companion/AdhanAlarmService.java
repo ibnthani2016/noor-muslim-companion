@@ -129,6 +129,7 @@ public class AdhanAlarmService extends Service {
     }
 
     private int resolveRawResource(String voice) {
+        if ("fajr".equals(voice)) return R.raw.athan_fajr;
         if ("madinah".equals(voice)) return R.raw.athan_madinah;
         if ("aqsa".equals(voice) || "classic".equals(voice)) return R.raw.athan_classic;
         if ("chime".equals(voice)) return R.raw.athan;

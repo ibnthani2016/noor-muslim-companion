@@ -84,7 +84,7 @@ import {
 } from "@/utils/qibla";
 import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
-import { ATHAN_VOICES } from "@/utils/athanAudio";
+import { ATHAN_VOICES, DEDICATED_FAJR_ATHAN } from "@/utils/athanAudio";
 import {
   findNearestOfflineCity,
   parseCoordinateInput,
@@ -513,6 +513,11 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
         `Missing Android raw audio file: android/app/src/main/res/raw/${fileName}`
       );
     }
+    assert.equal(DEDICATED_FAJR_ATHAN.url, "./audio/athan_fajr.m4a");
+    assert.ok(fs.existsSync(path.join(process.cwd(), "public", "audio", "athan_fajr.m4a")));
+    assert.ok(
+      fs.existsSync(path.join(process.cwd(), "android", "app", "src", "main", "res", "raw", "athan_fajr.m4a"))
+    );
   });
 });
 

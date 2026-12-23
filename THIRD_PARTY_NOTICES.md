@@ -56,5 +56,10 @@ from open-licensed recordings hosted on Wikimedia Commons:
    - License: **CC0 1.0 Universal (Public Domain Dedication)** (https://creativecommons.org/publicdomain/zero/1.0/)
    - Modifications: Mixed to mono, loudness-normalized, encoded as AAC `.m4a`.
 
+4. **`athan_fajr.m4a`** — *"Eid al-Fitr Fajr azan at Malmö Mosque - 19 August 2012"* by **Islamic Center Malmö**
+   - Source: https://commons.wikimedia.org/wiki/File:Eid_al-Fitr_Fajr_azan_at_Malm%C3%B6_Mosque_-_19_August_2012.webm
+   - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
+   - Modifications: Audio extracted, trimmed (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), mixed to mono, faded smoothly at edges, loudness-normalized (`-14 LUFS`), encoded as 44.1 kHz 48 kbps AAC `.m4a`.
+
 The previous `islamcan.com` preview copies (`azan1.mp3`, `azan2.mp3`, `azan3.mp3` / `athan_aqsa.m4a`)
 were removed on 2026-12-23 so all bundled Adhan audio carries verified redistribution rights.

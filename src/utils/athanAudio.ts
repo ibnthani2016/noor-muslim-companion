@@ -36,6 +36,13 @@ export const ATHAN_VOICES: AthanVoiceOption[] = [
   },
 ];
 
+export const DEDICATED_FAJR_ATHAN = {
+  id: "fajr" as const,
+  name: "Malmö Mosque (Fajr)",
+  subtitle: 'Includes "As-salatu khayrun min an-nawm" (CC BY 3.0, offline-bundled)',
+  url: "./audio/athan_fajr.m4a",
+};
+
 export function getAthanVoiceMeta(id: AthanVoiceId | undefined): AthanVoiceOption {
   return ATHAN_VOICES.find((v) => v.id === id) || ATHAN_VOICES[0];
 }

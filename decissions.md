@@ -971,3 +971,13 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Schedule prayer-time Adhan calls via `AlarmManager.setAlarmClock(...)` (with `canScheduleExactAlarms()` fallback to `setAndAllowWhileIdle`) so alarms bypass Doze and persist across reboots/time changes via `SharedPreferences` (`noor_adhan_alarms_v1`).
   - Play raw Adhan resources through `MediaPlayer` on **`AudioAttributes.USAGE_ALARM`** with **`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`**, `setWillPauseWhenDucked(false)`, and a 5-minute safety wake lock, ignoring short notification ducks and stopping only on completion, explicit **Stop Adhan** notification action, or permanent `AUDIOFOCUS_LOSS`.
   - Keep quiet pre-prayer and Adhkar reminders on `@capacitor/local-notifications`, surface a helpful Alarm-volume tip in `SettingsModal.tsx` when Alarm volume is below 50%, and bump `public/sw.js` to `noor-app-shell-v25`.
+
+---
+
+### [DEC-048] Dedicated Malmö Mosque Fajr Adhan (`CC BY 3.0`) (2026-12-23)
+- **Status:** Accepted
+- **Context:** After listening to preview candidates from Internet Archive (Doha, Qatar) and Wikimedia Commons (Malmö Mosque), the user selected the vetted `CC BY 3.0` Malmö Mosque recording, which clearly recites *"As-salatu khayrun min an-nawm"* twice and carries verified Commons licensing.
+- **Decision:**
+  - Extract and trim `File:Eid al-Fitr Fajr azan at Malmö Mosque - 19 August 2012.webm` (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), fade smoothly at edges, loudness-normalize to `-14 LUFS`, and encode mono 44.1 kHz 48 kbps AAC `.m4a` (`athan_fajr.m4a`, `1,429,298` bytes) into both `public/audio/` and `android/app/src/main/res/raw/`.
+  - Wire `DEDICATED_FAJR_ATHAN` in `src/utils/athanAudio.ts`, `"fajr"` raw mapping in `AdhanAlarmService.java`, and `dedicatedFajrAdhan` (default `true`, skipped only when global voice is `chime`) across native Android alarms and web timers in `src/utils/notifications.ts`.
+  - Add a **Dedicated Fajr Adhan** toggle, **Preview Fajr** button, and native **Test Fajr Alarm (10s)** button in `src/components/SettingsModal.tsx`, credit Islamic Center Malmö in `THIRD_PARTY_NOTICES.md`, add asset existence tests in `tests/noor-core.test.mts`, and bump `public/sw.js` to `noor-app-shell-v26`.

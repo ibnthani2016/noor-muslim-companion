@@ -14,6 +14,7 @@ import {
 import {
   ATHAN_VOICES,
   cacheAthanVoice,
+  DEDICATED_FAJR_ATHAN,
   getAthanVoiceMeta,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
@@ -190,7 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [manualLabel, setManualLabel] = useState<string>(() => location.label || "");
   const [isReverseLookingUp, setIsReverseLookingUp] = useState<boolean>(false);
   const [notifPermission, setNotifPermission] = useState<string>("default");
-  const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | null>(null);
+  const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | "fajr" | null>(null);
   const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -376,7 +377,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
   };
 
-  const handlePreviewVoice = (voiceId: AthanVoiceId) => {
+  const handlePreviewVoice = (voiceId: AthanVoiceId | "fajr") => {
     if (athanPreviewRef.current) {
       athanPreviewRef.current.pause();
       athanPreviewRef.current = null;
@@ -385,15 +386,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setPreviewingVoice(null);
       return;
     }
-    const meta = getAthanVoiceMeta(voiceId);
-    if (!meta.url) {
+    const targetUrl =
+      voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.url : getAthanVoiceMeta(voiceId).url;
+    if (!targetUrl) {
       playSoftOfflineChime();
       setPreviewingVoice(voiceId);
       setTimeout(() => setPreviewingVoice(null), 1600);
       return;
     }
-    cacheAthanVoice(voiceId);
-    const audio = new Audio(meta.url);
+    if (voiceId !== "fajr") {
+      cacheAthanVoice(voiceId);
+    }
+    const audio = new Audio(targetUrl);
     athanPreviewRef.current = audio;
     setPreviewingVoice(voiceId);
     audio.onended = () => setPreviewingVoice(null);
@@ -1492,6 +1496,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Dedicated Fajr Adhan Option (includes As-salatu khayrun min an-nawm) */}
+                <div className="p-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateNotifications({
+                          ...notificationSettings,
+                          dedicatedFajrAdhan: notificationSettings.dedicatedFajrAdhan === false,
+                        })
+                      }
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="font-bold text-white flex items-center gap-1.5">
+                        <span>Dedicated Fajr Adhan</span>
+                        {notificationSettings.dedicatedFajrAdhan !== false && (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-300 leading-snug">
+                        {DEDICATED_FAJR_ATHAN.name}: {DEDICATED_FAJR_ATHAN.subtitle}
+                      </div>
+                    </button>
+                    <input
+                      type="checkbox"
+                      aria-label="Use dedicated Fajr Adhan"
+                      checked={notificationSettings.dedicatedFajrAdhan !== false}
+                      onChange={(e) =>
+                        onUpdateNotifications({
+                          ...notificationSettings,
+                          dedicatedFajrAdhan: e.target.checked,
+                        })
+                      }
+                      className="accent-emerald-500 mt-0.5 shrink-0"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewVoice("fajr")}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                        previewingVoice === "fajr"
+                          ? "bg-rose-600 border-rose-500 text-white"
+                          : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
+                      }`}
+                    >
+                      {previewingVoice === "fajr" ? "Stop Preview" : "Preview Fajr"}
+                    </button>
+                    {isNativeNotificationPlatform() && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await scheduleTestAthanNotification("fajr", location.city, 10);
+                          showToast(
+                            ok
+                              ? "Test Fajr Adhan scheduled in 10s on Alarm volume."
+                              : "Could not schedule test Fajr Adhan.",
+                            ok ? "success" : "error"
+                          );
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-800 border-emerald-500/40 text-emerald-200 hover:text-white transition"
+                      >
+                        Test Fajr Alarm (10s)
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
