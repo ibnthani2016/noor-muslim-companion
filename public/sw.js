@@ -4,8 +4,8 @@
  * Leaves `noor-quran-audio-v1` untouched so user-downloaded Qari MP3s persist across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v23";
-const ATHAN_CACHE = "noor-athan-audio-v1";
+const SHELL_CACHE = "noor-app-shell-v24";
+const ATHAN_CACHE = "noor-athan-audio-v2";
 const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1", ATHAN_CACHE]);
 
 function getScopeRoot() {
@@ -64,24 +64,26 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) {
-    // Serve cached Muezzin Athan audio offline when previously cached in `noor-athan-audio-v1`
-    if (url.hostname === "www.islamcan.com" && url.pathname.startsWith("/audio/adhan/")) {
-      event.respondWith(
-        caches.open(ATHAN_CACHE).then(async (cache) => {
-          const cached = await cache.match(req.url);
-          if (cached) return cached;
-          try {
-            const net = await fetch(req);
-            if (net && (net.ok || net.type === "opaque")) {
-              cache.put(req.url, net.clone());
-            }
-            return net;
-          } catch {
-            return Response.error();
+    return;
+  }
+
+  // Same-origin bundled Athan audio -> persist across shell updates (skip Range seeks)
+  if (url.pathname.includes("/audio/athan_") && !req.headers.has("range")) {
+    event.respondWith(
+      caches.open(ATHAN_CACHE).then(async (cache) => {
+        const cached = await cache.match(req.url);
+        if (cached) return cached;
+        try {
+          const net = await fetch(req);
+          if (net && net.status === 200) {
+            cache.put(req.url, net.clone());
           }
-        })
-      );
-    }
+          return net;
+        } catch {
+          return Response.error();
+        }
+      })
+    );
     return;
   }
 

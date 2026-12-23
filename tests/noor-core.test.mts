@@ -1,5 +1,7 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   clampSystemFontScale,
   computeEffectiveSystemScale,
@@ -493,14 +495,23 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
     assert.ok(quranRefCount >= 5, `Expected >= 5 Quranic Adhkar items with audio refs, got ${quranRefCount}`);
   });
 
-  it("exposes verified Muezzin Athan voices plus an offline synthesized chime fallback", () => {
+  it("exposes verified open-license bundled Athan voices plus an offline synthesized chime fallback", () => {
     assert.equal(ATHAN_VOICES.length, 4);
     const chime = ATHAN_VOICES.find((v) => v.id === "chime");
     assert.ok(chime && chime.url === null);
-    const mp3Voices = ATHAN_VOICES.filter((v) => v.url !== null);
-    assert.equal(mp3Voices.length, 3);
-    for (const v of mp3Voices) {
-      assert.match(v.url || "", /^https:\/\/www\.islamcan\.com\/audio\/adhan\/azan\d\.mp3$/);
+    const bundledVoices = ATHAN_VOICES.filter((v) => v.url !== null);
+    assert.equal(bundledVoices.length, 3);
+    for (const v of bundledVoices) {
+      assert.match(v.url || "", /^\.\/audio\/athan_[a-z]+\.m4a$/);
+      const fileName = path.basename(v.url || "");
+      assert.ok(
+        fs.existsSync(path.join(process.cwd(), "public", "audio", fileName)),
+        `Missing web audio file: public/audio/${fileName}`
+      );
+      assert.ok(
+        fs.existsSync(path.join(process.cwd(), "android", "app", "src", "main", "res", "raw", fileName)),
+        `Missing Android raw audio file: android/app/src/main/res/raw/${fileName}`
+      );
     }
   });
 });

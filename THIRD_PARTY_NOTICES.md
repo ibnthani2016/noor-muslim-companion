@@ -35,10 +35,26 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Bundled Android Adhan audio
+## Bundled Adhan audio (Web, PWA, and Android)
 
-The native Android notification audio files in `android/app/src/main/res/raw/`
-(`athan_makkah.m4a`, `athan_madinah.m4a`, `athan_aqsa.m4a`) are mono loudness-normalized
-copies of the preview recordings already configured in `src/utils/athanAudio.ts` from
-https://www.islamcan.com/audio/adhan/ (`azan1.mp3`, `azan2.mp3`, `azan3.mp3`). Verify
-redistribution rights for those recordings before commercial store distribution.
+The Adhan audio files in `public/audio/` and `android/app/src/main/res/raw/` are mono,
+44.1 kHz, 48 kbps AAC-LC `.m4a` copies loudness-normalized with `ffmpeg` (`loudnorm=I=-14:TP=-1.0:LRA=11`)
+from open-licensed recordings hosted on Wikimedia Commons:
+
+1. **`athan_makkah.m4a`** — *"Adhan, Great Mosque of Mecca - Jan 21, 2013"* by **Seyfula Islam**
+   - Source: https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm
+   - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
+   - Modifications: Audio extracted, mixed to mono, loudness-normalized, encoded as AAC `.m4a`.
+
+2. **`athan_madinah.m4a`** — *"Call to prayer from the Prophet's Mosque"* by **ejaz215** (Freesound #33937)
+   - Source: https://commons.wikimedia.org/wiki/File:33937_ejaz215_call-to-prayer-from-the-prophet-s-mo.ogg
+   - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
+   - Modifications: Mixed to mono, loudness-normalized, encoded as AAC `.m4a`.
+
+3. **`athan_classic.m4a`** — *"The Adhan - Muslim Call to Prayer - Aaqib Azeez"* by **Atcovi** (recited by Aaqib Azeez)
+   - Source: https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3
+   - License: **CC0 1.0 Universal (Public Domain Dedication)** (https://creativecommons.org/publicdomain/zero/1.0/)
+   - Modifications: Mixed to mono, loudness-normalized, encoded as AAC `.m4a`.
+
+The previous `islamcan.com` preview copies (`azan1.mp3`, `azan2.mp3`, `azan3.mp3` / `athan_aqsa.m4a`)
+were removed on 2026-12-23 so all bundled Adhan audio carries verified redistribution rights.

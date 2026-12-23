@@ -64,6 +64,10 @@ const LEGACY_CHANNEL_IDS = [
   "noor_athan_madinah_v2",
   "noor_athan_aqsa_v2",
   "noor_athan_chime_v2",
+  "noor_athan_makkah_v3",
+  "noor_athan_madinah_v3",
+  "noor_athan_aqsa_v3",
+  "noor_athan_chime_v3",
 ];
 const REMINDER_CHANNEL_ID = "noor_adhkar_reminders_v2";
 const TEST_ATHAN_NOTIFICATION_ID = 99999;
@@ -73,28 +77,28 @@ const ATHAN_CHANNEL_MAP: Record<
   { id: string; name: string; sound: string; iosSound: string; importance: 4 | 5 }
 > = {
   makkah: {
-    id: "noor_athan_makkah_v3",
+    id: "noor_athan_makkah_v4",
     name: "Athan (Makkah)",
     sound: "athan_makkah.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   madinah: {
-    id: "noor_athan_madinah_v3",
+    id: "noor_athan_madinah_v4",
     name: "Athan (Madinah)",
     sound: "athan_madinah.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   aqsa: {
-    id: "noor_athan_aqsa_v3",
-    name: "Athan (Al-Aqsa)",
-    sound: "athan_aqsa.m4a",
+    id: "noor_athan_aqsa_v4",
+    name: "Athan (Classic - Aaqib Azeez)",
+    sound: "athan_classic.m4a",
     iosSound: "athan.wav",
     importance: 5,
   },
   chime: {
-    id: "noor_athan_chime_v3",
+    id: "noor_athan_chime_v4",
     name: "Athan (Gentle Chime)",
     sound: "athan.wav",
     iosSound: "athan.wav",

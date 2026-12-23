@@ -481,8 +481,8 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
     const ATHAN_SOURCES = [
       voiceMeta.url,
-      "https://www.islamcan.com/audio/adhan/azan1.mp3",
-      "https://www.islamcan.com/audio/adhan/azan2.mp3",
+      "./audio/athan_makkah.m4a",
+      "./audio/athan_madinah.m4a",
     ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
     let sourceIdx = 0;
 
