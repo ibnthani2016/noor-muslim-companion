@@ -10,6 +10,9 @@ import {
   extractYouTubeVideoId,
   isApprovedSunniMediaItem,
   isValidDirectAudioUrl,
+  matchQuranRadioChannels,
+  matchQuranReciters,
+  matchQuranSurahs,
   PopularCreator,
   POPULAR_RECITERS,
   QURAN_RADIO_STREAMS,
@@ -55,6 +58,8 @@ import {
   Download,
   History,
   UserCheck,
+  Pause,
+  BookOpen,
 } from "lucide-react";
 
 const CUSTOM_MEDIA_KEY = "noor_custom_media_v1";
@@ -120,10 +125,17 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     total: 37,
   });
   const [activeSpeakerFilter, setActiveSpeakerFilter] = useState<string>("");
+  const [quranLibraryFocus, setQuranLibraryFocus] = useState<{
+    query: string;
+    nonce: number;
+    mode?: "all" | "quick";
+  } | null>(null);
   const radioAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
   const activeSurahNumberRef = useRef<number | null>(null);
   const juz30CancelRef = useRef<boolean>(false);
+  const lecturesGridRef = useRef<HTMLDivElement | null>(null);
+  const unifiedAudioRef = useRef<HTMLDivElement | null>(null);
 
   const handleChangeReciterId = (reciterId: string) => {
     setSelectedReciterId(reciterId);
@@ -664,6 +676,34 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     return buildScholarScopedSearchLinks(searchQuery, activeSpeakerFilter, scholarScope);
   }, [searchQuery, activeSpeakerFilter, scholarScope]);
 
+  const selectedReciter = useMemo(
+    () => RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0],
+    [selectedReciterId]
+  );
+
+  const matchedRadioChannels = useMemo(
+    () => matchQuranRadioChannels(QURAN_RADIO_STREAMS, searchQuery),
+    [searchQuery]
+  );
+
+  const matchedSurahs = useMemo(
+    () => matchQuranSurahs(SURAH_LIST, searchQuery),
+    [searchQuery]
+  );
+
+  const matchedReciters = useMemo(
+    () => matchQuranReciters(RECITERS, searchQuery),
+    [searchQuery]
+  );
+
+  const hasUnifiedAudioMatches =
+    Boolean(searchQuery.trim()) &&
+    (matchedRadioChannels.length > 0 || matchedSurahs.length > 0 || matchedReciters.length > 0);
+
+  const handleOpenQuranLibrary = (mode: "all" | "quick" = "all", query = searchQuery) => {
+    setQuranLibraryFocus({ query: query.trim(), nonce: Date.now(), mode });
+  };
+
   const featuredItem = useMemo(() => {
     return CURATED_MEDIA.find((item) => item.isFeatured) || CURATED_MEDIA[0];
   }, []);
@@ -721,7 +761,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           </p>
         </div>
 
-        {/* Search Input + Sunni Scholar-Scoped Cross-Platform Search Links */}
+        {/* Unified Search Input (Lectures + 114 Surahs + Radio + Reciters) + Sunni Scholar-Scoped Links */}
         <div className="w-full md:w-96 space-y-2">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -729,11 +769,13 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Nigerian & global Sunni scholars..."
+              placeholder="Search lectures, surahs, radio, or scholars..."
+              aria-label="Search lectures, Quran surahs, radio, and scholars"
               className="w-full bg-slate-950/80 border border-white/[0.08] rounded-2xl pl-10 pr-9 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
@@ -745,9 +787,56 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           {(searchQuery.trim() || activeSpeakerFilter) && (
             <div className="rounded-2xl bg-slate-950/75 border border-white/[0.08] p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                <span className="text-slate-300 font-medium">
-                  {filteredMedia.length} local match(es)
-                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => lecturesGridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition"
+                  >
+                    {filteredMedia.length} lecture{filteredMedia.length === 1 ? "" : "s"}
+                  </button>
+                  {searchQuery.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenQuranLibrary("all")}
+                        className={`px-2 py-0.5 rounded-lg font-semibold transition ${
+                          matchedSurahs.length > 0
+                            ? "bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-600/45"
+                            : "bg-slate-800/80 text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {matchedSurahs.length} surah{matchedSurahs.length === 1 ? "" : "s"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (matchedRadioChannels.length > 0) {
+                            unifiedAudioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-lg font-semibold transition ${
+                          matchedRadioChannels.length > 0
+                            ? "bg-teal-600/30 border border-teal-500/40 text-teal-200 hover:bg-teal-600/45"
+                            : "bg-slate-800/80 text-slate-400 cursor-default"
+                        }`}
+                      >
+                        {matchedRadioChannels.length} radio
+                      </button>
+                      {matchedReciters.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            unifiedAudioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                          }
+                          className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/35 text-emerald-200 hover:bg-emerald-500/35 font-semibold transition"
+                        >
+                          {matchedReciters.length} reciter{matchedReciters.length === 1 ? "" : "s"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
                 {!activeSpeakerFilter && (
                   <div className="flex items-center gap-1">
                     {(
@@ -794,6 +883,269 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           )}
         </div>
       </div>
+
+      {/* Unified Quick Results (Surahs, Direct Radio, and Reciters matching top search) */}
+      {hasUnifiedAudioMatches && (
+        <div
+          ref={unifiedAudioRef}
+          data-testid="unified-audio-results"
+          className="scroll-mt-20 rounded-3xl bg-slate-900/85 border border-emerald-500/35 p-4 space-y-4 shadow-xl"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+              <Search className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>Quran &amp; Radio Matches for &ldquo;{searchQuery.trim()}&rdquo;</span>
+            </div>
+            {matchedSurahs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleOpenQuranLibrary("all")}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-bold text-emerald-200 transition"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>
+                  Open {matchedSurahs.length > 6 ? `all ${matchedSurahs.length} ` : ""}in Full 114
+                </span>
+              </button>
+            )}
+          </div>
+
+          {matchedReciters.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Matching Quran Reciters</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {matchedReciters.map((rec) => {
+                  const isActive = rec.id === selectedReciterId;
+                  return (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => {
+                        handleChangeReciterId(rec.id);
+                        handleOpenQuranLibrary("all", "");
+                        showToast(`Switched Full Quran MP3 reciter to ${rec.name}.`, "success");
+                      }}
+                      className={`w-full sm:w-auto flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl border text-left text-xs font-semibold transition ${
+                        isActive
+                          ? "bg-emerald-700 border-emerald-400 text-white"
+                          : "bg-slate-950/80 border-slate-700 text-emerald-200 hover:border-emerald-500/50"
+                      }`}
+                    >
+                      <span className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0">
+                        <span className="truncate">{rec.name}</span>
+                        <span className="font-arabic text-[11px] opacity-85 truncate">{rec.arabicName}</span>
+                      </span>
+                      {isActive && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {matchedRadioChannels.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                <Radio className="w-3.5 h-3.5 text-teal-400" />
+                <span>Direct Quran Radio ({matchedRadioChannels.length})</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {matchedRadioChannels.map((ch) => {
+                  const isCurrent = activeRadioId === ch.id;
+                  const playingThis = isCurrent && isRadioPlaying;
+                  const isCached = Boolean(cachedAudioMap[ch.streamUrl]);
+                  const isDownloading = Boolean(downloadingAudioMap[ch.streamUrl]);
+                  return (
+                    <div
+                      key={ch.id}
+                      className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                        playingThis
+                          ? "bg-emerald-950/80 border-emerald-400"
+                          : "bg-slate-950/75 border-slate-800 hover:border-teal-500/40"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRadio(ch)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        <Radio className="w-4 h-4 text-teal-400 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-white truncate">{ch.title}</span>
+                            {isCached && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-bold text-emerald-300 uppercase shrink-0">
+                                Offline
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-[11px] text-slate-400 truncate">
+                            {ch.reciter}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleCacheDirectAudio(ch.streamUrl, ch.title, e)}
+                          disabled={isDownloading}
+                          aria-label={isCached ? `Remove offline ${ch.title}` : `Download ${ch.title} offline`}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center border transition ${
+                            isCached
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-rose-500/20 hover:text-rose-300"
+                              : "bg-slate-900 border-slate-700 text-slate-300 hover:text-emerald-300"
+                          }`}
+                        >
+                          {isDownloading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isCached ? (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRadio(ch)}
+                          aria-label={playingThis ? `Pause ${ch.title}` : `Play ${ch.title}`}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
+                            playingThis ? "bg-rose-600 text-white" : "bg-emerald-700 text-white"
+                          }`}
+                        >
+                          {isCurrent && isRadioLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : playingThis ? (
+                            <Pause className="w-4 h-4" />
+                          ) : (
+                            <Play className="w-4 h-4 fill-current ml-0.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {matchedSurahs.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                <span className="font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Full Surah MP3 ({matchedSurahs.length})</span>
+                </span>
+                <span className="text-slate-400">Reciter: {selectedReciter.name}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {matchedSurahs.slice(0, 6).map((surah) => {
+                  const url = getSurahAudioUrl(surah.number, selectedReciter.id);
+                  const id = `surah-${selectedReciter.id}-${surah.number}`;
+                  const isCurrent = activeRadioId === id;
+                  const playingThis = isCurrent && isRadioPlaying;
+                  const isCached = Boolean(cachedAudioMap[url]);
+                  const isDownloading = Boolean(downloadingAudioMap[url]);
+                  const channel: QuranRadioChannel = {
+                    id,
+                    title: `${surah.number}. Surah ${surah.transliteration}`,
+                    reciter: selectedReciter.name,
+                    arabicTitle: surah.name,
+                    streamUrl: url,
+                    badge: "Full Surah MP3",
+                  };
+                  return (
+                    <div
+                      key={surah.number}
+                      className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                        playingThis
+                          ? "bg-emerald-950/80 border-emerald-400"
+                          : "bg-slate-950/75 border-slate-800 hover:border-emerald-500/40"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRadio(channel, surah.number)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        <span className="shrink-0 w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-bold flex items-center justify-center">
+                          {surah.number}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-white truncate">
+                              {surah.transliteration}
+                            </span>
+                            {isCached && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[10px] font-bold text-emerald-300 uppercase shrink-0">
+                                Saved
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-[11px] text-slate-400 truncate">
+                            {surah.translation} · {surah.totalAyahs} ayahs
+                          </span>
+                        </span>
+                        <span className="hidden sm:inline font-arabic text-sm text-emerald-300 shrink-0">
+                          {surah.name}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleCacheDirectAudio(url, channel.title, e)}
+                          disabled={isDownloading}
+                          aria-label={isCached ? `Delete offline ${channel.title}` : `Download ${channel.title} offline`}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center border transition ${
+                            isCached
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-rose-500/20 hover:text-rose-300"
+                              : "bg-slate-900 border-slate-700 text-slate-300 hover:text-emerald-300"
+                          }`}
+                        >
+                          {isDownloading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isCached ? (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRadio(channel, surah.number)}
+                          aria-label={playingThis ? `Pause ${channel.title}` : `Play ${channel.title}`}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
+                            playingThis ? "bg-rose-600 text-white" : "bg-emerald-700 text-white"
+                          }`}
+                        >
+                          {isCurrent && isRadioLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : playingThis ? (
+                            <Pause className="w-4 h-4" />
+                          ) : (
+                            <Play className="w-4 h-4 fill-current ml-0.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {matchedSurahs.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenQuranLibrary("all")}
+                  className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 underline underline-offset-4"
+                >
+                  Show all {matchedSurahs.length} matching surahs in the Full 114 Library
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Recently Played Chronological Strip */}
       {resolvedRecentItems.length > 0 && (
@@ -870,6 +1222,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         juz30Progress={juz30Progress}
         onDownloadJuz30={handleDownloadJuz30}
         onCancelJuz30={handleCancelJuz30}
+        focusRequest={quranLibraryFocus}
       />
 
       {/* Sunni Scholars & Reciters Strip (Nigerian Sunni First, Then Global Sunni) */}
@@ -1245,6 +1598,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
       )}
 
       {/* Media Cards Grid (Flat or Grouped by Series) */}
+      <div ref={lecturesGridRef} className="scroll-mt-20 space-y-5">
       {(groupBySeries ? groupedBySeries : [["", filteredMedia] as [string, MediaItem[]]]).map(
         ([seriesTitle, groupItems]) => (
           <div key={seriesTitle || "flat-grid"} className="space-y-3">
@@ -1413,10 +1767,14 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
       {filteredMedia.length === 0 && (
         <div className="py-12 px-4 rounded-3xl bg-slate-900/50 border border-white/[0.06] text-center space-y-3">
           <Tv className="w-10 h-10 text-slate-600 mx-auto" />
-          <h4 className="text-base font-semibold text-slate-200">No local matches here</h4>
+          <h4 className="text-base font-semibold text-slate-200">
+            {hasUnifiedAudioMatches ? "No matching lecture videos here" : "No local matches here"}
+          </h4>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
             {otherCategoryMatchCount > 0
               ? `Found ${otherCategoryMatchCount} matching video(s) inside All Media.`
+              : hasUnifiedAudioMatches
+              ? `Your matching Quran Surahs, Radio streams, or reciters are shown in the results card at the top.`
               : activeSpeakerFilter
               ? `Search ${activeSpeakerFilter} directly on YouTube, Facebook, TikTok, or Web below.`
               : "Try adjusting your search terms or selecting another Sunni scholar."}
@@ -1448,6 +1806,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           )}
         </div>
       )}
+      </div>
 
       {isScholarPickerOpen && (
         <SunniScholarPicker

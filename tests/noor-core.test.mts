@@ -56,6 +56,10 @@ import {
   createCustomScholar,
   DEFAULT_SELECTED_SCHOLAR_IDS,
   filterSunniScholars,
+  matchQuranRadioChannels,
+  matchQuranReciters,
+  matchQuranSurahs,
+  normalizeSearchText,
   NIGERIAN_SUNNI_SCHOLARS,
   GLOBAL_SUNNI_SCHOLARS,
   sanitizeCustomScholars,
@@ -974,5 +978,63 @@ describe("Android system font scale helper", () => {
     assert.equal(computeEffectiveSystemScale(1.0, true), 1.0);
     assert.equal(computeEffectiveSystemScale(1.15, true), 1.15);
     assert.ok(computeEffectiveSystemScale(1.35, true) * 118.75 <= 143.5);
+  });
+});
+
+describe("Unified Media Hub search helpers", () => {
+  it("normalizes punctuation, hyphens, and whitespace for forgiving matching", () => {
+    assert.equal(normalizeSearchText("  Al-Ma'idah "), "almaidah");
+    assert.equal(normalizeSearchText("Ya-Sin"), "yasin");
+    assert.equal(normalizeSearchText("Ali 'Imran"), "ali imran");
+  });
+
+  it("matches Quran Surahs by exact number, Surah prefix, transliteration, meaning, and Arabic", () => {
+    assert.deepEqual(matchQuranSurahs(SURAH_LIST, "").length, 0);
+    assert.deepEqual(matchQuranSurahs(SURAH_LIST, "a").length, 0);
+
+    assert.deepEqual(
+      matchQuranSurahs(SURAH_LIST, "1").map((s) => s.number),
+      [1]
+    );
+    assert.deepEqual(
+      matchQuranSurahs(SURAH_LIST, "surah 18").map((s) => s.number),
+      [18]
+    );
+    assert.deepEqual(
+      matchQuranSurahs(SURAH_LIST, "#114").map((s) => s.number),
+      [114]
+    );
+    assert.ok(matchQuranSurahs(SURAH_LIST, "yasin").some((s) => s.number === 36));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "surah kahf").some((s) => s.number === 18));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "al mulk").some((s) => s.number === 67));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "almulk").some((s) => s.number === 67));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "the cow").some((s) => s.number === 2));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "الكهف").some((s) => s.number === 18));
+    assert.ok(matchQuranSurahs(SURAH_LIST, "ق").some((s) => s.number === 50));
+    assert.equal(matchQuranSurahs(SURAH_LIST, "nonexistentsurahxyz").length, 0);
+  });
+
+  it("matches direct Quran Radio channels and reciters without noisy 1-letter hits", () => {
+    assert.equal(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "").length, 0);
+    assert.equal(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "a").length, 0);
+    assert.equal(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "18").length, 0);
+    assert.ok(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "surah kahf").some((c) => c.id === "radio-kahf"));
+    assert.ok(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "husary").some((c) => c.id === "radio-baqarah"));
+    assert.ok(matchQuranRadioChannels(QURAN_RADIO_STREAMS, "الملك").some((c) => c.id === "radio-mulk"));
+
+    const sampleReciters = [
+      { id: "alafasy", name: "Mishary Rashid Alafasy", arabicName: "مشاري راشد العفاسي" },
+      { id: "husary", name: "Mahmoud Khalil Al-Husary", arabicName: "محمود خليل الحصري" },
+    ];
+    assert.equal(matchQuranReciters(sampleReciters, "").length, 0);
+    assert.equal(matchQuranReciters(sampleReciters, "m").length, 0);
+    assert.deepEqual(
+      matchQuranReciters(sampleReciters, "husary").map((r) => r.id),
+      ["husary"]
+    );
+    assert.deepEqual(
+      matchQuranReciters(sampleReciters, "العفاسي").map((r) => r.id),
+      ["alafasy"]
+    );
   });
 });
