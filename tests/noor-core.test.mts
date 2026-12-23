@@ -524,6 +524,31 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
     assert.ok(
       fs.existsSync(path.join(process.cwd(), "android", "app", "src", "main", "res", "raw", "athan_fajr.m4a"))
     );
+
+    const iosAppDir = path.join(process.cwd(), "ios", "App", "App");
+    assert.equal(fs.existsSync(path.join(iosAppDir, "athan.wav")), false);
+    const iosPbxproj = fs.readFileSync(
+      path.join(process.cwd(), "ios", "App", "App.xcodeproj", "project.pbxproj"),
+      "utf8"
+    );
+    for (const iosClip of [
+      "athan_makkah.caf",
+      "athan_madinah.caf",
+      "athan_classic.caf",
+      "athan_fajr.caf",
+      "athan_chime.caf",
+    ]) {
+      assert.ok(
+        fs.existsSync(path.join(iosAppDir, iosClip)),
+        `Missing iOS notification clip: ios/App/App/${iosClip}`
+      );
+      assert.ok(
+        iosPbxproj.includes(`${iosClip} in Resources`),
+        `iOS Xcode project does not bundle ${iosClip} in Resources`
+      );
+    }
+    const iosPlist = fs.readFileSync(path.join(iosAppDir, "Info.plist"), "utf8");
+    assert.match(iosPlist, /<key>UIBackgroundModes<\/key>[\s\S]*?<string>audio<\/string>/);
   });
 });
 

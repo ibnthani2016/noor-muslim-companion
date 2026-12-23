@@ -129,28 +129,28 @@ const ATHAN_CHANNEL_MAP: Record<
     id: "noor_athan_makkah_v4",
     name: "Athan (Makkah)",
     sound: "athan_makkah.m4a",
-    iosSound: "athan.wav",
+    iosSound: "athan_makkah.caf",
     importance: 5,
   },
   madinah: {
     id: "noor_athan_madinah_v4",
     name: "Athan (Madinah)",
     sound: "athan_madinah.m4a",
-    iosSound: "athan.wav",
+    iosSound: "athan_madinah.caf",
     importance: 5,
   },
   aqsa: {
     id: "noor_athan_aqsa_v4",
     name: "Athan (Classic - Aaqib Azeez)",
     sound: "athan_classic.m4a",
-    iosSound: "athan.wav",
+    iosSound: "athan_classic.caf",
     importance: 5,
   },
   chime: {
     id: "noor_athan_chime_v4",
     name: "Athan (Gentle Chime)",
     sound: "athan.wav",
-    iosSound: "athan.wav",
+    iosSound: "athan_chime.caf",
     importance: 4,
   },
 };
@@ -468,7 +468,11 @@ export async function schedulePrayerNotifications(
             body: ev.body,
             // allowWhileIdle forces setExactAndAllowWhileIdle so Doze does not swallow Fajr.
             schedule: { at: ev.at, allowWhileIdle: true },
-            sound: ev.playSound ? athanSound : undefined,
+            sound: ev.playSound
+              ? ev.isFajr && useDedicatedFajr && Capacitor.getPlatform() === "ios"
+                ? "athan_fajr.caf"
+                : athanSound
+              : undefined,
             smallIcon: "ic_stat_name",
             iconColor: "#10B981",
             channelId: ev.playSound ? athanChannel.id : REMINDER_CHANNEL_ID,
@@ -552,8 +556,12 @@ export async function scheduleTestAthanNotification(
             title: `Test Athan (${voiceLabel})`,
             body: `Testing prayer call audio for ${cityName}.`,
             schedule: { at: fireAt, allowWhileIdle: true },
-            sound: voiceId === "fajr" && Capacitor.getPlatform() === "android"
-              ? "athan_fajr.m4a"
+            sound: voiceId === "fajr"
+              ? Capacitor.getPlatform() === "ios"
+                ? "athan_fajr.caf"
+                : Capacitor.getPlatform() === "android"
+                  ? "athan_fajr.m4a"
+                  : getNotificationSound(fallbackId)
               : getNotificationSound(fallbackId),
             smallIcon: "ic_stat_name",
             iconColor: "#10B981",

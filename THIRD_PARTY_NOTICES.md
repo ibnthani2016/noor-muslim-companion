@@ -64,3 +64,14 @@ from open-licensed recordings hosted on Wikimedia Commons:
 
 The previous `islamcan.com` preview copies (`azan1.mp3`, `azan2.mp3`, `azan3.mp3` / `athan_aqsa.m4a`)
 were removed on 2026-12-23 so all bundled Adhan audio carries verified redistribution rights.
+
+## Bundled iOS notification sounds
+
+The files in `ios/App/App/*.caf` (`athan_makkah.caf`, `athan_madinah.caf`, `athan_classic.caf`,
+and `athan_fajr.caf`) are 29.5-second opening excerpts trimmed from the same four verified
+Wikimedia Commons recordings above, encoded as mono 22.05 kHz IMA4 ADPCM `.caf` with smooth
+fade-in/fade-out edges to satisfy Apple's 30-second local notification sound limit.
+
+`ios/App/App/athan_chime.caf` (2.64 seconds, mono 22.05 kHz IMA4 ADPCM `.caf`) is an original
+soft two-tone bell chime synthesized with `ffmpeg` (`sine` tones at 523.25 Hz and 783.99 Hz).
+The older unverified `ios/App/App/athan.wav` file was removed.

@@ -1,0 +1,106 @@
+name: Build iOS App (Unsigned IPA)
+
+# Produces a verified unsigned .ipa on macOS with Xcode so no local Mac is required.
+# - Use Sideloadly / AltStore with a free Apple ID for 7-day personal testing.
+# - When ready for TestFlight / App Store ($99/yr Apple Developer Program), add a
+#   signing + upload step using GitHub Secrets (certificate .p12, provisioning profile,
+#   and App Store Connect API key).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "ios-build-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Inspect Xcode version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install dependencies
+        run: npm ci || npm install --no-audit --no-fund
+
+      - name: Build static web export for Capacitor
+        env:
+          # Override GitHub Actions default so next.config.ts does NOT prepend
+          # the GitHub Pages /noor-muslim-companion basePath inside the iOS WebView.
+          GITHUB_ACTIONS: "false"
+        run: |
+          npm run build
+          test -f out/index.html
+          if grep -q "/noor-muslim-companion/_next" out/index.html; then
+            echo "ERROR: out/index.html unexpectedly contains GitHub Pages basePath"
+            exit 1
+          fi
+
+      - name: Sync Capacitor iOS project
+        run: |
+          npx cap sync ios
+          echo "--- Generated CapApp-SPM Package.swift ---"
+          cat ios/App/CapApp-SPM/Package.swift
+
+      - name: Build unsigned Release iOS app
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Verify bundled web assets, background audio, and Adhan clips
+        run: |
+          APP_PATH="build/ios/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          test -f "$APP_PATH/public/index.html"
+          for clip in athan_makkah.caf athan_madinah.caf athan_classic.caf athan_fajr.caf athan_chime.caf; do
+            test -f "$APP_PATH/$clip"
+            echo "Verified bundled clip: $clip ($(stat -f%z "$APP_PATH/$clip") bytes)"
+          done
+          test ! -f "$APP_PATH/athan.wav"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP_PATH/Info.plist" | grep -q "audio"
+          echo "Verified UIBackgroundModes includes audio"
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/Build/Products/Release-iphoneos/App.app build/ipa/Payload/App.app
+          cd build/ipa
+          zip -r -y ../NoorCompanion-unsigned.ipa Payload
+          cd ..
+          ls -lh NoorCompanion-unsigned.ipa
+          shasum -a 256 NoorCompanion-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoorCompanion-unsigned-ipa
+          path: build/NoorCompanion-unsigned.ipa
+          retention-days: 30
