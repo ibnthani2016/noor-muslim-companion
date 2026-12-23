@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RECITERS, SURAH_LIST, getSurahAudioUrl } from "@/data/quranData";
 import { QURAN_RADIO_STREAMS, QuranRadioChannel, matchQuranSurahs } from "@/data/mediaData";
+import { SleepTimerButton } from "@/components/SleepTimerButton";
+import type { SleepTimerController } from "@/hooks/useSleepTimer";
 import {
   CheckCircle2,
   Download,
@@ -38,6 +40,7 @@ interface MediaQuranLibraryProps {
   onDownloadJuz30: () => void;
   onCancelJuz30: () => void;
   focusRequest?: { query: string; nonce: number; mode?: "all" | "quick" } | null;
+  sleepTimer?: SleepTimerController;
 }
 
 export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
@@ -54,6 +57,7 @@ export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
   onDownloadJuz30,
   onCancelJuz30,
   focusRequest = null,
+  sleepTimer,
 }) => {
   const [viewMode, setViewMode] = useState<"quick" | "all">("quick");
   const [search, setSearch] = useState("");
@@ -119,11 +123,26 @@ export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
             Direct Quran Audio Radio (Offline-Ready MP3)
           </h3>
         </div>
-        <span className="text-[11px] text-slate-400">
-          {isRadioPlaying
-            ? "Playing in background (tab & lock-screen ready)"
-            : "Plays in background & with screen locked"}
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] text-slate-400">
+            {isRadioPlaying
+              ? "Playing in background (tab & lock-screen ready)"
+              : "Plays in background & with screen locked"}
+          </span>
+          {sleepTimer && (
+            <SleepTimerButton
+              compact
+              mode={sleepTimer.mode}
+              label={sleepTimer.label}
+              onStartMinutes={sleepTimer.startMinutes}
+              onStartEndOfSurah={sleepTimer.startEndOfSurah}
+              onStartEndOfQuran={sleepTimer.startEndOfQuran}
+              onAddMinutes={sleepTimer.addMinutes}
+              onCancel={sleepTimer.cancel}
+              heading="Quran & Radio Sleep Timer"
+            />
+          )}
+        </div>
       </div>
 
       {/* Reciter Switcher + Saved Count */}

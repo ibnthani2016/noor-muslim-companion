@@ -27,6 +27,7 @@ import { QuranMushafView } from "@/components/quran/QuranMushafView";
 import { QuranVerseCard } from "@/components/quran/QuranVerseCard";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
+import { useSleepTimer } from "@/hooks/useSleepTimer";
 import {
   SURAH_LIST,
   JUZ_DATA,
@@ -896,6 +897,11 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
+      try {
+        audioRef.current.volume = 1;
+      } catch {
+        // Ignore read-only volume platforms
+      }
     }
     revokeActiveBlobUrls();
     setIsAudioLoading(false);
@@ -910,6 +916,47 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       navigator.mediaSession.playbackState = "paused";
     }
   };
+
+  const handleSleepTimerExpire = useCallback(
+    (reason: "countdown" | "end-of-surah" | "end-of-quran") => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        try {
+          audioRef.current.volume = 1;
+        } catch {
+          // Ignore read-only volume platforms
+        }
+      }
+      setIsAudioLoading(false);
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        navigator.mediaSession.playbackState = "paused";
+      }
+      stopBackgroundAudio("quran");
+      showToast(
+        reason === "end-of-quran"
+          ? "Sleep timer ended at the end of the Quran (Surah An-Nas)."
+          : reason === "end-of-surah"
+          ? "Sleep timer ended at the end of the Surah."
+          : "Sleep timer finished. Recitation paused.",
+        "info"
+      );
+    },
+    []
+  );
+
+  const sleepTimer = useSleepTimer({
+    getAudioEl: useCallback(() => audioRef.current, []),
+    onExpire: handleSleepTimerExpire,
+  });
+
+  const consumeEndOfSurahRef = useRef(sleepTimer.consumeEndOfSurah);
+  const sleepTimerModeRef = useRef(sleepTimer.mode);
+  useEffect(() => {
+    consumeEndOfSurahRef.current = sleepTimer.consumeEndOfSurah;
+    sleepTimerModeRef.current = sleepTimer.mode;
+  }, [sleepTimer.consumeEndOfSurah, sleepTimer.mode]);
 
   // Advance to next or target Surah (supports cross-Surah auto-advance)
   const advanceToNextSurah = (targetSurahNum: number, autoStartRecite: boolean = true) => {
@@ -1121,7 +1168,11 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
 
       // Full-Surah Live Reciters (Ali Jaber Haram Taraweeh): advance directly to the next Surah when finished
       if (fullSurahPlayback) {
-        if (autoAdvance && curDetail && curDetail.number < 114) {
+        if (consumeEndOfSurahRef.current(curDetail?.number)) {
+          setAudioProgress({ currentTime: 0, duration: 0 });
+          return;
+        }
+        if ((autoAdvance || sleepTimerModeRef.current === "end-of-quran") && curDetail && curDetail.number < 114) {
           advanceToNextSurah(curDetail.number + 1, true);
           return;
         }
@@ -1180,8 +1231,16 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         }
       }
 
-      // 4. Current Surah Completed -> Cross-Surah Auto-Advance to Next Surah
-      if (autoAdvance && curDetail && curAyah >= curDetail.totalAyahs && curDetail.number < 114) {
+      // 4. Current Surah Completed -> Honor End-of-Surah / End-of-Quran Sleep Timer or Cross-Surah Auto-Advance
+      if (curDetail && curAyah >= curDetail.totalAyahs && consumeEndOfSurahRef.current(curDetail.number)) {
+        return;
+      }
+      if (
+        (autoAdvance || sleepTimerModeRef.current === "end-of-quran") &&
+        curDetail &&
+        curAyah >= curDetail.totalAyahs &&
+        curDetail.number < 114
+      ) {
         advanceToNextSurah(curDetail.number + 1, true);
         return;
       }
@@ -1635,6 +1694,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       totalAyahs: surahDetail.totalAyahs,
       reciterName: activeReciter.name,
       progressPercent: progressPct,
+      sleepTimerLabel: sleepTimer.label,
     });
   }, [
     onAudioSnapshotChange,
@@ -1646,6 +1706,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     activeReciter.name,
     audioProgress.currentTime,
     audioProgress.duration,
+    sleepTimer.label,
   ]);
 
   // Web Media Session API + Android Foreground Service for Background Playback & OS Lockscreen Controls
@@ -2691,6 +2752,7 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
               onToggleContinuousPlay={toggleContinuousPlay}
               onToggleAutoScroll={() => setIsAutoScrollEnabled((prev) => !prev)}
               onChangeSpeed={handleSpeedChange}
+              sleepTimer={sleepTimer}
             />
           )}
         </div>

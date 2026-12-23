@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { MediaItem, MediaCategory } from "@/types";
 import {
   buildScholarScopedSearchLinks,
@@ -38,6 +38,7 @@ import { MediaQuranLibrary } from "@/components/MediaQuranLibrary";
 import { LiveScholarFeeds } from "@/components/LiveScholarFeeds";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
+import { useSleepTimer } from "@/hooks/useSleepTimer";
 import {
   Play,
   Search,
@@ -262,15 +263,65 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     };
   }, [customMedia, selectedReciterId]);
 
+  const handleMediaSleepExpire = useCallback(
+    (reason: "countdown" | "end-of-surah" | "end-of-quran") => {
+      const audio = radioAudioRef.current;
+      if (audio) {
+        audio.pause();
+        try {
+          audio.volume = 1;
+        } catch {
+          // Ignore read-only volume platforms
+        }
+      }
+      activeSurahNumberRef.current = null;
+      setIsRadioPlaying(false);
+      setIsRadioLoading(false);
+      stopBackgroundAudio("media");
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.playbackState = "paused";
+        } catch {
+          // Ignore unsupported MediaSession implementations
+        }
+      }
+      showToast(
+        reason === "end-of-quran"
+          ? "Sleep timer ended at the end of the Quran (Surah An-Nas)."
+          : reason === "end-of-surah"
+          ? "Sleep timer ended at the end of the Surah."
+          : "Sleep timer finished. Quran audio paused.",
+        "info"
+      );
+    },
+    []
+  );
+
+  const mediaSleepTimer = useSleepTimer({
+    getAudioEl: useCallback(() => radioAudioRef.current, []),
+    onExpire: handleMediaSleepExpire,
+  });
+
   const handleToggleRadio = async (channel: QuranRadioChannel, surahNumber?: number) => {
     const audio = radioAudioRef.current;
     if (!audio) return;
 
     if (activeRadioId === channel.id && isRadioPlaying) {
       audio.pause();
+      try {
+        audio.volume = 1;
+      } catch {
+        // Ignore read-only volume platforms
+      }
       setIsRadioPlaying(false);
       setIsRadioLoading(false);
       return;
+    }
+
+    try {
+      audio.volume = 1;
+    } catch {
+      // Ignore read-only volume platforms
     }
 
     pushRecentlyPlayed(channel.id, "radio");
@@ -720,6 +771,9 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           setIsRadioPlaying(true);
         }}
         onEnded={() => {
+          if (mediaSleepTimer.consumeEndOfSurah(activeSurahNumberRef.current ?? undefined)) {
+            return;
+          }
           const curNum = activeSurahNumberRef.current;
           if (curNum) {
             const nextNum = curNum >= 114 ? 1 : curNum + 1;
@@ -1224,6 +1278,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         onDownloadJuz30={handleDownloadJuz30}
         onCancelJuz30={handleCancelJuz30}
         focusRequest={quranLibraryFocus}
+        sleepTimer={mediaSleepTimer}
       />
 
       {/* Sunni Scholars & Reciters Strip (Nigerian Sunni First, Then Global Sunni) */}

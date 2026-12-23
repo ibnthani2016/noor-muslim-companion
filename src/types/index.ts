@@ -244,6 +244,7 @@ export interface MiniAudioSnapshot {
   totalAyahs: number;
   reciterName: string;
   progressPercent: number;
+  sleepTimerLabel?: string | null;
 }
 
 export interface QuranJumpRequest {

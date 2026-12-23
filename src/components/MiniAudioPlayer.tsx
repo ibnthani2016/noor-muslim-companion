@@ -2,7 +2,7 @@
 
 import React from "react";
 import { MiniAudioSnapshot } from "@/types";
-import { Play, Pause, SkipBack, SkipForward, X, Maximize2 } from "lucide-react";
+import { Play, Pause, SkipBack, SkipForward, X, Maximize2, Moon } from "lucide-react";
 
 interface MiniAudioPlayerProps {
   snapshot: MiniAudioSnapshot;
@@ -69,6 +69,12 @@ export const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({
               <span className="font-arabic text-xs text-emerald-400 shrink-0">
                 {snapshot.surahArabic}
               </span>
+              {snapshot.sleepTimerLabel && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono tabular-nums font-bold text-amber-200 shrink-0">
+                  <Moon className="w-2.5 h-2.5" />
+                  {snapshot.sleepTimerLabel}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400 truncate">
               {ayahLabel} • {snapshot.reciterName}

@@ -128,6 +128,12 @@ import {
   decodeXmlEntities,
 } from "../workers/scholar-feeds/src/rss";
 import { APPROVED_SCHOLAR_CHANNELS } from "../workers/scholar-feeds/src/channels";
+import {
+  clampSleepMinutes,
+  computeFadeVolume,
+  createSleepTimerEndMs,
+  formatSleepCountdown,
+} from "@/utils/sleepTimer";
 import { importNoorBackupJson, exportNoorBackupJson } from "@/utils/offlineDb";
 
 describe("Astronomical Prayer Times (adhan)", () => {
@@ -1105,5 +1111,28 @@ describe("Live Official YouTube Scholar RSS Feeds", () => {
     const media = toMediaItemFromLiveFeed(sanitized[0]);
     assert.equal(media.youtubeId, "NY4wF_Vt-lQ");
     assert.equal(media.thumbnailUrl, "https://i.ytimg.com/vi/NY4wF_Vt-lQ/hqdefault.jpg");
+  });
+});
+
+describe("Quran Sleep Timer helpers", () => {
+  it("clamps custom durations and computes wall-clock expiration timestamps", () => {
+    assert.equal(clampSleepMinutes(0), 1);
+    assert.equal(clampSleepMinutes(-10), 1);
+    assert.equal(clampSleepMinutes(20.4), 20);
+    assert.equal(clampSleepMinutes(500), 180);
+    assert.equal(clampSleepMinutes(Number.NaN), 20);
+    assert.equal(createSleepTimerEndMs(20, 1_000), 1_000 + 20 * 60 * 1000);
+  });
+
+  it("formats countdown labels and smoothly fades volume over the last 6 seconds", () => {
+    assert.equal(formatSleepCountdown(20 * 60 * 1000), "20:00");
+    assert.equal(formatSleepCountdown(61_200), "1:02");
+    assert.equal(formatSleepCountdown(65 * 60 * 1000 + 5_000), "1:05:05");
+    assert.equal(formatSleepCountdown(0), "0:00");
+
+    assert.equal(computeFadeVolume(10_000, 6_000), 1);
+    assert.equal(computeFadeVolume(3_000, 6_000), 0.5);
+    assert.equal(computeFadeVolume(100, 6_000), 0.05);
+    assert.equal(computeFadeVolume(0, 6_000), 0);
   });
 });

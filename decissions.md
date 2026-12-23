@@ -990,3 +990,13 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
 - **Decision:**
   - Remaster all four `.m4a` tracks (`56 kbps` mono AAC) with `highpass=f=180, acompressor=threshold=-20dB:ratio=4:attack=5:release=100:makeup=5dB, loudnorm=I=-10:TP=-0.5:LRA=7, alimiter=limit=0.95`, raising `mean_volume` by **`+4.3` to `+4.8 dB`** (`makkah` `-10.5 dB`, `madinah` `-11.6 dB`, `classic` `-10.0 dB`, `fajr` `-11.0 dB`).
   - Bump `ATHAN_CACHE_NAME` / `public/sw.js` to `noor-athan-audio-v3` and `noor-app-shell-v27`, and raise the `SettingsModal.tsx` Alarm-volume tip threshold from `< 50%` to `< 80%`.
+
+---
+
+### [DEC-050] Quran & Radio Sleep Timer across Quran Reader and Media Hub (2026-12-23)
+- **Status:** Accepted
+- **Context:** The user asked to time Quran recitation (e.g., 20 minutes) across both the main Quran Reader and Media Hub's 114-Surah MP3 / Direct Radio player.
+- **Decision:**
+  - Add pure helpers in `src/utils/sleepTimer.ts` (`10/15/20/30/45/60m` presets, `1` to `180` custom minutes, wall-clock expiration timestamps, `M:SS` / `H:MM:SS` formatting, and 6-second linear fade-out curve) plus `src/hooks/useSleepTimer.ts` and `src/components/SleepTimerButton.tsx`.
+  - Wire the timer into `QuranReader.tsx` / `QuranAudioBar.tsx` / `MiniAudioPlayer.tsx` (via `MiniAudioSnapshot.sleepTimerLabel`) and into `MediaHub.tsx` / `MediaQuranLibrary.tsx`, supporting **End of Surah**, **End of Quran (Surah 114)**, `+5m` extend, cancel, automatic volume restore, and visibility-resume catch-up.
+  - Add unit tests in `tests/noor-core.test.mts` and bump `public/sw.js` to `noor-app-shell-v29`.

@@ -3,6 +3,8 @@
 import React from "react";
 import { SurahDetail } from "@/types";
 import { RECITERS } from "@/data/quranData";
+import { SleepTimerButton } from "@/components/SleepTimerButton";
+import type { SleepTimerController } from "@/hooks/useSleepTimer";
 import {
   CheckCircle2,
   Eye,
@@ -44,6 +46,7 @@ interface QuranAudioBarProps {
   onToggleContinuousPlay: () => void;
   onToggleAutoScroll: () => void;
   onChangeSpeed: (speed: number) => void;
+  sleepTimer?: SleepTimerController;
 }
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5];
@@ -79,6 +82,7 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
   onToggleContinuousPlay,
   onToggleAutoScroll,
   onChangeSpeed,
+  sleepTimer,
 }) => {
   const minAyah = surahDetail.number === 9 || surahDetail.number === 1 ? 1 : 0;
 
@@ -217,7 +221,7 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
         </div>
 
         {/* Row 2 (Center + Right on Desktop): 44px Touch Transport & Speed Controls */}
-        <div className="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between md:justify-end gap-1.5 sm:gap-2 shrink-0">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={
@@ -297,6 +301,19 @@ export const QuranAudioBar: React.FC<QuranAudioBarProps> = ({
                 Auto: {isContinuousPlay ? "ON" : "OFF"}
               </span>
             </button>
+
+            {sleepTimer && (
+              <SleepTimerButton
+                mode={sleepTimer.mode}
+                label={sleepTimer.label}
+                onStartMinutes={sleepTimer.startMinutes}
+                onStartEndOfSurah={sleepTimer.startEndOfSurah}
+                onStartEndOfQuran={sleepTimer.startEndOfQuran}
+                onAddMinutes={sleepTimer.addMinutes}
+                onCancel={sleepTimer.cancel}
+                heading="Quran Sleep Timer"
+              />
+            )}
 
             {/* Compact 1-tap Speed Cycle on Mobile (<lg); Full controls on lg+ */}
             <button
