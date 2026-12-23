@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RECITERS, SURAH_LIST, getSurahAudioUrl } from "@/data/quranData";
-import { QURAN_RADIO_STREAMS, QuranRadioChannel } from "@/data/mediaData";
+import { QURAN_RADIO_STREAMS, QuranRadioChannel, matchQuranSurahs } from "@/data/mediaData";
 import {
   CheckCircle2,
   Download,
@@ -37,6 +37,7 @@ interface MediaQuranLibraryProps {
   juz30Progress: { active: boolean; done: number; total: number };
   onDownloadJuz30: () => void;
   onCancelJuz30: () => void;
+  focusRequest?: { query: string; nonce: number; mode?: "all" | "quick" } | null;
 }
 
 export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
@@ -52,10 +53,25 @@ export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
   juz30Progress,
   onDownloadJuz30,
   onCancelJuz30,
+  focusRequest = null,
 }) => {
   const [viewMode, setViewMode] = useState<"quick" | "all">("quick");
   const [search, setSearch] = useState("");
   const [offlineOnly, setOfflineOnly] = useState(false);
+  const sectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const { query, mode = "all" } = focusRequest;
+    queueMicrotask(() => {
+      setViewMode(mode);
+      if (mode === "all") {
+        setSearch(query);
+        setOfflineOnly(false);
+      }
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [focusRequest]);
 
   const selectedReciter =
     RECITERS.find((r) => r.id === selectedReciterId) || RECITERS[0];
@@ -84,22 +100,17 @@ export const MediaQuranLibrary: React.FC<MediaQuranLibraryProps> = ({
   }, [cachedAudioMap, selectedReciter.id]);
 
   const filteredSurahs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return SURAH_LIST.filter((s) => {
-      const url = getSurahAudioUrl(s.number, selectedReciter.id);
-      if (offlineOnly && !cachedAudioMap[url]) return false;
-      if (!q) return true;
-      return (
-        String(s.number) === q ||
-        s.transliteration.toLowerCase().includes(q) ||
-        s.translation.toLowerCase().includes(q) ||
-        s.name.includes(q)
-      );
-    });
+    const q = search.trim();
+    const base = q ? matchQuranSurahs(SURAH_LIST, q) : SURAH_LIST;
+    if (!offlineOnly) return base;
+    return base.filter((s) => Boolean(cachedAudioMap[getSurahAudioUrl(s.number, selectedReciter.id)]));
   }, [search, offlineOnly, cachedAudioMap, selectedReciter.id]);
 
   return (
-    <div className="rounded-3xl bg-slate-900/75 border border-emerald-500/25 p-4 space-y-3.5">
+    <div
+      ref={sectionRef}
+      className="scroll-mt-20 rounded-3xl bg-slate-900/75 border border-emerald-500/25 p-4 space-y-3.5"
+    >
       {/* Header + Status */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

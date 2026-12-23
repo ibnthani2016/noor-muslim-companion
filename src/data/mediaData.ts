@@ -1,4 +1,4 @@
-import type { MediaItem } from "@/types";
+import type { MediaItem, SurahMeta } from "@/types";
 
 export interface QuranRadioChannel {
   id: string;
@@ -859,6 +859,101 @@ export function buildScholarScopedSearchLinks(
       url: `https://www.google.com/search?q=${encodeURIComponent(webQuery)}`,
     },
   ];
+}
+
+/**
+ * Normalizes text for forgiving Media Hub search across English, transliterated Surah names,
+ * and reciter names (ignoring case, apostrophes, hyphens, and extra spacing).
+ */
+export function normalizeSearchText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/['’`\-_]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripSurahPrefix(input: string): string {
+  return input.trim().replace(/^(?:surah|surat|sura|سورة)\s+/i, "").replace(/^#\s*/, "").trim();
+}
+
+function hasArabicScript(input: string): boolean {
+  return /[\u0600-\u06FF]/.test(input);
+}
+
+function isUnifiedTextQueryReady(raw: string): boolean {
+  const cleaned = stripSurahPrefix(raw);
+  if (!cleaned) return false;
+  if (/^\d+$/.test(cleaned)) return true;
+  if (hasArabicScript(cleaned)) return cleaned.length >= 1;
+  return normalizeSearchText(cleaned).length >= 2;
+}
+
+function fieldMatchesQuery(field: string, strippedRaw: string): boolean {
+  if (!field || !strippedRaw) return false;
+  if (hasArabicScript(strippedRaw) && field.includes(strippedRaw)) return true;
+  const normField = normalizeSearchText(field);
+  const normQ = normalizeSearchText(strippedRaw);
+  if (!normQ) return false;
+  if (normField.includes(normQ)) return true;
+  const compactField = normField.replace(/\s+/g, "");
+  const compactQ = normQ.replace(/\s+/g, "");
+  return compactQ.length >= 2 && compactField.includes(compactQ);
+}
+
+/**
+ * Matches Quran Surahs by exact number (including "surah 18" or "#18"), transliteration,
+ * English translation, or Arabic name.
+ */
+export function matchQuranSurahs(surahs: SurahMeta[], rawQuery: string): SurahMeta[] {
+  const stripped = stripSurahPrefix(rawQuery);
+  if (!isUnifiedTextQueryReady(rawQuery)) return [];
+  if (/^\d{1,3}$/.test(stripped)) {
+    const num = Number(stripped);
+    return surahs.filter((s) => s.number === num);
+  }
+  return surahs.filter(
+    (s) =>
+      fieldMatchesQuery(s.transliteration, stripped) ||
+      fieldMatchesQuery(s.translation, stripped) ||
+      s.name.includes(stripped) ||
+      s.name.includes(rawQuery.trim())
+  );
+}
+
+/**
+ * Matches direct Quran Radio streams by title, reciter name, Arabic label, or badge.
+ */
+export function matchQuranRadioChannels(
+  channels: QuranRadioChannel[],
+  rawQuery: string
+): QuranRadioChannel[] {
+  const stripped = stripSurahPrefix(rawQuery);
+  if (!isUnifiedTextQueryReady(rawQuery) || /^\d+$/.test(stripped)) return [];
+  return channels.filter(
+    (ch) =>
+      fieldMatchesQuery(ch.title, stripped) ||
+      fieldMatchesQuery(ch.reciter, stripped) ||
+      fieldMatchesQuery(ch.badge, stripped) ||
+      ch.arabicTitle.includes(stripped) ||
+      ch.arabicTitle.includes(rawQuery.trim())
+  );
+}
+
+/**
+ * Matches available full-Quran MP3 reciters by English or Arabic name.
+ */
+export function matchQuranReciters<
+  T extends { id: string; name: string; arabicName: string },
+>(reciters: T[], rawQuery: string): T[] {
+  const stripped = stripSurahPrefix(rawQuery);
+  if (!isUnifiedTextQueryReady(rawQuery) || /^\d+$/.test(stripped)) return [];
+  return reciters.filter(
+    (r) =>
+      fieldMatchesQuery(r.name, stripped) ||
+      r.arabicName.includes(stripped) ||
+      r.arabicName.includes(rawQuery.trim())
+  );
 }
 
 export const POPULAR_RECITERS: PopularCreator[] = [
