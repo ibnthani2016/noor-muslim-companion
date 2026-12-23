@@ -1,6 +1,6 @@
 import type { AthanVoiceId } from "@/types";
 
-export const ATHAN_CACHE_NAME = "noor-athan-audio-v2";
+export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
 
 export interface AthanVoiceOption {
   id: AthanVoiceId;

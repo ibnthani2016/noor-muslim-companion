@@ -981,3 +981,12 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Extract and trim `File:Eid al-Fitr Fajr azan at Malmö Mosque - 19 August 2012.webm` (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), fade smoothly at edges, loudness-normalize to `-14 LUFS`, and encode mono 44.1 kHz 48 kbps AAC `.m4a` (`athan_fajr.m4a`, `1,429,298` bytes) into both `public/audio/` and `android/app/src/main/res/raw/`.
   - Wire `DEDICATED_FAJR_ATHAN` in `src/utils/athanAudio.ts`, `"fajr"` raw mapping in `AdhanAlarmService.java`, and `dedicatedFajrAdhan` (default `true`, skipped only when global voice is `chime`) across native Android alarms and web timers in `src/utils/notifications.ts`.
   - Add a **Dedicated Fajr Adhan** toggle, **Preview Fajr** button, and native **Test Fajr Alarm (10s)** button in `src/components/SettingsModal.tsx`, credit Islamic Center Malmö in `THIRD_PARTY_NOTICES.md`, add asset existence tests in `tests/noor-core.test.mts`, and bump `public/sw.js` to `noor-app-shell-v26`.
+
+---
+
+### [DEC-049] Remaster all 4 Adhan files louder for phone speakers (`-10 LUFS` + compression) (2026-12-23)
+- **Status:** Accepted
+- **Context:** Phone `dumpsys audio` confirmed `AdhanAlarmService` played steadily on `USAGE_ALARM` (`piid:2871` / `piid:2879`) without notification interruption, while `STREAM_ALARM` was at `11/15` (`73%`) and the `-14 LUFS` recordings sounded soft compared to typical compressed phone alarms.
+- **Decision:**
+  - Remaster all four `.m4a` tracks (`56 kbps` mono AAC) with `highpass=f=180, acompressor=threshold=-20dB:ratio=4:attack=5:release=100:makeup=5dB, loudnorm=I=-10:TP=-0.5:LRA=7, alimiter=limit=0.95`, raising `mean_volume` by **`+4.3` to `+4.8 dB`** (`makkah` `-10.5 dB`, `madinah` `-11.6 dB`, `classic` `-10.0 dB`, `fajr` `-11.0 dB`).
+  - Bump `ATHAN_CACHE_NAME` / `public/sw.js` to `noor-athan-audio-v3` and `noor-app-shell-v27`, and raise the `SettingsModal.tsx` Alarm-volume tip threshold from `< 50%` to `< 80%`.

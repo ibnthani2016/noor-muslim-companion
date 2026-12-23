@@ -38,7 +38,8 @@ SOFTWARE.
 ## Bundled Adhan audio (Web, PWA, and Android)
 
 The Adhan audio files in `public/audio/` and `android/app/src/main/res/raw/` are mono,
-44.1 kHz, 48 kbps AAC-LC `.m4a` copies loudness-normalized with `ffmpeg` (`loudnorm=I=-14:TP=-1.0:LRA=11`)
+44.1 kHz, 56 kbps AAC-LC `.m4a` copies remastered for phone speakers with `ffmpeg`
+(`highpass=f=180, acompressor, loudnorm=I=-10:TP=-0.5:LRA=7, alimiter=limit=0.95`)
 from open-licensed recordings hosted on Wikimedia Commons:
 
 1. **`athan_makkah.m4a`** — *"Adhan, Great Mosque of Mecca - Jan 21, 2013"* by **Seyfula Islam**
@@ -59,7 +60,7 @@ from open-licensed recordings hosted on Wikimedia Commons:
 4. **`athan_fajr.m4a`** — *"Eid al-Fitr Fajr azan at Malmö Mosque - 19 August 2012"* by **Islamic Center Malmö**
    - Source: https://commons.wikimedia.org/wiki/File:Eid_al-Fitr_Fajr_azan_at_Malm%C3%B6_Mosque_-_19_August_2012.webm
    - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
-   - Modifications: Audio extracted, trimmed (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), mixed to mono, faded smoothly at edges, loudness-normalized (`-14 LUFS`), encoded as 44.1 kHz 48 kbps AAC `.m4a`.
+   - Modifications: Audio extracted, trimmed (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), mixed to mono, faded smoothly at edges, remastered for phone speakers (`highpass=f=180`, compression, `-10 LUFS`, limiter), encoded as 44.1 kHz 56 kbps AAC `.m4a`.
 
 The previous `islamcan.com` preview copies (`azan1.mp3`, `azan2.mp3`, `azan3.mp3` / `athan_aqsa.m4a`)
 were removed on 2026-12-23 so all bundled Adhan audio carries verified redistribution rights.

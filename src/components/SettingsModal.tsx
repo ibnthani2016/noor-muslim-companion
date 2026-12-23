@@ -422,9 +422,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
         if (ok) {
           const vol = await getAndroidAlarmVolumeStatus();
-          if (vol && vol.alarmPercent < 50) {
+          if (vol && vol.alarmPercent < 80) {
             showToast(
-              `Test Athan scheduled in 10s on Alarm volume (${vol.alarmPercent}%). Raise your phone's Alarm slider for louder sound.`,
+              `Test Athan scheduled in 10s on Alarm volume (${vol.alarmPercent}%). Raise your phone's Alarm slider for maximum loudness.`,
               "info"
             );
           } else {
