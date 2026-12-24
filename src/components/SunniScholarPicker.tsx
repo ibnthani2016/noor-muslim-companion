@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Plus, RotateCcw, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { Check, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import {
   createCustomScholar,
   DEFAULT_SELECTED_SCHOLAR_IDS,
@@ -20,6 +20,7 @@ interface SunniScholarPickerProps {
   onChangeSelectedIds: (nextIds: string[]) => void;
   onAddCustomScholar: (scholar: PopularCreator) => void;
   onRemoveCustomScholar: (id: string) => void;
+  onFindPlayableMedia?: (scholarQuery: string) => void;
   onClose: () => void;
 }
 
@@ -44,6 +45,7 @@ export const SunniScholarPicker: React.FC<SunniScholarPickerProps> = ({
   onChangeSelectedIds,
   onAddCustomScholar,
   onRemoveCustomScholar,
+  onFindPlayableMedia,
   onClose,
 }) => {
   const [query, setQuery] = useState("");
@@ -464,6 +466,20 @@ export const SunniScholarPicker: React.FC<SunniScholarPickerProps> = ({
                       <Check className="w-4 h-4 stroke-[3]" />
                     </div>
                   </button>
+                  {onFindPlayableMedia && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onFindPlayableMedia(spk.query || spk.name);
+                        onClose();
+                      }}
+                      aria-label={`Play lectures by ${spk.name}`}
+                      title={`Find playable lectures by ${spk.name}`}
+                      className="min-w-[38px] min-h-[38px] rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 flex items-center justify-center shrink-0 transition"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    </button>
+                  )}
                   {spk.isCustom && (
                     <button
                       type="button"

@@ -6,8 +6,17 @@ import {
   type FeedScope,
 } from "./channels.ts";
 import { parseYouTubeAtomFeed, type ScholarFeedItem } from "./rss.ts";
+import {
+  buildArchiveSearchUrl,
+  filterYouTubeFeedMatches,
+  findMatchingApprovedChannels,
+  parseArchiveAudioFiles,
+  sanitizeSearchQuery,
+  type SearchPlayableItem,
+} from "./search.ts";
 
 const MAX_FEED_BYTES = 512 * 1024;
+const MAX_ARCHIVE_META_BYTES = 1024 * 1024;
 const CACHE_TTL_SECONDS = 900; // 15 minutes
 const UPSTREAM_TIMEOUT_MS = 6000;
 
@@ -94,6 +103,67 @@ async function fetchChannelFeed(
   return parseYouTubeAtomFeed(xml, channel, perChannel);
 }
 
+async function fetchArchiveScholarAudio(
+  query: string,
+  limit: number
+): Promise<SearchPlayableItem[]> {
+  const searchRes = await fetch(buildArchiveSearchUrl(query, 5), {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "NoorCompanionScholarFeed/1.0",
+    },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
+  });
+  if (!searchRes.ok) {
+    await searchRes.body?.cancel();
+    throw new Error(`Archive.org Search returned ${searchRes.status}`);
+  }
+  const searchJson = JSON.parse(await readBoundedText(searchRes, MAX_FEED_BYTES)) as {
+    response?: {
+      docs?: Array<{ identifier?: unknown; title?: unknown; creator?: unknown }>;
+    };
+  };
+  const docs = Array.isArray(searchJson.response?.docs)
+    ? searchJson.response!.docs!.slice(0, 3)
+    : [];
+  if (docs.length === 0) return [];
+
+  const settled = await Promise.allSettled(
+    docs.map(async (doc) => {
+      const id = typeof doc.identifier === "string" ? doc.identifier.trim() : "";
+      if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) return [] as SearchPlayableItem[];
+      const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "NoorCompanionScholarFeed/1.0",
+        },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
+      });
+      if (!metaRes.ok) {
+        await metaRes.body?.cancel();
+        return [] as SearchPlayableItem[];
+      }
+      const metaText = await readBoundedText(metaRes, MAX_ARCHIVE_META_BYTES);
+      const itemTitle = typeof doc.title === "string" ? doc.title : id;
+      const itemCreator = Array.isArray(doc.creator)
+        ? doc.creator.filter((c): c is string => typeof c === "string").join(", ")
+        : typeof doc.creator === "string"
+        ? doc.creator
+        : "";
+      return parseArchiveAudioFiles(id, itemTitle, itemCreator, JSON.parse(metaText), 3);
+    })
+  );
+
+  const items: SearchPlayableItem[] = [];
+  for (const r of settled) {
+    if (r.status === "fulfilled") items.push(...r.value);
+    if (items.length >= limit) break;
+  }
+  return items.slice(0, limit);
+}
+
 function resolveScope(raw: string | null): FeedScope {
   if (raw === "nigeria" || raw === "global" || raw === "all") return raw;
   return "all";
@@ -134,6 +204,100 @@ const worker: ExportedHandler = {
         200,
         { "Cache-Control": `public, max-age=3600, s-maxage=3600` }
       );
+    }
+
+    if (url.pathname === "/search") {
+      const query = sanitizeSearchQuery(url.searchParams.get("q") || "");
+      if (query.length < 2) {
+        return jsonResponse(
+          { error: "Provide at least 2 characters in ?q= to search scholar media." },
+          400
+        );
+      }
+      const limit = clampInt(url.searchParams.get("limit"), 18, 1, 24);
+      const normalizedKeyUrl = new URL(url.origin + "/search");
+      normalizedKeyUrl.searchParams.set("q", query.toLowerCase());
+      normalizedKeyUrl.searchParams.set("limit", String(limit));
+      const searchCacheKey = new Request(normalizedKeyUrl.toString(), { method: "GET" });
+
+      const edgeCache = caches.default;
+      const cachedSearch = await edgeCache.match(searchCacheKey);
+      if (cachedSearch) {
+        const hitHeaders = new Headers(cachedSearch.headers);
+        hitHeaders.set("X-Noor-Cache", "HIT");
+        return new Response(cachedSearch.body, { status: cachedSearch.status, headers: hitHeaders });
+      }
+
+      const startedAt = Date.now();
+      const matchedChannels = findMatchingApprovedChannels(APPROVED_SCHOLAR_CHANNELS, query, 4);
+
+      const [ytResult, archiveResult] = await Promise.allSettled([
+        matchedChannels.length > 0
+          ? Promise.allSettled(matchedChannels.map((ch) => fetchChannelFeed(ch, 5))).then(
+              (settled) => {
+                const rawItems: ScholarFeedItem[] = [];
+                for (const s of settled) {
+                  if (s.status === "fulfilled") rawItems.push(...s.value);
+                }
+                rawItems.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
+                return filterYouTubeFeedMatches(rawItems, query, 8);
+              }
+            )
+          : Promise.resolve([] as SearchPlayableItem[]),
+        fetchArchiveScholarAudio(query, 8),
+      ]);
+
+      const ytItems = ytResult.status === "fulfilled" ? ytResult.value : [];
+      const archiveItems = archiveResult.status === "fulfilled" ? archiveResult.value : [];
+
+      const seenMediaKeys = new Set<string>();
+      const combined: SearchPlayableItem[] = [];
+      for (const item of [...ytItems, ...archiveItems]) {
+        const dedupeKey = item.youtubeId || item.audioUrl || item.id;
+        if (seenMediaKeys.has(dedupeKey)) continue;
+        seenMediaKeys.add(dedupeKey);
+        combined.push(item);
+        if (combined.length >= limit) break;
+      }
+
+      console.log(
+        JSON.stringify({
+          event: "scholar_media_search",
+          queryLength: query.length,
+          ytCount: ytItems.length,
+          archiveCount: archiveItems.length,
+          totalCount: combined.length,
+          sourcesOk: {
+            youtube: ytResult.status === "fulfilled",
+            archive: archiveResult.status === "fulfilled",
+          },
+          latencyMs: Date.now() - startedAt,
+        })
+      );
+
+      const allFailed =
+        ytResult.status === "rejected" && archiveResult.status === "rejected";
+
+      const searchPayload = {
+        query,
+        fetchedAt: new Date().toISOString(),
+        cacheTtlSeconds: CACHE_TTL_SECONDS,
+        count: combined.length,
+        sourcesStatus: {
+          youtube: ytResult.status === "fulfilled" ? "ok" : "error",
+          archive: archiveResult.status === "fulfilled" ? "ok" : "error",
+        },
+        items: combined,
+      };
+
+      const searchResponse = jsonResponse(searchPayload, allFailed ? 502 : 200, {
+        "Cache-Control": `public, max-age=${CACHE_TTL_SECONDS}, s-maxage=${CACHE_TTL_SECONDS}`,
+        "X-Noor-Cache": "MISS",
+      });
+      if (searchResponse.status === 200) {
+        ctx.waitUntil(edgeCache.put(searchCacheKey, searchResponse.clone()));
+      }
+      return searchResponse;
     }
 
     if (url.pathname !== "/feeds" && url.pathname !== "/") {

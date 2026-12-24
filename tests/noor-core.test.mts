@@ -127,13 +127,22 @@ import {
 import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
 import {
   sanitizeLiveFeedItems,
+  parseItunesPodcastSearchResults,
+  sanitizeSearchPlayableItems,
   toMediaItemFromLiveFeed,
+  toMediaItemFromSearchResult,
 } from "@/utils/scholarFeeds";
 import {
   parseYouTubeAtomFeed,
   decodeXmlEntities,
 } from "../workers/scholar-feeds/src/rss";
 import { APPROVED_SCHOLAR_CHANNELS } from "../workers/scholar-feeds/src/channels";
+import {
+  buildArchiveSearchUrl,
+  filterYouTubeFeedMatches,
+  parseArchiveAudioFiles,
+  sanitizeSearchQuery,
+} from "../workers/scholar-feeds/src/search";
 import {
   clampSleepMinutes,
   computeFadeVolume,
@@ -1219,5 +1228,101 @@ describe("Adhan Alert Modes", () => {
     assert.ok(serviceSrc.includes("AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE"));
     assert.ok(serviceSrc.includes("RINGER_MODE_NORMAL"));
     assert.ok(serviceSrc.includes("STOP_FOREGROUND_DETACH"));
+  });
+});
+
+describe("Playable Scholar Media Search", () => {
+  it("sanitizes search queries, builds scoped Archive URLs, and matches official YouTube channels", () => {
+    assert.equal(sanitizeSearchQuery("  Sheikh\n  Sani   Umar  "), "Sheikh Sani Umar");
+    const archiveUrl = buildArchiveSearchUrl("Assim Al-Hakeem", 5);
+    assert.match(archiveUrl, /^https:\/\/archive\.org\/advancedsearch\.php\?/);
+    assert.ok(decodeURIComponent(archiveUrl).includes("mediatype:audio"));
+
+    const channel = APPROVED_SCHOLAR_CHANNELS[0];
+    const sampleFeed = parseYouTubeAtomFeed(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+        <entry>
+          <yt:videoId>JkTxyXKJirw</yt:videoId>
+          <title>Tafsir Lesson 43</title>
+          <author><name>${channel.label}</name></author>
+          <published>2026-12-23T10:00:00+00:00</published>
+        </entry>
+      </feed>`,
+      channel,
+      2
+    );
+    const ytMatches = filterYouTubeFeedMatches(sampleFeed, "Sani Umar", 4);
+    assert.equal(ytMatches.length, 1);
+    assert.equal(ytMatches[0].kind, "youtube");
+    assert.equal(ytMatches[0].youtubeId, "JkTxyXKJirw");
+
+    const archiveItems = parseArchiveAudioFiles(
+      "assim-al-hakeem",
+      "Assim Al-Hakeem",
+      "enDawah",
+      {
+        metadata: { publicdate: "2024-01-10T00:00:00Z" },
+        files: [
+          { name: "assim-al-hakeem-about-patience.mp3", length: "600", size: "3000000" },
+          { name: "notes.txt", size: "1200" },
+        ],
+      },
+      2
+    );
+    assert.equal(archiveItems.length, 1);
+    assert.equal(archiveItems[0].kind, "archive");
+    assert.equal(archiveItems[0].duration, "10m");
+    assert.equal(
+      archiveItems[0].audioUrl,
+      "https://archive.org/download/assim-al-hakeem/assim-al-hakeem-about-patience.mp3"
+    );
+  });
+
+  it("filters Apple Podcasts episodes to HTTPS Islamic scholar audio and sanitizes playable items", () => {
+    const parsed = parseItunesPodcastSearchResults(
+      {
+        results: [
+          {
+            trackId: 101,
+            collectionName: "Tafsirin Mako Mako | Prof. Sani Umar",
+            trackName: "229 | Suratul Baqara",
+            genres: ["Islam"],
+            trackTimeMillis: 3133000,
+            releaseDate: "2026-12-23T06:29:13Z",
+            episodeUrl: "https://podcasts.example.com/tafsir-229.mp3",
+          },
+          {
+            trackId: 102,
+            collectionName: "Random Pop Music Podcast",
+            trackName: "Sani remix official audio",
+            genres: ["Music"],
+            episodeUrl: "https://music.example.com/track.mp3",
+          },
+          {
+            trackId: 103,
+            collectionName: "Islamic Talk",
+            trackName: "Sani insecure HTTP stream",
+            genres: ["Islam"],
+            episodeUrl: "http://insecure.example.com/talk.mp3",
+          },
+        ],
+      },
+      "Sani Umar",
+      5
+    );
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].kind, "podcast");
+    assert.equal(parsed[0].duration, "52m");
+
+    const cleaned = sanitizeSearchPlayableItems([
+      ...parsed,
+      { id: "bad", kind: "podcast", title: "Bad", audioUrl: "javascript:alert(1)" },
+    ]);
+    assert.equal(cleaned.length, 1);
+
+    const saved = toMediaItemFromSearchResult(cleaned[0], true);
+    assert.equal(saved.isCustom, true);
+    assert.equal(saved.audioUrl, "https://podcasts.example.com/tafsir-229.mp3");
   });
 });

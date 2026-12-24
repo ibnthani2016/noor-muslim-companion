@@ -147,3 +147,446 @@ export function saveCachedScholarFeeds(cache: LiveScholarFeedCache): void {
     // Ignore storage quota failures
   }
 }
+
+export type SearchMediaKind = "youtube" | "podcast" | "archive";
+
+export interface SearchPlayableMediaItem {
+  id: string;
+  kind: SearchMediaKind;
+  title: string;
+  speaker: string;
+  sourceLabel: string;
+  duration: string;
+  published: string;
+  youtubeId?: string;
+  audioUrl?: string;
+  thumbnailUrl: string;
+  watchUrl: string;
+  description: string;
+  category: "tafseer" | "lectures" | "kids";
+}
+
+export interface ScholarSearchSourcesStatus {
+  youtube: "ok" | "error";
+  podcasts: "ok" | "error";
+  archive: "ok" | "error";
+}
+
+export interface ScholarSearchResponse {
+  query: string;
+  fetchedAt: number;
+  items: SearchPlayableMediaItem[];
+  sourcesStatus: ScholarSearchSourcesStatus;
+}
+
+const VALID_HTTPS_PREFIX = "https://";
+
+function isSafeHttps(url: unknown): url is string {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith(VALID_HTTPS_PREFIX)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeSearchPlayableItems(raw: unknown): SearchPlayableMediaItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SearchPlayableMediaItem[] = [];
+  const seen = new Set<string>();
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    if (!title) continue;
+    const kind: SearchMediaKind =
+      rec.kind === "youtube" || rec.kind === "podcast" || rec.kind === "archive"
+        ? rec.kind
+        : "podcast";
+    const youtubeId =
+      typeof rec.youtubeId === "string" && VALID_YT_ID.test(rec.youtubeId.trim())
+        ? rec.youtubeId.trim()
+        : undefined;
+    const audioUrl = isSafeHttps(rec.audioUrl) ? rec.audioUrl.trim() : undefined;
+    if (kind === "youtube" && !youtubeId) continue;
+    if (kind !== "youtube" && !audioUrl) continue;
+
+    const dedupeKey = youtubeId || audioUrl || "";
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const category: "tafseer" | "lectures" | "kids" =
+      rec.category === "tafseer" || rec.category === "kids" ? rec.category : "lectures";
+    const watchUrl = isSafeHttps(rec.watchUrl)
+      ? rec.watchUrl.trim()
+      : youtubeId
+      ? `https://www.youtube.com/watch?v=${youtubeId}`
+      : audioUrl || "";
+
+    out.push({
+      id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `srch-${seen.size}`,
+      kind,
+      title,
+      speaker: typeof rec.speaker === "string" && rec.speaker.trim() ? rec.speaker.trim() : "Sunni Scholar",
+      sourceLabel:
+        typeof rec.sourceLabel === "string" && rec.sourceLabel.trim()
+          ? rec.sourceLabel.trim()
+          : kind === "youtube"
+          ? "YouTube Official"
+          : kind === "archive"
+          ? "Archive MP3"
+          : "Podcast MP3",
+      duration: typeof rec.duration === "string" && rec.duration.trim() ? rec.duration.trim() : "Audio",
+      published: typeof rec.published === "string" ? rec.published.trim() : "",
+      youtubeId,
+      audioUrl,
+      thumbnailUrl: isSafeHttps(rec.thumbnailUrl)
+        ? rec.thumbnailUrl.trim()
+        : youtubeId
+        ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`
+        : "",
+      watchUrl,
+      description:
+        typeof rec.description === "string" && rec.description.trim()
+          ? rec.description.trim()
+          : "Playable scholar lecture discovered via Noor search.",
+      category,
+    });
+  }
+  return out;
+}
+
+export function toMediaItemFromSearchResult(
+  entry: SearchPlayableMediaItem,
+  markCustom: boolean = false
+): MediaItem {
+  const safeCategory: Exclude<MediaCategory, "all"> =
+    entry.category === "tafseer" || entry.category === "kids" ? entry.category : "lectures";
+  return {
+    id: markCustom ? `custom-srch-${Date.now()}-${entry.id}` : entry.id,
+    title: entry.title,
+    speakerOrArtist: entry.speaker,
+    category: safeCategory,
+    duration: entry.duration,
+    youtubeId: entry.youtubeId,
+    audioUrl: entry.audioUrl,
+    thumbnailUrl: entry.thumbnailUrl,
+    description: entry.description,
+    seriesName:
+      entry.kind === "youtube"
+        ? "Official YouTube Search"
+        : entry.kind === "archive"
+        ? "Internet Archive Audio"
+        : "Islamic Podcast Audio",
+    isCustom: markCustom || undefined,
+  };
+}
+
+const sessionSearchCache = new Map<string, ScholarSearchResponse>();
+
+const SCHOLAR_STOP_WORDS = new Set([
+  "sheikh",
+  "shaikh",
+  "shaykh",
+  "prof",
+  "professor",
+  "dr",
+  "doctor",
+  "imam",
+  "mufti",
+  "ustadh",
+  "ustaz",
+  "mallam",
+  "malam",
+  "alhaji",
+  "al",
+  "bin",
+  "ibn",
+  "abu",
+  "umm",
+  "tv",
+  "official",
+  "lecture",
+  "lectures",
+  "archive",
+  "and",
+  "the",
+  "of",
+  "for",
+  "da",
+]);
+
+const ISLAMIC_PODCAST_KEYWORDS = [
+  "islam",
+  "islamic",
+  "muslim",
+  "quran",
+  "qur'an",
+  "quraan",
+  "tafsir",
+  "tafsirin",
+  "tafseer",
+  "hadith",
+  "hadeeth",
+  "sunnah",
+  "sunna",
+  "surah",
+  "sura",
+  "fiqh",
+  "aqeedah",
+  "aqidah",
+  "tawheed",
+  "tawhid",
+  "khutbah",
+  "khutba",
+  "jummah",
+  "jumuah",
+  "waazi",
+  "wa'azi",
+  "dawah",
+  "da'wah",
+  "da'awah",
+  "masjid",
+  "mosque",
+  "ramadan",
+  "seerah",
+  "sirah",
+  "salah",
+  "salat",
+  "zakat",
+  "hajj",
+  "hisnul",
+  "adhkar",
+  "dua",
+  "allah",
+  "prophet",
+  "muhammad",
+  "sahaba",
+  "fatawa",
+  "fatwa",
+  "fatawowin",
+  "salaf",
+  "sheikh",
+  "shaikh",
+  "shaykh",
+  "mufti",
+  "imam",
+  "ustadh",
+  "ustaz",
+  "mallam",
+  "malaman",
+  "karatu",
+  "karatun",
+  "karatukan",
+  "halal",
+  "الدعوة",
+  "الإسلامية",
+  "تفسير",
+  "حديث",
+  "سنة",
+  "القرآن",
+  "خطبة",
+  "محاضرة",
+];
+
+const BLOCKED_PODCAST_NOISE = [
+  "music video",
+  "official audio",
+  "lyrics",
+  "instrumental",
+  "rapper",
+  "hip hop",
+  "afrobeat",
+  "remix",
+];
+
+function extractScholarTokens(query: string): string[] {
+  const cleaned = query
+    .toLowerCase()
+    .replace(/['’`\-_./()]+/g, " ")
+    .replace(/[^a-z0-9\u0600-\u06ff\s]/gi, " ")
+    .trim();
+  const raw = cleaned.split(/\s+/).filter((t) => t.length >= 2);
+  const meaningful = raw.filter((t) => !SCHOLAR_STOP_WORDS.has(t) && t.length >= 3);
+  return Array.from(new Set(meaningful.length > 0 ? meaningful : raw));
+}
+
+function formatMsDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "Audio";
+  const totalSec = Math.round(ms / 1000);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, "0")}m`;
+  if (mins > 0) return `${mins}m`;
+  return `${totalSec}s`;
+}
+
+export function parseItunesPodcastSearchResults(
+  rawJson: unknown,
+  query: string,
+  limit: number = 10
+): SearchPlayableMediaItem[] {
+  if (!rawJson || typeof rawJson !== "object") return [];
+  const results = (rawJson as { results?: unknown }).results;
+  if (!Array.isArray(results)) return [];
+
+  const tokens = extractScholarTokens(query);
+  const out: SearchPlayableMediaItem[] = [];
+  const seen = new Set<string>();
+
+  for (const row of results) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const episodeUrl = typeof rec.episodeUrl === "string" ? rec.episodeUrl.trim() : "";
+    if (!isSafeHttps(episodeUrl) || seen.has(episodeUrl)) continue;
+
+    const title = typeof rec.trackName === "string" ? rec.trackName.trim() : "";
+    const collection = typeof rec.collectionName === "string" ? rec.collectionName.trim() : "";
+    const artist = typeof rec.artistName === "string" ? rec.artistName.trim() : "";
+    const description =
+      typeof rec.description === "string"
+        ? rec.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 260)
+        : "";
+    if (!title) continue;
+
+    const genresRaw = Array.isArray(rec.genres) ? rec.genres : [];
+    const genres = genresRaw
+      .map((g) =>
+        typeof g === "string"
+          ? g
+          : g && typeof g === "object" && "name" in g
+          ? String((g as { name?: unknown }).name || "")
+          : ""
+      )
+      .filter(Boolean);
+
+    const lowerAll = `${collection} ${artist} ${title} ${description}`.toLowerCase();
+    if (BLOCKED_PODCAST_NOISE.some((n) => lowerAll.includes(n))) continue;
+    const isIslamic =
+      genres.some((g) => /islam|religion|spirituality/i.test(g)) ||
+      ISLAMIC_PODCAST_KEYWORDS.some((kw) => lowerAll.includes(kw));
+    if (!isIslamic) continue;
+
+    const lowerHead = `${collection} ${artist} ${title}`.toLowerCase().replace(/['’`\-_./()]+/g, " ");
+    if (tokens.length > 0 && !tokens.some((t) => lowerHead.includes(t))) continue;
+
+    seen.add(episodeUrl);
+    const ms = typeof rec.trackTimeMillis === "number" ? rec.trackTimeMillis : 0;
+    const thumbRaw =
+      typeof rec.artworkUrl600 === "string"
+        ? rec.artworkUrl600
+        : typeof rec.artworkUrl160 === "string"
+        ? rec.artworkUrl160
+        : "";
+    const category: "tafseer" | "lectures" | "kids" = /tafsir|tafseer|surah/i.test(
+      `${collection} ${title}`
+    )
+      ? "tafseer"
+      : /kids|children|cartoon/i.test(`${collection} ${title}`)
+      ? "kids"
+      : "lectures";
+
+    out.push({
+      id: `pod-${typeof rec.trackId === "number" || typeof rec.trackId === "string" ? rec.trackId : seen.size}`,
+      kind: "podcast",
+      title,
+      speaker: collection || artist || "Islamic Podcast",
+      sourceLabel: "Podcast MP3",
+      duration: formatMsDuration(ms),
+      published: typeof rec.releaseDate === "string" ? rec.releaseDate : "",
+      audioUrl: episodeUrl,
+      thumbnailUrl: isSafeHttps(thumbRaw) ? thumbRaw : "",
+      watchUrl: isSafeHttps(rec.trackViewUrl) ? rec.trackViewUrl.trim() : episodeUrl,
+      description:
+        description ||
+        `Direct podcast audio from ${collection || "Apple Podcasts index"}. Supports locked-screen playback and offline download.`,
+      category,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+async function fetchItunesPodcastsDirect(
+  query: string,
+  limit: number = 8
+): Promise<SearchPlayableMediaItem[]> {
+  const res = await fetch(
+    `https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=16&term=${encodeURIComponent(
+      query
+    )}`,
+    { signal: AbortSignal.timeout(8000) }
+  );
+  if (!res.ok) throw new Error(`iTunes HTTP ${res.status}`);
+  const data = await res.json();
+  return parseItunesPodcastSearchResults(data, query, limit);
+}
+
+export async function searchPlayableScholarMedia(
+  rawQuery: string,
+  limit: number = 18
+): Promise<ScholarSearchResponse> {
+  const query = rawQuery.trim();
+  const key = `${query.toLowerCase()}::${limit}`;
+  const cached = sessionSearchCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < LIVE_SCHOLAR_FEEDS_TTL_MS) {
+    return cached;
+  }
+
+  // Run Worker (YouTube Official RSS + Archive.org MP3) and Apple Podcasts CORS API in parallel
+  const [workerRes, podcastRes] = await Promise.allSettled([
+    fetch(
+      `${LIVE_SCHOLAR_FEEDS_ENDPOINT}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+      { signal: AbortSignal.timeout(12000) }
+    ).then(async (res) => {
+      if (!res.ok) throw new Error(`Worker HTTP ${res.status}`);
+      return (await res.json()) as {
+        items?: unknown;
+        sourcesStatus?: Partial<ScholarSearchSourcesStatus>;
+      };
+    }),
+    fetchItunesPodcastsDirect(query, 8),
+  ]);
+
+  if (workerRes.status === "rejected" && podcastRes.status === "rejected") {
+    throw new Error("All scholar media search sources failed.");
+  }
+
+  const workerItems =
+    workerRes.status === "fulfilled" ? sanitizeSearchPlayableItems(workerRes.value.items) : [];
+  const ytItems = workerItems.filter((i) => i.kind === "youtube");
+  const archiveItems = workerItems.filter((i) => i.kind === "archive");
+  const podcastItems = podcastRes.status === "fulfilled" ? podcastRes.value : [];
+
+  const merged: SearchPlayableMediaItem[] = [];
+  const seen = new Set<string>();
+  for (const item of [...ytItems, ...podcastItems, ...archiveItems]) {
+    const dedupeKey = item.youtubeId || item.audioUrl || item.id;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    merged.push(item);
+    if (merged.length >= limit) break;
+  }
+
+  const payload: ScholarSearchResponse = {
+    query,
+    fetchedAt: Date.now(),
+    items: merged,
+    sourcesStatus: {
+      youtube:
+        workerRes.status === "fulfilled" && workerRes.value.sourcesStatus?.youtube !== "error"
+          ? "ok"
+          : "error",
+      podcasts: podcastRes.status === "fulfilled" ? "ok" : "error",
+      archive:
+        workerRes.status === "fulfilled" && workerRes.value.sourcesStatus?.archive !== "error"
+          ? "ok"
+          : "error",
+    },
+  };
+  sessionSearchCache.set(key, payload);
+  return payload;
+}

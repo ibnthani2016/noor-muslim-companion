@@ -36,6 +36,13 @@ import {
 import { RECITERS, SURAH_LIST, getSurahAudioUrl } from "@/data/quranData";
 import { MediaQuranLibrary } from "@/components/MediaQuranLibrary";
 import { LiveScholarFeeds } from "@/components/LiveScholarFeeds";
+import { ScholarSearchResults } from "@/components/ScholarSearchResults";
+import {
+  ScholarSearchSourcesStatus,
+  SearchPlayableMediaItem,
+  searchPlayableScholarMedia,
+  toMediaItemFromSearchResult,
+} from "@/utils/scholarFeeds";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import { useSleepTimer } from "@/hooks/useSleepTimer";
@@ -138,6 +145,15 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const juz30CancelRef = useRef<boolean>(false);
   const lecturesGridRef = useRef<HTMLDivElement | null>(null);
   const unifiedAudioRef = useRef<HTMLDivElement | null>(null);
+  const playableResultsRef = useRef<HTMLDivElement | null>(null);
+
+  // Live playable scholar media search state (YouTube RSS + Podcasts + Archive.org MP3)
+  const [playableSearchQuery, setPlayableSearchQuery] = useState<string>("");
+  const [playableResults, setPlayableResults] = useState<SearchPlayableMediaItem[]>([]);
+  const [isSearchingPlayable, setIsSearchingPlayable] = useState<boolean>(false);
+  const [playableError, setPlayableError] = useState<string>("");
+  const [playableSourcesStatus, setPlayableSourcesStatus] =
+    useState<ScholarSearchSourcesStatus | null>(null);
 
   const handleChangeReciterId = (reciterId: string) => {
     setSelectedReciterId(reciterId);
@@ -170,6 +186,78 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
     pushRecentlyPlayed(item.id, "video");
     setSelectedMedia(item);
   };
+
+  const runPlayableScholarSearch = useCallback(async (rawQuery: string) => {
+    const clean = rawQuery.trim();
+    if (clean.length < 2) {
+      showToast("Enter at least 2 letters to search playable scholar lectures.", "info");
+      return;
+    }
+    setPlayableSearchQuery(clean);
+    setPlayableError("");
+    setIsSearchingPlayable(true);
+    setTimeout(() => {
+      playableResultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setIsSearchingPlayable(false);
+      setPlayableResults([]);
+      setPlayableSourcesStatus(null);
+      setPlayableError("You are offline. Connect to search new playable scholar lectures.");
+      return;
+    }
+
+    try {
+      const res = await searchPlayableScholarMedia(clean, 18);
+      setPlayableResults(res.items);
+      setPlayableSourcesStatus(res.sourcesStatus);
+    } catch {
+      setPlayableResults([]);
+      setPlayableSourcesStatus(null);
+      setPlayableError("Could not reach the scholar media search service right now. Try again shortly.");
+    } finally {
+      setIsSearchingPlayable(false);
+    }
+  }, []);
+
+  const clearPlayableScholarSearch = useCallback(() => {
+    setPlayableSearchQuery("");
+    setPlayableResults([]);
+    setPlayableError("");
+    setPlayableSourcesStatus(null);
+    setIsSearchingPlayable(false);
+  }, []);
+
+  const handleSaveDiscoveredMedia = useCallback(
+    (entry: SearchPlayableMediaItem) => {
+      const newKey = entry.youtubeId || entry.audioUrl || entry.id;
+      const alreadySaved = customMedia.some(
+        (m) => (m.youtubeId || m.audioUrl || m.id) === newKey
+      );
+      if (alreadySaved) {
+        showToast("Already saved in My Library.", "info");
+        return;
+      }
+      const savedItem = toMediaItemFromSearchResult(entry, true);
+      const updated = [savedItem, ...customMedia];
+      setCustomMedia(updated);
+      if (typeof window !== "undefined") {
+        localStorage.setItem(CUSTOM_MEDIA_KEY, JSON.stringify(updated));
+      }
+      showToast(`Saved "${entry.title}" to My Library.`, "success");
+    },
+    [customMedia]
+  );
+
+  const savedMediaKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of customMedia) {
+      const k = item.youtubeId || item.audioUrl || item.id;
+      if (k) keys.add(k);
+    }
+    return keys;
+  }, [customMedia]);
 
   useEffect(() => {
     const audioEl = radioAudioRef.current;
@@ -824,6 +912,12 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchQuery.trim().length >= 2) {
+                  e.preventDefault();
+                  void runPlayableScholarSearch(searchQuery);
+                }
+              }}
               placeholder="Search lectures, surahs, radio, or scholars..."
               aria-label="Search lectures, Quran surahs, radio, and scholars"
               className="w-full bg-slate-950/80 border border-white/[0.08] rounded-2xl pl-10 pr-9 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
@@ -918,6 +1012,19 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void runPlayableScholarSearch(searchQuery.trim() || activeSpeakerFilter)}
+                  disabled={isSearchingPlayable}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[11px] text-white font-bold shadow transition disabled:opacity-60"
+                >
+                  {isSearchingPlayable ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Play className="w-3 h-3 fill-white shrink-0" />
+                  )}
+                  <span>Find Playable Lectures</span>
+                </button>
                 {scopedPlatformLinks.map((link) => (
                   <a
                     key={link.id}
@@ -932,11 +1039,27 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                 ))}
               </div>
               <p className="text-[10px] text-slate-400 leading-snug">
-                Scoped to {activeSpeakerFilter || (scholarScope === "nigeria" ? "popular Nigerian Sunni scholars" : scholarScope === "global" ? "popular global Sunni scholars" : "Nigerian & global Sunni scholars")}. Links open directly on each platform (no free keyless search API exists for YouTube, Facebook, or TikTok).
+                Tap <strong>Find Playable Lectures</strong> (or press Enter) to load videos and MP3s playable inside Noor for {activeSpeakerFilter || (scholarScope === "nigeria" ? "Nigerian Sunni scholars" : scholarScope === "global" ? "global Sunni scholars" : "Sunni scholars")}. Platform links stay below as backup.
               </p>
             </div>
           )}
         </div>
+      </div>
+
+      {/* Live Playable Scholar Media Results (YouTube Official + Podcasts MP3 + Archive MP3) */}
+      <div ref={playableResultsRef}>
+        <ScholarSearchResults
+          activeQuery={playableSearchQuery}
+          items={playableResults}
+          isLoading={isSearchingPlayable}
+          errorMsg={playableError}
+          sourcesStatus={playableSourcesStatus}
+          savedMediaKeys={savedMediaKeys}
+          onPlayItem={openVideoMedia}
+          onSaveItem={handleSaveDiscoveredMedia}
+          onRetry={() => void runPlayableScholarSearch(playableSearchQuery)}
+          onClear={clearPlayableScholarSearch}
+        />
       </div>
 
       {/* Unified Quick Results (Surahs, Direct Radio, and Reciters matching top search) */}
@@ -1327,7 +1450,15 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                 <button
                   key={spk.id}
                   type="button"
-                  onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
+                  onClick={() => {
+                    if (active) {
+                      setActiveSpeakerFilter("");
+                      clearPlayableScholarSearch();
+                    } else {
+                      setActiveSpeakerFilter(spk.query);
+                      void runPlayableScholarSearch(spk.query || spk.name);
+                    }
+                  }}
                   className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
                     active
                       ? "bg-emerald-700/80 border-emerald-400 text-white"
@@ -1367,7 +1498,15 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                 <button
                   key={spk.id}
                   type="button"
-                  onClick={() => setActiveSpeakerFilter(active ? "" : spk.query)}
+                  onClick={() => {
+                    if (active) {
+                      setActiveSpeakerFilter("");
+                      clearPlayableScholarSearch();
+                    } else {
+                      setActiveSpeakerFilter(spk.query);
+                      void runPlayableScholarSearch(spk.query || spk.name);
+                    }
+                  }}
                   className={`shrink-0 px-3 py-1.5 rounded-2xl border flex items-center gap-2 text-left transition active:scale-95 ${
                     active
                       ? "bg-emerald-700/80 border-emerald-400 text-white"
@@ -1874,6 +2013,10 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           onChangeSelectedIds={handleChangeSelectedScholars}
           onAddCustomScholar={handleAddCustomScholar}
           onRemoveCustomScholar={handleRemoveCustomScholar}
+          onFindPlayableMedia={(q) => {
+            setActiveSpeakerFilter(q);
+            void runPlayableScholarSearch(q);
+          }}
           onClose={() => setIsScholarPickerOpen(false)}
         />
       )}
@@ -1885,6 +2028,9 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           aria-modal="true"
           aria-label={selectedMedia.title}
           onClick={() => {
+            if (selectedMedia.audioUrl && !isRadioPlaying) {
+              stopBackgroundAudio("media");
+            }
             setSelectedMedia(null);
             setIsAudioOnlyMode(false);
           }}
@@ -1933,6 +2079,9 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
                 <button
                   onClick={() => {
+                    if (selectedMedia.audioUrl && !isRadioPlaying) {
+                      stopBackgroundAudio("media");
+                    }
                     setSelectedMedia(null);
                     setIsAudioOnlyMode(false);
                   }}
@@ -1985,6 +2134,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                     </div>
                     <audio
                       controls
+                      autoPlay
                       src={modalOfflineAudioUrl || selectedMedia.audioUrl}
                       onPlay={() =>
                         startBackgroundAudio(
