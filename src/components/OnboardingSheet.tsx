@@ -40,7 +40,9 @@ export const OnboardingSheet: React.FC<OnboardingSheetProps> = ({
   // Sync country picker automatically if device GPS resolves a country in the directory
   useEffect(() => {
     if (location.country && COUNTRY_DIRECTORY.some((c) => c.country === location.country)) {
-      setSelectedCountry(location.country);
+      const nextCountry = location.country;
+      const timerId = setTimeout(() => setSelectedCountry(nextCountry), 0);
+      return () => clearTimeout(timerId);
     }
   }, [location.country]);
 

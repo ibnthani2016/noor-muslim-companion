@@ -25,6 +25,7 @@ interface ScholarSearchResultsProps {
   activeQuery: string;
   items: SearchPlayableMediaItem[];
   isLoading: boolean;
+  loadingStage?: string;
   errorMsg: string;
   sourcesStatus: ScholarSearchSourcesStatus | null;
   savedMediaKeys: Set<string>;
@@ -39,6 +40,7 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
   activeQuery,
   items,
   isLoading,
+  loadingStage,
   errorMsg,
   sourcesStatus,
   savedMediaKeys,
@@ -120,10 +122,25 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
         </div>
       )}
 
-      {isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-300">
-          <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-          <span>Finding playable lectures for {activeQuery}...</span>
+      {isLoading && items.length > 0 && (
+        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 flex items-center gap-2 text-[11px] text-emerald-200">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+          <span>{loadingStage || "Checking remaining scholar media sources..."}</span>
+        </div>
+      )}
+
+      {isLoading && items.length === 0 ? (
+        <div className="py-7 flex flex-col items-center justify-center gap-3 text-xs text-slate-300">
+          <div className="flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+            <span>{loadingStage || `Finding playable lectures for ${activeQuery}...`}</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-slate-400">
+            <span className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-800">Apple Podcasts MP3</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-800">YouTube Official RSS</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-800">Archive MP3 / MP4</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-800">Dailymotion</span>
+          </div>
         </div>
       ) : items.length === 0 ? (
         <div className="py-6 text-center space-y-2 text-xs text-slate-400">

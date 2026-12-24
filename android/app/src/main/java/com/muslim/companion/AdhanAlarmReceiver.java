@@ -12,11 +12,17 @@ import androidx.core.content.ContextCompat;
  */
 public class AdhanAlarmReceiver extends BroadcastReceiver {
     public static final String ACTION_FIRE_ADHAN = "com.muslim.companion.action.FIRE_ADHAN";
+    public static final String ACTION_STOP_ADHAN = "com.muslim.companion.action.STOP_ADHAN_BROADCAST";
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
+
+        if (ACTION_STOP_ADHAN.equals(action)) {
+            AdhanAlarmService.requestStop(context);
+            return;
+        }
 
         if (ACTION_FIRE_ADHAN.equals(action)) {
             Intent svc = new Intent(context, AdhanAlarmService.class);

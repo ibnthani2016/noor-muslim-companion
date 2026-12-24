@@ -20,8 +20,10 @@ import {
 
 const MAX_FEED_BYTES = 512 * 1024;
 const MAX_ARCHIVE_META_BYTES = 1024 * 1024;
-const CACHE_TTL_SECONDS = 900; // 15 minutes
-const UPSTREAM_TIMEOUT_MS = 6000;
+const CACHE_TTL_SECONDS = 1800; // 30 minutes
+const UPSTREAM_TIMEOUT_MS = 3800;
+const ARCHIVE_SEARCH_TIMEOUT_MS = 2800;
+const ARCHIVE_META_TIMEOUT_MS = 2400;
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -110,12 +112,12 @@ async function fetchArchiveScholarAudio(
   query: string,
   limit: number
 ): Promise<SearchPlayableItem[]> {
-  const searchRes = await fetch(buildArchiveSearchUrl(query, 5), {
+  const searchRes = await fetch(buildArchiveSearchUrl(query, 4), {
     headers: {
       Accept: "application/json",
       "User-Agent": "NoorCompanionScholarFeed/1.0",
     },
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    signal: AbortSignal.timeout(ARCHIVE_SEARCH_TIMEOUT_MS),
     cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
   });
   if (!searchRes.ok) {
@@ -128,7 +130,7 @@ async function fetchArchiveScholarAudio(
     };
   };
   const docs = Array.isArray(searchJson.response?.docs)
-    ? searchJson.response!.docs!.slice(0, 3)
+    ? searchJson.response!.docs!.slice(0, 2)
     : [];
   if (docs.length === 0) return [];
 
@@ -141,7 +143,7 @@ async function fetchArchiveScholarAudio(
           Accept: "application/json",
           "User-Agent": "NoorCompanionScholarFeed/1.0",
         },
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(ARCHIVE_META_TIMEOUT_MS),
         cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
       });
       if (!metaRes.ok) {
@@ -171,12 +173,12 @@ async function fetchArchiveScholarVideo(
   query: string,
   limit: number
 ): Promise<SearchPlayableItem[]> {
-  const searchRes = await fetch(buildArchiveVideoSearchUrl(query, 4), {
+  const searchRes = await fetch(buildArchiveVideoSearchUrl(query, 3), {
     headers: {
       Accept: "application/json",
       "User-Agent": "NoorCompanionScholarFeed/1.0",
     },
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    signal: AbortSignal.timeout(ARCHIVE_SEARCH_TIMEOUT_MS),
     cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
   });
   if (!searchRes.ok) {
@@ -202,7 +204,7 @@ async function fetchArchiveScholarVideo(
           Accept: "application/json",
           "User-Agent": "NoorCompanionScholarFeed/1.0",
         },
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(ARCHIVE_META_TIMEOUT_MS),
         cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
       });
       if (!metaRes.ok) {

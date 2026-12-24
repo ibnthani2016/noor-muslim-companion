@@ -1,17 +1,35 @@
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import type { AdhanAlertMode, AthanVoiceId, PrayerTimeItem } from "@/types";
+import type {
+  AdhanAlertMode,
+  AdhkarAlertMode,
+  AthanVoiceId,
+  MorningAdhkarAlertMode,
+  PrayerTimeItem,
+} from "@/types";
 import {
   ADHAN_ALERT_MODES,
+  ADHKAR_ALERT_MODES,
   DEDICATED_FAJR_ATHAN,
   getAthanVoiceMeta,
   getEffectiveAdhanMode,
+  MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
+  normalizeAdhkarAlertMode,
+  normalizeMorningAdhkarMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
 
-export { ADHAN_ALERT_MODES, getEffectiveAdhanMode, normalizeAdhanMode };
-export type { AdhanModeOption } from "@/utils/athanAudio";
+export {
+  ADHAN_ALERT_MODES,
+  ADHKAR_ALERT_MODES,
+  getEffectiveAdhanMode,
+  MORNING_ADHKAR_ALERT_MODES,
+  normalizeAdhanMode,
+  normalizeAdhkarAlertMode,
+  normalizeMorningAdhkarMode,
+};
+export type { AdhanModeOption, MorningAdhkarModeOption } from "@/utils/athanAudio";
 
 export interface AndroidAlarmVolumeStatus {
   ok: boolean;
@@ -19,6 +37,18 @@ export interface AndroidAlarmVolumeStatus {
   alarmMaxVolume: number;
   alarmPercent: number;
   canScheduleExactAlarms: boolean;
+}
+
+export interface NativeAdhanPlaybackStatus {
+  isPlaying: boolean;
+  title: string;
+  mode: string;
+  voice?: string;
+}
+
+interface NativeSpeechResult {
+  completed: boolean;
+  reason?: string;
 }
 
 interface NoorAdhanNativePlugin {
@@ -41,10 +71,64 @@ interface NoorAdhanNativePlugin {
     mode: "interruptible" | "uninterruptible";
   }): Promise<AndroidAlarmVolumeStatus>;
   stopAdhan(): Promise<void>;
+  speakText(options: {
+    arabic: string;
+    fallbackText: string;
+    rate?: number;
+  }): Promise<NativeSpeechResult>;
+  stopSpeech(): Promise<void>;
+  getPlaybackStatus(): Promise<NativeAdhanPlaybackStatus>;
   getAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus>;
 }
 
 const NoorAdhan = registerPlugin<NoorAdhanNativePlugin>("NoorAdhan");
+
+const WEB_MORNING_ADHKAR_PASSAGES: { arabic: string; fallbackText: string }[] = [
+  {
+    arabic: "أَذْكَارُ الصَّبَاحِ. بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ.",
+    fallbackText: "Morning Adhkar. Bismillahir Rahmanir Raheem.",
+  },
+  {
+    arabic:
+      "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ، لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ، لَهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ.",
+    fallbackText:
+      "Ayat al-Kursi. Allahu la ilaha illa Huwa, Al-Hayyul Qayyum. Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence.",
+  },
+  {
+    arabic:
+      "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ.",
+    fallbackText:
+      "Asbahna wa asbahal mulku lillah, wal hamdu lillah. We have entered the morning and the dominion belongs to Allah.",
+  },
+  {
+    arabic: "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ.",
+    fallbackText: "Subhanallahi wa bihamdih. Glory be to Allah and all praise is due to Him.",
+  },
+];
+
+const WEB_EVENING_ADHKAR_PASSAGES: { arabic: string; fallbackText: string }[] = [
+  {
+    arabic: "أَذْكَارُ المَسَاءِ. بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ.",
+    fallbackText: "Evening Adhkar. Bismillahir Rahmanir Raheem.",
+  },
+  {
+    arabic:
+      "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ.",
+    fallbackText:
+      "Amsayna wa amsal mulku lillah, wal hamdu lillah. We have entered the evening and the dominion belongs to Allah.",
+  },
+  {
+    arabic:
+      "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ، لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ، لَهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ.",
+    fallbackText:
+      "Ayat al-Kursi. Allahu la ilaha illa Huwa, Al-Hayyul Qayyum. Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence.",
+  },
+  {
+    arabic: "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ.",
+    fallbackText:
+      "A'udhu bikalimatil-lahit-tammati min sharri ma khalaq. I seek refuge in the perfect words of Allah from the evil of what He has created.",
+  },
+];
 
 function isAndroidNative(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
@@ -68,6 +152,144 @@ export async function stopNativeAdhanPlayback(): Promise<void> {
   }
 }
 
+/**
+ * Speaks an Adhkar supplication aloud using native Android TextToSpeech inside the Android app
+ * (where Android System WebView lacks window.speechSynthesis) or Web Speech API in browsers.
+ */
+export async function speakAdhkarTextAloud(options: {
+  arabic: string;
+  fallbackText: string;
+  rate?: number;
+}): Promise<{ completed: boolean; error?: string }> {
+  const rate = options.rate ?? 0.88;
+  if (isAndroidNative()) {
+    try {
+      const res = await NoorAdhan.speakText({
+        arabic: options.arabic,
+        fallbackText: options.fallbackText,
+        rate,
+      });
+      if (!res?.completed && res?.reason && res.reason !== "stopped") {
+        return {
+          completed: false,
+          error: "Voice engine is unavailable on this device. Check Google Speech Services.",
+        };
+      }
+      return { completed: Boolean(res?.completed) };
+    } catch {
+      return {
+        completed: false,
+        error: "Could not start Android voice reader on this device.",
+      };
+    }
+  }
+
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return {
+      completed: false,
+      error: "Voice reading is unavailable in this browser.",
+    };
+  }
+
+  return new Promise((resolve) => {
+    try {
+      window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices();
+      const arabicVoice = voices.find((v) => v.lang.toLowerCase().startsWith("ar"));
+      const englishVoice =
+        voices.find((v) => v.lang.toLowerCase().startsWith("en")) || voices[0] || null;
+      const shouldUseFallbackEn =
+        !arabicVoice && voices.length > 0 && Boolean(options.fallbackText.trim());
+
+      const utterance = new SpeechSynthesisUtterance(
+        shouldUseFallbackEn ? options.fallbackText : options.arabic
+      );
+      utterance.rate = rate;
+      if (arabicVoice) {
+        utterance.lang = arabicVoice.lang;
+        utterance.voice = arabicVoice;
+      } else if (shouldUseFallbackEn) {
+        utterance.lang = englishVoice?.lang || "en-US";
+        if (englishVoice) utterance.voice = englishVoice;
+      } else {
+        utterance.lang = "ar-SA";
+      }
+
+      let settled = false;
+      const finish = (completed: boolean, error?: string) => {
+        if (settled) return;
+        settled = true;
+        resolve({ completed, error });
+      };
+
+      utterance.onend = () => finish(true);
+      utterance.onerror = (ev) => {
+        const errCode = (ev as SpeechSynthesisErrorEvent).error;
+        if (errCode === "canceled" || errCode === "interrupted") {
+          finish(false);
+          return;
+        }
+        finish(false, "Device voice synthesis is unavailable on this system.");
+      };
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      resolve({
+        completed: false,
+        error: "Could not start voice synthesis on this device.",
+      });
+    }
+  });
+}
+
+export async function stopAdhkarTextSpeech(): Promise<void> {
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Safe on restricted browsers
+    }
+  }
+  if (isAndroidNative()) {
+    try {
+      await NoorAdhan.stopSpeech();
+    } catch {
+      // Safe if plugin idle
+    }
+  }
+}
+
+export async function getActiveAdhanPlaybackStatus(): Promise<NativeAdhanPlaybackStatus> {
+  if (activeWebMorningSpeechRunId > 0) {
+    return {
+      isPlaying: true,
+      title:
+        activeWebAdhkarPeriod === "evening"
+          ? "Evening Adhkar • أذكار المساء"
+          : "Morning Adhkar • أذكار الصباح",
+      mode: "web",
+      voice: activeWebAdhkarPeriod === "evening" ? "evening_adhkar" : "morning_adhkar",
+    };
+  }
+  if (activeWebAthanAudio && !activeWebAthanAudio.paused) {
+    return { isPlaying: true, title: "Time for Prayer", mode: "web" };
+  }
+  if (!isAndroidNative()) {
+    return { isPlaying: false, title: "", mode: "" };
+  }
+  try {
+    return await NoorAdhan.getPlaybackStatus();
+  } catch {
+    return { isPlaying: false, title: "", mode: "" };
+  }
+}
+
+export async function stopAllAthanAudio(): Promise<void> {
+  stopWebAthanAudio();
+  stopWebMorningAdhkarAloud();
+  await stopAdhkarTextSpeech();
+  await stopNativeAdhanPlayback();
+}
+
 export interface NotificationSettings {
   enabled: boolean;
   fajr: boolean;
@@ -76,7 +298,9 @@ export interface NotificationSettings {
   maghrib: boolean;
   isha: boolean;
   adhkarMorning: boolean;
+  morningAdhkarMode?: MorningAdhkarAlertMode;
   adhkarEvening: boolean;
+  eveningAdhkarMode?: AdhkarAlertMode;
   prePrayerMinutes?: 0 | 5 | 10 | 15;
   athanVoice?: AthanVoiceId;
   dedicatedFajrAdhan?: boolean;
@@ -91,7 +315,9 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   maghrib: true,
   isha: true,
   adhkarMorning: true,
+  morningAdhkarMode: "notification",
   adhkarEvening: true,
+  eveningAdhkarMode: "notification",
   prePrayerMinutes: 0,
   athanVoice: "makkah",
   dedicatedFajrAdhan: true,
@@ -100,6 +326,9 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 
 let activeWebTimers: ReturnType<typeof setTimeout>[] = [];
 let activeWebAthanAudio: HTMLAudioElement | null = null;
+let activeWebMorningSpeechRunId = 0;
+let activeWebAdhkarPeriod: "morning" | "evening" = "morning";
+let webMorningSpeechCounter = 0;
 let androidChannelReady = false;
 
 const PRAYER_NOTIFICATION_IDS: Record<string, number> = {
@@ -170,6 +399,7 @@ const ATHAN_CHANNEL_MAP: Record<
   chime: {
     id: "noor_athan_chime_v4",
     name: "Athan (Gentle Chime)",
+    // Maps to bundled android/app/src/main/res/raw/athan.wav (R.raw.athan)
     sound: "athan.wav",
     iosSound: "athan_chime.caf",
     importance: 4,
@@ -292,6 +522,10 @@ export async function schedulePrayerNotifications(
   const now = new Date();
   const effectiveMode = getEffectiveAdhanMode(settings.adhanMode, isAudioEnabled);
   const shouldPlayAdhan = effectiveMode !== "notification";
+  const shouldReadMorningAdhkarAloud =
+    normalizeAdhkarAlertMode(settings.morningAdhkarMode) === "read-aloud" && isAudioEnabled;
+  const shouldReadEveningAdhkarAloud =
+    normalizeAdhkarAlertMode(settings.eveningAdhkarMode) === "read-aloud" && isAudioEnabled;
   const nativeAlarmMode: "interruptible" | "uninterruptible" =
     effectiveMode === "interruptible" ? "interruptible" : "uninterruptible";
   const sunriseItem = prayers.find((p) => p.id === "sunrise");
@@ -306,6 +540,7 @@ export async function schedulePrayerNotifications(
     at: Date;
     playSound: boolean;
     isFajr?: boolean;
+    customVoice?: "morning_adhkar" | "evening_adhkar";
   }[] = [];
 
   const preMins = settings.prePrayerMinutes || 0;
@@ -343,21 +578,24 @@ export async function schedulePrayerNotifications(
     }
   }
 
-  // Morning Adhkar: 30 minutes after Sunrise (matches Settings UI)
+  // Morning Adhkar: 30 minutes after Sunrise (optional silent reminder OR read aloud with Stop button)
   if (settings.adhkarMorning && sunriseItem) {
     const morningTime = new Date(sunriseItem.time.getTime() + 30 * 60 * 1000);
     if (morningTime.getTime() > now.getTime()) {
       eventsToSchedule.push({
         id: 80001,
         title: "Morning Adhkar • أذكار الصباح",
-        body: "Begin your morning with the remembrance of Allah and His daily fortress.",
+        body: shouldReadMorningAdhkarAloud
+          ? "Reading Morning Adhkar aloud. Tap Stop Adhkar to silence."
+          : "Begin your morning with the remembrance of Allah and His daily fortress.",
         at: morningTime,
-        playSound: false,
+        playSound: shouldReadMorningAdhkarAloud,
+        customVoice: shouldReadMorningAdhkarAloud ? "morning_adhkar" : undefined,
       });
     }
   }
 
-  // Evening Adhkar: 30 minutes after Asr (or 30m before Maghrib if Asr is very close to Maghrib)
+  // Evening Adhkar: 30 minutes after Asr (optional silent reminder OR read aloud with Stop button)
   if (settings.adhkarEvening && (asrItem || maghribItem)) {
     const eveningTime = asrItem
       ? new Date(asrItem.time.getTime() + 30 * 60 * 1000)
@@ -366,14 +604,17 @@ export async function schedulePrayerNotifications(
       eventsToSchedule.push({
         id: 80002,
         title: "Evening Adhkar • أذكار المساء",
-        body: "Time for your evening supplications after Asr.",
+        body: shouldReadEveningAdhkarAloud
+          ? "Reading Evening Adhkar aloud. Tap Stop Adhkar to silence."
+          : "Time for your evening supplications after Asr.",
         at: eveningTime,
-        playSound: false,
+        playSound: shouldReadEveningAdhkarAloud,
+        customVoice: shouldReadEveningAdhkarAloud ? "evening_adhkar" : undefined,
       });
     }
   }
 
-  // Look-ahead: schedule the following days too, so alerts (e.g. tomorrow's Fajr)
+  // Look-ahead: schedule the following days too, so alerts (e.g. tomorrow's Fajr & Morning Adhkar)
   // still fire if the app is not opened again. IDs are offset by 10 per day.
   futureDays.forEach((day, index) => {
     const offset = (index + 1) * 10;
@@ -415,9 +656,12 @@ export async function schedulePrayerNotifications(
         eventsToSchedule.push({
           id: 80001 + offset,
           title: "Morning Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0635\u0628\u0627\u062d",
-          body: "Begin your morning with the remembrance of Allah and His daily fortress.",
+          body: shouldReadMorningAdhkarAloud
+            ? "Reading Morning Adhkar aloud. Tap Stop Adhkar to silence."
+            : "Begin your morning with the remembrance of Allah and His daily fortress.",
           at: morningTime,
-          playSound: false,
+          playSound: shouldReadMorningAdhkarAloud,
+          customVoice: shouldReadMorningAdhkarAloud ? "morning_adhkar" : undefined,
         });
       }
     }
@@ -428,9 +672,12 @@ export async function schedulePrayerNotifications(
         eventsToSchedule.push({
           id: 80002 + offset,
           title: "Evening Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0645\u0633\u0627\u0621",
-          body: "Time for your evening supplications after Asr.",
+          body: shouldReadEveningAdhkarAloud
+            ? "Reading Evening Adhkar aloud. Tap Stop Adhkar to silence."
+            : "Time for your evening supplications after Asr.",
           at: eveningTime,
-          playSound: false,
+          playSound: shouldReadEveningAdhkarAloud,
+          customVoice: shouldReadEveningAdhkarAloud ? "evening_adhkar" : undefined,
         });
       }
     }
@@ -452,8 +699,7 @@ export async function schedulePrayerNotifications(
         const adhanEvents = eventsToSchedule.filter((ev) => ev.playSound);
         const reminderEvents = eventsToSchedule.filter((ev) => !ev.playSound);
 
-        // Route prayer-time Adhan calls through native AlarmManager so playback obeys
-        // the chosen alert mode (interruptible Notification volume vs full Alarm volume).
+        // Route prayer-time Adhan calls and read-aloud Morning Adhkar through native AlarmManager
         let scheduledViaNativeAlarm = adhanEvents.length === 0;
         if (adhanEvents.length > 0) {
           try {
@@ -463,7 +709,7 @@ export async function schedulePrayerNotifications(
                 atMs: ev.at.getTime(),
                 title: ev.title,
                 body: ev.body,
-                voice: resolveVoice(ev.isFajr),
+                voice: ev.customVoice || resolveVoice(ev.isFajr),
                 mode: nativeAlarmMode,
               })),
             });
@@ -497,9 +743,11 @@ export async function schedulePrayerNotifications(
             // allowWhileIdle forces setExactAndAllowWhileIdle so Doze does not swallow Fajr.
             schedule: { at: ev.at, allowWhileIdle: true },
             sound: ev.playSound
-              ? ev.isFajr && useDedicatedFajr && Capacitor.getPlatform() === "ios"
-                ? "athan_fajr.caf"
-                : athanSound
+              ? ev.customVoice === "morning_adhkar" || ev.customVoice === "evening_adhkar"
+                ? getNotificationSound("chime")
+                : ev.isFajr && useDedicatedFajr && Capacitor.getPlatform() === "ios"
+                  ? "athan_fajr.caf"
+                  : athanSound
               : undefined,
             smallIcon: "ic_stat_name",
             iconColor: "#10B981",
@@ -522,13 +770,74 @@ export async function schedulePrayerNotifications(
         const timer = setTimeout(() => {
           showWebNotification(ev.title, ev.body);
           if (ev.playSound && isAudioEnabled) {
-            playWebAthanAudio(chosenVoice);
+            if (ev.customVoice === "morning_adhkar") {
+              void playWebAdhkarAloud("morning");
+            } else if (ev.customVoice === "evening_adhkar") {
+              void playWebAdhkarAloud("evening");
+            } else {
+              playWebAthanAudio(chosenVoice);
+            }
           }
         }, delayMs);
         activeWebTimers.push(timer);
       }
     }
   }
+}
+
+function notifyWebAthanStateChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("noor:athan-state"));
+  }
+}
+
+export function stopWebMorningAdhkarAloud() {
+  if (activeWebMorningSpeechRunId !== 0) {
+    activeWebMorningSpeechRunId = 0;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Safe if speechSynthesis unavailable
+      }
+    }
+    notifyWebAthanStateChanged();
+  }
+}
+
+export async function playWebAdhkarAloud(period: "morning" | "evening" = "morning"): Promise<void> {
+  if (typeof window === "undefined") return;
+  stopWebAthanAudio();
+  stopWebMorningAdhkarAloud();
+
+  webMorningSpeechCounter += 1;
+  const runId = webMorningSpeechCounter;
+  activeWebAdhkarPeriod = period;
+  activeWebMorningSpeechRunId = runId;
+  notifyWebAthanStateChanged();
+
+  const passages =
+    period === "evening" ? WEB_EVENING_ADHKAR_PASSAGES : WEB_MORNING_ADHKAR_PASSAGES;
+  for (const item of passages) {
+    if (activeWebMorningSpeechRunId !== runId) break;
+    const res = await speakAdhkarTextAloud({
+      arabic: item.arabic,
+      fallbackText: item.fallbackText,
+      rate: 0.88,
+    });
+    if (!res.completed || activeWebMorningSpeechRunId !== runId) {
+      break;
+    }
+  }
+
+  if (activeWebMorningSpeechRunId === runId) {
+    activeWebMorningSpeechRunId = 0;
+    notifyWebAthanStateChanged();
+  }
+}
+
+export function playWebMorningAdhkarAloud(): Promise<void> {
+  return playWebAdhkarAloud("morning");
 }
 
 export function stopWebAthanAudio() {
@@ -540,12 +849,14 @@ export function stopWebAthanAudio() {
       // Safe if audio element already stopped
     }
     activeWebAthanAudio = null;
+    notifyWebAthanStateChanged();
   }
 }
 
 export function playWebAthanAudio(voiceId: AthanVoiceId | "fajr" = "makkah") {
   if (typeof window === "undefined") return;
   stopWebAthanAudio();
+  stopWebMorningAdhkarAloud();
   const targetUrl =
     voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.url : getAthanVoiceMeta(voiceId).url;
   if (!targetUrl) {
@@ -555,17 +866,130 @@ export function playWebAthanAudio(voiceId: AthanVoiceId | "fajr" = "makkah") {
   try {
     const audio = new Audio(targetUrl);
     activeWebAthanAudio = audio;
+    notifyWebAthanStateChanged();
     audio.onended = () => {
-      if (activeWebAthanAudio === audio) activeWebAthanAudio = null;
+      if (activeWebAthanAudio === audio) {
+        activeWebAthanAudio = null;
+        notifyWebAthanStateChanged();
+      }
     };
     audio.play().catch(() => {
-      if (activeWebAthanAudio === audio) activeWebAthanAudio = null;
+      if (activeWebAthanAudio === audio) {
+        activeWebAthanAudio = null;
+        notifyWebAthanStateChanged();
+      }
       playSoftOfflineChime();
     });
   } catch {
     activeWebAthanAudio = null;
+    notifyWebAthanStateChanged();
     playSoftOfflineChime();
   }
+}
+
+export async function scheduleTestAdhkarNotification(
+  period: "morning" | "evening",
+  cityName: string = "your city",
+  delaySeconds: number = 10,
+  adhkarMode: AdhkarAlertMode = "read-aloud",
+  adhanAlertMode: AdhanAlertMode = "uninterruptible"
+): Promise<boolean> {
+  const effectiveAdhkarMode = normalizeAdhkarAlertMode(adhkarMode);
+  const nativeMode: "interruptible" | "uninterruptible" =
+    normalizeAdhanMode(adhanAlertMode) === "interruptible" ? "interruptible" : "uninterruptible";
+  const isEvening = period === "evening";
+  const title = isEvening
+    ? "Evening Adhkar • أذكار المساء"
+    : "Morning Adhkar • أذكار الصباح";
+  const label = isEvening ? "Evening Adhkar" : "Morning Adhkar";
+  const voiceKey = isEvening ? "evening_adhkar" : "morning_adhkar";
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const granted = await requestNotificationPermissions();
+      if (!granted) return false;
+      await ensureAndroidNotificationChannels();
+
+      if (effectiveAdhkarMode === "notification") {
+        const fireAt = new Date(Date.now() + delaySeconds * 1000);
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: TEST_ATHAN_NOTIFICATION_ID,
+              title,
+              body: `Silent ${label} reminder test for ${cityName}.`,
+              schedule: { at: fireAt, allowWhileIdle: true },
+              sound: undefined,
+              smallIcon: "ic_stat_name",
+              iconColor: "#10B981",
+              channelId: REMINDER_CHANNEL_ID,
+            },
+          ],
+        });
+        return true;
+      }
+
+      if (isAndroidNative()) {
+        const res = await NoorAdhan.testAdhan({
+          voice: voiceKey,
+          title,
+          body: `Reading ${label} aloud for ${cityName}. Tap Stop Adhkar to silence.`,
+          delaySeconds,
+          mode: nativeMode,
+        });
+        return Boolean(res?.ok);
+      }
+
+      const fireAt = new Date(Date.now() + delaySeconds * 1000);
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: TEST_ATHAN_NOTIFICATION_ID,
+            title,
+            body: `${label} reminder for ${cityName}.`,
+            schedule: { at: fireAt, allowWhileIdle: true },
+            sound: getNotificationSound("chime"),
+            smallIcon: "ic_stat_name",
+            iconColor: "#10B981",
+            channelId: getAthanChannel("chime").id,
+          },
+        ],
+      });
+      return true;
+    } catch (e) {
+      console.warn(`Failed to schedule test ${label} notification:`, e);
+      return false;
+    }
+  }
+
+  const granted = await requestNotificationPermissions();
+  if (!granted) {
+    if (effectiveAdhkarMode === "read-aloud") {
+      void playWebAdhkarAloud(period);
+      return true;
+    }
+    return false;
+  }
+
+  showWebNotification(
+    title,
+    effectiveAdhkarMode === "read-aloud"
+      ? `Reading ${label} aloud. Tap Stop Adhkar to silence.`
+      : `Silent ${label} reminder test for ${cityName}.`
+  );
+  if (effectiveAdhkarMode === "read-aloud") {
+    void playWebAdhkarAloud(period);
+  }
+  return true;
+}
+
+export async function scheduleTestMorningAdhkarNotification(
+  cityName: string = "your city",
+  delaySeconds: number = 10,
+  morningMode: MorningAdhkarAlertMode = "read-aloud",
+  adhanAlertMode: AdhanAlertMode = "uninterruptible"
+): Promise<boolean> {
+  return scheduleTestAdhkarNotification("morning", cityName, delaySeconds, morningMode, adhanAlertMode);
 }
 
 export async function scheduleTestAthanNotification(

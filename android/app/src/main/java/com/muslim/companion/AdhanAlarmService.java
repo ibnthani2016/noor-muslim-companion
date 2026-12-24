@@ -17,14 +17,19 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
+import java.util.Locale;
+
 /**
- * Plays the Adhan in either full uninterruptible mode (USAGE_ALARM, exclusive audio focus,
- * ongoing notification) or interruptible mode (USAGE_NOTIFICATION, yields to calls or other
- * audio, respects Silent/Vibrate, and stops when swiped away).
+ * Plays the Adhan or spoken Morning Adhkar recitation in either full uninterruptible mode
+ * (USAGE_ALARM, exclusive audio focus, full-screen lockscreen Stop UI + heads-up Stop action)
+ * or interruptible mode (USAGE_NOTIFICATION, yields to calls or other audio, respects Silent/Vibrate,
+ * heads-up Stop action + swipe-to-dismiss).
  */
 public class AdhanAlarmService extends Service {
     public static final String ACTION_START = "com.muslim.companion.action.START_ADHAN";
@@ -37,13 +42,64 @@ public class AdhanAlarmService extends Service {
 
     public static final String MODE_INTERRUPTIBLE = "interruptible";
     public static final String MODE_UNINTERRUPTIBLE = "uninterruptible";
+    public static final String VOICE_MORNING_ADHKAR = "morning_adhkar";
+    public static final String VOICE_EVENING_ADHKAR = "evening_adhkar";
 
-    private static final String CHANNEL_ALARM_ID = "noor_adhan_alarm_ctrl_v1";
-    private static final String CHANNEL_INTERRUPTIBLE_ID = "noor_adhan_interruptible_ctrl_v1";
+    private static final String LEGACY_CHANNEL_ALARM_V1 = "noor_adhan_alarm_ctrl_v1";
+    private static final String LEGACY_CHANNEL_INTERRUPTIBLE_V1 = "noor_adhan_interruptible_ctrl_v1";
+    private static final String CHANNEL_ALARM_ID = "noor_adhan_alarm_ctrl_v2";
+    private static final String CHANNEL_INTERRUPTIBLE_ID = "noor_adhan_interruptible_ctrl_v2";
     private static final int FOREGROUND_ID = 90020;
-    private static final long MAX_PLAY_MS = 5 * 60 * 1000L; // 5-minute safety cap
+    private static final long MAX_PLAY_MS = 6 * 60 * 1000L; // 6-minute safety cap
+
+    private static final String[] MORNING_ADHKAR_ARABIC = new String[] {
+        "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0635\u0651\u064E\u0628\u064E\u0627\u062D\u0650. \u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0650\u064A\u0645\u0650.",
+        "\u0627\u0644\u0644\u0651\u064E\u0647\u064F \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0670\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0647\u064F\u0648\u064E \u0627\u0644\u0652\u062D\u064E\u064A\u0651\u064F \u0627\u0644\u0652\u0642\u064E\u064A\u0651\u064F\u0648\u0645\u064F\u060C \u0644\u064E\u0627 \u062A\u064E\u0623\u0652\u062E\u064F\u0630\u064F\u0647\u064F \u0633\u0650\u0646\u064E\u0629\u064C \u0648\u064E\u0644\u064E\u0627 \u0646\u064E\u0648\u0652\u0645\u064C\u060C \u0644\u064E\u0647\u064F \u0645\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0633\u0651\u064E\u0645\u064E\u0627\u0648\u064E\u0627\u062A\u0650 \u0648\u064E\u0645\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0652\u0623\u064E\u0631\u0652\u0636\u0650\u060C \u0645\u064E\u0646\u0652 \u0630\u064E\u0627 \u0627\u0644\u0651\u064E\u0630\u0650\u064A \u064A\u064E\u0634\u0652\u0641\u064E\u0639\u064F \u0639\u0650\u0646\u0652\u062F\u064E\u0647\u064F \u0625\u0650\u0644\u0651\u064E\u0627 \u0628\u0650\u0625\u0650\u0630\u0652\u0646\u0650\u0647\u0650\u060C \u064A\u064E\u0639\u0652\u0644\u064E\u0645\u064F \u0645\u064E\u0627 \u0628\u064E\u064A\u0652\u0646\u064E \u0623\u064E\u064A\u0652\u062F\u0650\u064A\u0647\u0650\u0645\u0652 \u0648\u064E\u0645\u064E\u0627 \u062E\u064E\u0644\u0652\u0641\u064E\u0647\u064F\u0645\u0652\u060C \u0648\u064E\u0644\u064E\u0627 \u064A\u064F\u062D\u0650\u064A\u0637\u064F\u0648\u0646\u064E \u0628\u0650\u0634\u064E\u064A\u0652\u0621\u064D \u0645\u0650\u0646\u0652 \u0639\u0650\u0644\u0652\u0645\u0650\u0647\u0650 \u0625\u0650\u0644\u0651\u064E\u0627 \u0628\u0650\u0645\u064E\u0627 \u0634\u064E\u0627\u0621\u064E\u060C \u0648\u064E\u0633\u0650\u0639\u064E \u0643\u064F\u0631\u0652\u0633\u0650\u064A\u0651\u064F\u0647\u064F \u0627\u0644\u0633\u0651\u064E\u0645\u064E\u0627\u0648\u064E\u0627\u062A\u0650 \u0648\u064E\u0627\u0644\u0652\u0623\u064E\u0631\u0652\u0636\u064E \u0648\u064E\u0644\u064E\u0627 \u064A\u064E\u0626\u064F\u0648\u062F\u064F\u0647\u064F \u062D\u0650\u0641\u0652\u0638\u064F\u0647\u064F\u0645\u064E\u0627 \u0648\u064E\u0647\u064F\u0648\u064E \u0627\u0644\u0652\u0639\u064E\u0644\u0650\u064A\u0651\u064F \u0627\u0644\u0652\u0639\u064E\u0638\u0650\u064A\u0645\u064F.",
+        "\u0623\u064E\u0635\u0652\u0628\u064E\u062D\u0652\u0646\u064E\u0627 \u0648\u064E\u0623\u064E\u0635\u0652\u0628\u064E\u062D\u064E \u0627\u0644\u0652\u0645\u064F\u0644\u0652\u0643\u064F \u0644\u0650\u0644\u0651\u064E\u0647\u0650\u060C \u0648\u064E\u0627\u0644\u0652\u062D\u064E\u0645\u0652\u062F\u064F \u0644\u0650\u0644\u0651\u064E\u0647\u0650\u060C \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0627\u0644\u0644\u0651\u064E\u0647\u064F \u0648\u064E\u062D\u0652\u062F\u064E\u0647\u064F \u0644\u064E\u0627 \u0634\u064E\u0631\u0650\u064A\u0643\u064E \u0644\u064E\u0647\u064F\u060C \u0644\u064E\u0647\u064F \u0627\u0644\u0652\u0645\u064F\u0644\u0652\u0643\u064F \u0648\u064E\u0644\u064E\u0647\u064F \u0627\u0644\u0652\u062D\u064E\u0645\u0652\u062F\u064F \u0648\u064E\u0647\u064F\u0648\u064E \u0639\u064E\u0644\u064E\u0649 \u0643\u064F\u0644\u0651\u0650 \u0634\u064E\u064A\u0652\u0621\u064D \u0642\u064E\u062F\u0650\u064A\u0631\u064C.",
+        "\u0627\u0644\u0644\u0651\u064E\u0647\u064F\u0645\u0651\u064E \u0623\u064E\u0646\u0652\u062A\u064E \u0631\u064E\u0628\u0651\u0650\u064A \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0623\u064E\u0646\u0652\u062A\u064E\u060C \u062E\u064E\u0644\u064E\u0642\u0652\u062A\u064E\u0646\u0650\u064A \u0648\u064E\u0623\u064E\u0646\u064E\u0627 \u0639\u064E\u0628\u0652\u062F\u064F\u0643\u064E\u060C \u0648\u064E\u0623\u064E\u0646\u064E\u0627 \u0639\u064E\u0644\u064E\u0649 \u0639\u064E\u0647\u0652\u062F\u0650\u0643\u064E \u0648\u064E\u0648\u064E\u0639\u0652\u062F\u0650\u0643\u064E \u0645\u064E\u0627 \u0627\u0633\u0652\u062A\u064E\u0637\u064E\u0639\u0652\u062A\u064F\u060C \u0623\u064E\u0639\u064F\u0648\u0630\u064F \u0628\u0650\u0643\u064E \u0645\u0650\u0646\u0652 \u0634\u064E\u0631\u0651\u0650 \u0645\u064E\u0627 \u0635\u064E\u0646\u064E\u0639\u0652\u062A\u064F\u060C \u0623\u064E\u0628\u064F\u0648\u0621\u064F \u0644\u064E\u0643\u064E \u0628\u0650\u0646\u0650\u0639\u0652\u0645\u064E\u062A\u0650\u0643\u064E \u0639\u064E\u0644\u064E\u064A\u0651\u064E\u060C \u0648\u064E\u0623\u064E\u0628\u064F\u0648\u0621\u064F \u0628\u0650\u0630\u064E\u0646\u0652\u0628\u0650\u064A \u0641\u064E\u0627\u063A\u0652\u0641\u0650\u0631\u0652 \u0644\u0650\u064A \u0641\u064E\u0625\u0650\u0646\u0651\u064E\u0647\u064F \u0644\u064E\u0627 \u064A\u064E\u063A\u0652\u0641\u0650\u0631\u064F \u0627\u0644\u0630\u0651\u064F\u0646\u064F\u0648\u0628\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0623\u064E\u0646\u0652\u062A\u064E.",
+        "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u0651\u064E\u0630\u0650\u064A \u0644\u064E\u0627 \u064A\u064E\u0636\u064F\u0631\u0651\u064F \u0645\u064E\u0639\u064E \u0627\u0633\u0652\u0645\u0650\u0647\u0650 \u0634\u064E\u064A\u0652\u0621\u064C \u0641\u0650\u064A \u0627\u0644\u0652\u0623\u064E\u0631\u0652\u0636\u0650 \u0648\u064E\u0644\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0633\u0651\u064E\u0645\u064E\u0627\u0621\u0650 \u0648\u064E\u0647\u064F\u0648\u064E \u0627\u0644\u0633\u0651\u064E\u0645\u0650\u064A\u0639\u064F \u0627\u0644\u0652\u0639\u064E\u0644\u0650\u064A\u0645\u064F.",
+        "\u0631\u064E\u0636\u0650\u064A\u062A\u064F \u0628\u0650\u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0631\u064E\u0628\u0651\u064B\u0627\u060C \u0648\u064E\u0628\u0650\u0627\u0644\u0652\u0625\u0650\u0633\u0652\u0644\u064E\u0627\u0645\u0650 \u062F\u0650\u064A\u0646\u064B\u0627\u060C \u0648\u064E\u0628\u0650\u0645\u064F\u062D\u064E\u0645\u0651\u064E\u062F\u064D \u0635\u064E\u0644\u0651\u064E\u0649 \u0627\u0644\u0644\u0651\u064E\u0647\u064F \u0639\u064E\u0644\u064E\u064A\u0652\u0647\u0650 \u0648\u064E\u0633\u064E\u0644\u0651\u064E\u0645\u064E \u0646\u064E\u0628\u0650\u064A\u0651\u064B\u0627.",
+        "\u0633\u064F\u0628\u0652\u062D\u064E\u0627\u0646\u064E \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0648\u064E\u0628\u0650\u062D\u064E\u0645\u0652\u062F\u0650\u0647\u0650\u060C \u0639\u064E\u062F\u064E\u062F\u064E \u062E\u064E\u0644\u0652\u0642\u0650\u0647\u0650\u060C \u0648\u064E\u0631\u0650\u0636\u064E\u0627 \u0646\u064E\u0641\u0652\u0633\u0650\u0647\u0650\u060C \u0648\u064E\u0632\u0650\u0646\u064E\u0629\u064E \u0639\u064E\u0631\u0652\u0634\u0650\u0647\u0650\u060C \u0648\u064E\u0645\u0650\u062F\u064E\u0627\u062F\u064E \u0643\u064E\u0644\u0650\u0645\u064E\u0627\u062A\u0650\u0647\u0650."
+    };
+
+    private static final String[] MORNING_ADHKAR_FALLBACK_EN = new String[] {
+        "Time for Morning Adhkar. Bismillahir Rahmanir Raheem.",
+        "Ayat al-Kursi. Allahu la ilaha illa Huwa, Al-Hayyul Qayyum. Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence.",
+        "Asbahna wa asbahal mulku lillah, wal hamdu lillah. We have entered the morning and the dominion belongs to Allah, and all praise is for Allah.",
+        "Sayyid al-Istighfar. Allahumma Anta Rabbi la ilaha illa Anta, khalaqtani wa ana abduka. O Allah, You are my Lord, none has the right to be worshipped except You.",
+        "Bismillahil-ladhi la yadurru ma'as-mihi shay'un fil-ardi wa la fis-sama'i wa Huwas-Sami'ul Aleem. In the Name of Allah, with Whose Name nothing on earth or in heaven can cause harm.",
+        "Raditu billahi Rabba, wa bil-Islami dina, wa bi-Muhammadin sallallahu alayhi wa sallama Nabiyya.",
+        "Subhanallahi wa bihamdih. Glory be to Allah and all praise is due to Him."
+    };
+
+    private static final String[] EVENING_ADHKAR_ARABIC = new String[] {
+        "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0645\u064E\u0633\u064E\u0627\u0621\u0650. \u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0650\u064A\u0645\u0650.",
+        "\u0623\u064E\u0645\u0652\u0633\u064E\u064A\u0652\u0646\u064E\u0627 \u0648\u064E\u0623\u064E\u0645\u0652\u0633\u064E\u0649 \u0627\u0644\u0652\u0645\u064F\u0644\u0652\u0643\u064F \u0644\u0650\u0644\u0651\u064E\u0647\u0650\u060C \u0648\u064E\u0627\u0644\u0652\u062D\u064E\u0645\u0652\u062F\u064F \u0644\u0650\u0644\u0651\u064E\u0647\u0650\u060C \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0627\u0644\u0644\u0651\u064E\u0647\u064F \u0648\u064E\u062D\u0652\u062F\u064E\u0647\u064F \u0644\u064E\u0627 \u0634\u064E\u0631\u0650\u064A\u0643\u064E \u0644\u064E\u0647\u064F\u060C \u0644\u064E\u0647\u064F \u0627\u0644\u0652\u0645\u064F\u0644\u0652\u0643\u064F \u0648\u064E\u0644\u064E\u0647\u064F \u0627\u0644\u0652\u062D\u064E\u0645\u0652\u062F\u064F \u0648\u064E\u0647\u064F\u0648\u064E \u0639\u064E\u0644\u064E\u0649 \u0643\u064F\u0644\u0651\u0650 \u0634\u064E\u064A\u0652\u0621\u064D \u0642\u064E\u062F\u0650\u064A\u0631\u064C.",
+        "\u0627\u0644\u0644\u0651\u064E\u0647\u064F \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0670\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0647\u064F\u0648\u064E \u0627\u0644\u0652\u062D\u064E\u064A\u0651\u064F \u0627\u0644\u0652\u0642\u064E\u064A\u0651\u064F\u0648\u0645\u064F\u060C \u0644\u064E\u0627 \u062A\u064E\u0623\u0652\u062E\u064F\u0630\u064F\u0647\u064F \u0633\u0650\u0646\u064E\u0629\u064C \u0648\u064E\u0644\u064E\u0627 \u0646\u064E\u0648\u0652\u0645\u064C\u060C \u0644\u064E\u0647\u064F \u0645\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0633\u0651\u064E\u0645\u064E\u0627\u0648\u064E\u0627\u062A\u0650 \u0648\u064E\u0645\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0652\u0623\u064E\u0631\u0652\u0636\u0650.",
+        "\u0623\u064E\u0639\u064F\u0648\u0630\u064F \u0628\u0650\u0643\u064E\u0644\u0650\u0645\u064E\u0627\u062A\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u062A\u0651\u064E\u0627\u0645\u0651\u064E\u0627\u062A\u0650 \u0645\u0650\u0646\u0652 \u0634\u064E\u0631\u0651\u0650 \u0645\u064E\u0627 \u062E\u064E\u0644\u064E\u0642\u064E.",
+        "\u0627\u0644\u0644\u0651\u064E\u0647\u064F\u0645\u0651\u064E \u0623\u064E\u0646\u0652\u062A\u064E \u0631\u064E\u0628\u0651\u0650\u064A \u0644\u064E\u0627 \u0625\u0650\u0644\u064E\u0647\u064E \u0625\u0650\u0644\u0651\u064E\u0627 \u0623\u064E\u0646\u0652\u062A\u064E\u060C \u062E\u064E\u0644\u064E\u0642\u0652\u062A\u064E\u0646\u0650\u064A \u0648\u064E\u0623\u064E\u0646\u064E\u0627 \u0639\u064E\u0628\u0652\u062F\u064F\u0643\u064E\u060C \u0648\u064E\u0623\u064E\u0646\u064E\u0627 \u0639\u064E\u0644\u064E\u0649 \u0639\u064E\u0647\u0652\u062F\u0650\u0643\u064E \u0648\u064E\u0648\u064E\u0639\u0652\u062F\u0650\u0643\u064E \u0645\u064E\u0627 \u0627\u0633\u0652\u062A\u064E\u0637\u064E\u0639\u0652\u062A\u064F.",
+        "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u0651\u064E\u0630\u0650\u064A \u0644\u064E\u0627 \u064A\u064E\u0636\u064F\u0631\u0651\u064F \u0645\u064E\u0639\u064E \u0627\u0633\u0652\u0645\u0650\u0647\u0650 \u0634\u064E\u064A\u0652\u0621\u064C \u0641\u0650\u064A \u0627\u0644\u0652\u0623\u064E\u0631\u0652\u0636\u0650 \u0648\u064E\u0644\u064E\u0627 \u0641\u0650\u064A \u0627\u0644\u0633\u0651\u064E\u0645\u064E\u0627\u0621\u0650 \u0648\u064E\u0647\u064F\u0648\u064E \u0627\u0644\u0633\u0651\u064E\u0645\u0650\u064A\u0639\u064F \u0627\u0644\u0652\u0639\u064E\u0644\u0650\u064A\u0645\u064F.",
+        "\u0633\u064F\u0628\u0652\u062D\u064E\u0627\u0646\u064E \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0648\u064E\u0628\u0650\u062D\u064E\u0645\u0652\u062F\u0650\u0647\u0650."
+    };
+
+    private static final String[] EVENING_ADHKAR_FALLBACK_EN = new String[] {
+        "Time for Evening Adhkar. Bismillahir Rahmanir Raheem.",
+        "Amsayna wa amsal mulku lillah, wal hamdu lillah. We have entered the evening and the dominion belongs to Allah, and all praise is for Allah.",
+        "Ayat al-Kursi. Allahu la ilaha illa Huwa, Al-Hayyul Qayyum. Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence.",
+        "A'udhu bikalimatil-lahit-tammati min sharri ma khalaq. I seek refuge in the perfect words of Allah from the evil of what He has created.",
+        "Sayyid al-Istighfar. Allahumma Anta Rabbi la ilaha illa Anta, khalaqtani wa ana abduka.",
+        "Bismillahil-ladhi la yadurru ma'as-mihi shay'un fil-ardi wa la fis-sama'i wa Huwas-Sami'ul Aleem.",
+        "Subhanallahi wa bihamdih. Glory be to Allah and all praise is due to Him."
+    };
+
+    private static volatile AdhanAlarmService sActiveInstance = null;
+    private static volatile boolean sIsPlaying = false;
+    private static volatile String sActiveTitle = "";
+    private static volatile String sActiveMode = MODE_UNINTERRUPTIBLE;
+    private static volatile String sActiveVoice = "";
 
     private MediaPlayer mediaPlayer;
+    private TextToSpeech alarmTts;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private PowerManager.WakeLock wakeLock;
@@ -51,9 +107,48 @@ public class AdhanAlarmService extends Service {
     private final Handler safetyHandler = new Handler(Looper.getMainLooper());
     private final Runnable safetyStop = () -> stopAndRelease(true);
 
+    public static boolean isActivePlaying() {
+        return sIsPlaying;
+    }
+
+    public static String getActiveTitle() {
+        return sActiveTitle != null ? sActiveTitle : "";
+    }
+
+    public static String getActiveMode() {
+        return sActiveMode != null ? sActiveMode : MODE_UNINTERRUPTIBLE;
+    }
+
+    public static String getActiveVoice() {
+        return sActiveVoice != null ? sActiveVoice : "";
+    }
+
+    /**
+     * Immediately stops any active Adhan or Morning Adhkar playback on the main thread
+     * without waiting for background service intent delivery.
+     */
+    public static void requestStop(Context context) {
+        AdhanAlarmService live = sActiveInstance;
+        if (live != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                live.stopAndRelease(true);
+            } else {
+                new Handler(Looper.getMainLooper()).post(() -> live.stopAndRelease(true));
+            }
+            return;
+        }
+        if (context != null) {
+            try {
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(FOREGROUND_ID);
+                Intent svc = new Intent(context, AdhanAlarmService.class);
+                context.stopService(svc);
+            } catch (Exception ignored) {}
+        }
+    }
+
     private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
         if (isInterruptibleMode) {
-            // Interruptible mode yields right away to calls, media, or incoming notification audio.
             if (
                 focusChange == AudioManager.AUDIOFOCUS_LOSS ||
                 focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
@@ -63,7 +158,6 @@ public class AdhanAlarmService extends Service {
             }
             return;
         }
-        // Full mode keeps playing through short notification ducks; stops only on permanent loss (e.g. phone call).
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
             stopAndRelease(false);
         }
@@ -80,27 +174,44 @@ public class AdhanAlarmService extends Service {
             return START_NOT_STICKY;
         }
 
+        sActiveInstance = this;
+
         String title = intent.getStringExtra(EXTRA_TITLE);
         String body = intent.getStringExtra(EXTRA_BODY);
         String voice = intent.getStringExtra(EXTRA_VOICE);
         String mode = normalizeMode(intent.getStringExtra(EXTRA_MODE));
         isInterruptibleMode = MODE_INTERRUPTIBLE.equals(mode);
+        boolean isMorningAdhkar = VOICE_MORNING_ADHKAR.equals(voice);
+        boolean isEveningAdhkar = VOICE_EVENING_ADHKAR.equals(voice);
+        boolean isAdhkarSpeech = isMorningAdhkar || isEveningAdhkar;
+
         if (title == null || title.trim().isEmpty()) {
-            title = "Time for Prayer";
+            title = isEveningAdhkar
+                ? "Evening Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0645\u0633\u0627\u0621"
+                : (isMorningAdhkar
+                    ? "Morning Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0635\u0628\u0627\u062d"
+                    : "Time for Prayer");
         }
         if (body == null || body.trim().isEmpty()) {
-            body = isInterruptibleMode
-                ? "Swipe away or tap Stop Adhan to silence."
-                : "Tap Stop Adhan to silence.";
+            body = isAdhkarSpeech
+                ? (isEveningAdhkar
+                    ? "Reading Evening Adhkar aloud. Tap Stop Adhkar to silence."
+                    : "Reading Morning Adhkar aloud. Tap Stop Adhkar to silence.")
+                : (isInterruptibleMode
+                    ? "Swipe away or tap Stop Adhan to silence."
+                    : "Tap Stop Adhan to silence.");
         }
 
+        sActiveTitle = title;
+        sActiveMode = mode;
+        sActiveVoice = voice != null ? voice : "";
+
         ensureChannels();
-        startForegroundCompat(buildNotification(title, body, isInterruptibleMode));
+        startForegroundCompat(buildNotification(title, body, mode, sActiveVoice, isInterruptibleMode));
 
         if (isInterruptibleMode) {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
-                // Respect Silent/Vibrate mode cleanly while keeping the prayer notification visible.
                 stopAndRelease(false);
                 return START_NOT_STICKY;
             }
@@ -118,18 +229,27 @@ public class AdhanAlarmService extends Service {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
-        // Audio comes from MediaPlayer, so keep both control channels silent.
+        // Clean up v1 channels that were previously demoted into silent shade
+        try {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ALARM_V1);
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_INTERRUPTIBLE_V1);
+        } catch (Exception ignored) {}
+
+        // Sound is null on the channel because MediaPlayer/TextToSpeech renders the audio,
+        // while keeping IMPORTANCE_HIGH (never silent-flagged) so heads-up banners
+        // and the STOP button appear prominently at the top of the screen.
         if (manager.getNotificationChannel(CHANNEL_ALARM_ID) == null) {
             NotificationChannel alarmChannel = new NotificationChannel(
                 CHANNEL_ALARM_ID,
-                "Active Adhan Alarm",
+                "Active Adhan & Adhkar Alarm",
                 NotificationManager.IMPORTANCE_HIGH
             );
-            alarmChannel.setDescription("High-priority alert with Stop button while Full Adhan is playing.");
+            alarmChannel.setDescription("High-priority prayer and Morning Adhkar alarm with full-screen & heads-up Stop button.");
             alarmChannel.setSound(null, null);
             alarmChannel.enableVibration(true);
             alarmChannel.enableLights(true);
             alarmChannel.setLightColor(0xFF10B981);
+            alarmChannel.setBypassDnd(true);
             alarmChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             manager.createNotificationChannel(alarmChannel);
         }
@@ -137,10 +257,10 @@ public class AdhanAlarmService extends Service {
         if (manager.getNotificationChannel(CHANNEL_INTERRUPTIBLE_ID) == null) {
             NotificationChannel softChannel = new NotificationChannel(
                 CHANNEL_INTERRUPTIBLE_ID,
-                "Interruptible Adhan Alert",
+                "Interruptible Adhan & Adhkar Alert",
                 NotificationManager.IMPORTANCE_HIGH
             );
-            softChannel.setDescription("Swipe-dismissible alert while Interruptible Adhan is playing.");
+            softChannel.setDescription("Heads-up & swipe-dismissible alert while Interruptible Adhan or Morning Adhkar is playing.");
             softChannel.setSound(null, null);
             softChannel.enableVibration(true);
             softChannel.enableLights(true);
@@ -150,36 +270,58 @@ public class AdhanAlarmService extends Service {
         }
     }
 
-    private Notification buildNotification(String title, String body, boolean interruptible) {
+    private Notification buildNotification(
+        String title,
+        String body,
+        String mode,
+        String voice,
+        boolean interruptible
+    ) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        boolean isAdhkarVoice = VOICE_MORNING_ADHKAR.equals(voice) || VOICE_EVENING_ADHKAR.equals(voice);
+        String stopLabel = isAdhkarVoice ? "STOP ADHKAR" : "STOP ADHAN";
 
-        Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent contentIntent = PendingIntent.getActivity(this, 101, openIntent, piFlags);
+        Intent ringIntent = new Intent(this, AdhanRingActivity.class);
+        ringIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        ringIntent.putExtra(EXTRA_TITLE, title);
+        ringIntent.putExtra(EXTRA_BODY, body);
+        ringIntent.putExtra(EXTRA_MODE, mode);
+        ringIntent.putExtra(EXTRA_VOICE, voice);
+        PendingIntent ringPendingIntent = PendingIntent.getActivity(this, 101, ringIntent, piFlags);
 
-        Intent stopIntent = new Intent(this, AdhanAlarmService.class);
-        stopIntent.setAction(ACTION_STOP);
-        PendingIntent stopPendingIntent = PendingIntent.getService(this, 102, stopIntent, piFlags);
+        Intent stopBroadcast = new Intent(this, AdhanAlarmReceiver.class);
+        stopBroadcast.setAction(AdhanAlarmReceiver.ACTION_STOP_ADHAN);
+        PendingIntent stopPendingIntent = PendingIntent.getBroadcast(this, 102, stopBroadcast, piFlags);
 
-        return new NotificationCompat.Builder(
+        NotificationCompat.Action stopAction = new NotificationCompat.Action.Builder(
+            android.R.drawable.ic_media_pause,
+            stopLabel,
+            stopPendingIntent
+        ).setShowsUserInterface(false).build();
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(
                 this,
                 interruptible ? CHANNEL_INTERRUPTIBLE_ID : CHANNEL_ALARM_ID
             )
             .setSmallIcon(R.drawable.ic_stat_name)
             .setColor(0xFF10B981)
             .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(interruptible ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_MAX)
-            .setCategory(interruptible ? NotificationCompat.CATEGORY_EVENT : NotificationCompat.CATEGORY_ALARM)
+            .setContentText("Tap " + stopLabel + " below (or tap card) to silence")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body + "\nTap " + stopLabel + " to silence."))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(!interruptible)
-            .setAutoCancel(interruptible)
-            .setSilent(true)
-            .setContentIntent(contentIntent)
+            .setAutoCancel(false)
+            .setContentIntent(ringPendingIntent)
             .setDeleteIntent(stopPendingIntent)
-            .addAction(0, "Stop Adhan", stopPendingIntent)
-            .build();
+            .addAction(stopAction);
+
+        if (!interruptible) {
+            builder.setFullScreenIntent(ringPendingIntent, true);
+        }
+
+        return builder.build();
     }
 
     private int resolveRawResource(String voice) {
@@ -194,9 +336,15 @@ public class AdhanAlarmService extends Service {
         releasePlayer();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
 
+        boolean isEveningSpeech = VOICE_EVENING_ADHKAR.equals(voice);
+        boolean isSpeech = VOICE_MORNING_ADHKAR.equals(voice) || isEveningSpeech;
         AudioAttributes attrs = new AudioAttributes.Builder()
             .setUsage(interruptible ? AudioAttributes.USAGE_NOTIFICATION : AudioAttributes.USAGE_ALARM)
-            .setContentType(interruptible ? AudioAttributes.CONTENT_TYPE_SONIFICATION : AudioAttributes.CONTENT_TYPE_MUSIC)
+            .setContentType(
+                isSpeech
+                    ? AudioAttributes.CONTENT_TYPE_SPEECH
+                    : (interruptible ? AudioAttributes.CONTENT_TYPE_SONIFICATION : AudioAttributes.CONTENT_TYPE_MUSIC)
+            )
             .build();
 
         if (audioManager != null) {
@@ -212,17 +360,85 @@ public class AdhanAlarmService extends Service {
             try {
                 int focusResult = audioManager.requestAudioFocus(focusRequest);
                 if (interruptible && focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    // Leave the reminder notification visible without interrupting ongoing audio/calls.
                     stopAndRelease(false);
                     return;
                 }
-            } catch (Exception ignored) {
-                // Proceed if OEM throws on focus API
-            }
+            } catch (Exception ignored) {}
         }
 
+        if (isSpeech) {
+            startAdhkarTts(attrs, isEveningSpeech);
+            return;
+        }
+
+        startRawMediaPlayback(resolveRawResource(voice), attrs);
+    }
+
+    private void startAdhkarTts(AudioAttributes attrs, boolean isEvening) {
+        // Mark playing immediately so AdhanRingActivity & in-app Stop banner stay active while TTS binds
+        sIsPlaying = true;
+        final AdhanAlarmService owner = this;
         try {
-            int resId = resolveRawResource(voice);
+            alarmTts = new TextToSpeech(getApplicationContext(), status -> {
+                if (!sIsPlaying || sActiveInstance != owner || alarmTts == null) {
+                    return;
+                }
+                if (status != TextToSpeech.SUCCESS) {
+                    startRawMediaPlayback(R.raw.athan, attrs);
+                    return;
+                }
+                try {
+                    alarmTts.setAudioAttributes(attrs);
+                    alarmTts.setSpeechRate(0.88f);
+                    int arSupport = alarmTts.isLanguageAvailable(new Locale("ar"));
+                    boolean useArabic = arSupport >= TextToSpeech.LANG_AVAILABLE;
+                    if (useArabic) {
+                        alarmTts.setLanguage(new Locale("ar"));
+                    } else {
+                        alarmTts.setLanguage(Locale.US);
+                    }
+
+                    alarmTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override
+                        public void onStart(String utteranceId) {}
+
+                        @Override
+                        public void onDone(String utteranceId) {
+                            if ("adhkar_alarm_last".equals(utteranceId)) {
+                                new Handler(Looper.getMainLooper()).post(() -> stopAndRelease(true));
+                            }
+                        }
+
+                        @Override
+                        @SuppressWarnings("deprecation")
+                        public void onError(String utteranceId) {
+                            if ("adhkar_alarm_last".equals(utteranceId)) {
+                                new Handler(Looper.getMainLooper()).post(() -> stopAndRelease(true));
+                            }
+                        }
+                    });
+
+                    String[] passages = isEvening
+                        ? (useArabic ? EVENING_ADHKAR_ARABIC : EVENING_ADHKAR_FALLBACK_EN)
+                        : (useArabic ? MORNING_ADHKAR_ARABIC : MORNING_ADHKAR_FALLBACK_EN);
+                    for (int i = 0; i < passages.length; i++) {
+                        int queueMode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                        String uttId = (i == passages.length - 1)
+                            ? "adhkar_alarm_last"
+                            : ("adhkar_alarm_" + i);
+                        alarmTts.speak(passages[i], queueMode, null, uttId);
+                    }
+                } catch (Exception e) {
+                    startRawMediaPlayback(R.raw.athan, attrs);
+                }
+            });
+        } catch (Exception e) {
+            startRawMediaPlayback(R.raw.athan, attrs);
+        }
+    }
+
+    private void startRawMediaPlayback(int resId, AudioAttributes attrs) {
+        try {
             mediaPlayer = MediaPlayer.create(this, resId, attrs, AudioManager.AUDIO_SESSION_ID_GENERATE);
             if (mediaPlayer == null) {
                 stopAndRelease(false);
@@ -237,6 +453,7 @@ public class AdhanAlarmService extends Service {
                 return true;
             });
             mediaPlayer.start();
+            sIsPlaying = true;
         } catch (Exception e) {
             stopAndRelease(false);
         }
@@ -270,6 +487,16 @@ public class AdhanAlarmService extends Service {
     }
 
     private void releasePlayer() {
+        sIsPlaying = false;
+        if (alarmTts != null) {
+            try {
+                alarmTts.stop();
+            } catch (Exception ignored) {}
+            try {
+                alarmTts.shutdown();
+            } catch (Exception ignored) {}
+            alarmTts = null;
+        }
         if (mediaPlayer != null) {
             try {
                 if (mediaPlayer.isPlaying()) mediaPlayer.stop();
@@ -288,6 +515,12 @@ public class AdhanAlarmService extends Service {
     }
 
     private void stopAndRelease(boolean removeNotification) {
+        sIsPlaying = false;
+        sActiveTitle = "";
+        sActiveVoice = "";
+        if (sActiveInstance == this) {
+            sActiveInstance = null;
+        }
         safetyHandler.removeCallbacks(safetyStop);
         releasePlayer();
         try {
@@ -298,11 +531,23 @@ public class AdhanAlarmService extends Service {
         try {
             stopForeground(removeNotification ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
         } catch (Exception ignored) {}
+        if (removeNotification) {
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(FOREGROUND_ID);
+            } catch (Exception ignored) {}
+        }
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
+        sIsPlaying = false;
+        sActiveTitle = "";
+        sActiveVoice = "";
+        if (sActiveInstance == this) {
+            sActiveInstance = null;
+        }
         safetyHandler.removeCallbacks(safetyStop);
         releasePlayer();
         try {

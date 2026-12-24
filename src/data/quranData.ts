@@ -795,35 +795,20 @@ export async function searchQuranVerses(
     return { results: [], mode: "offline", localSurahCount: Object.keys(OFFLINE_SURAHS).length };
   }
 
-  // Gather unique Surah entries from IndexedDB + bundled OFFLINE_SURAHS
+  // 1. Emit bundled OFFLINE_SURAHS synchronously (0 ms) before touching IndexedDB or network
   const surahMap = new Map<number, AyahItem[]>();
   for (const [surahNumStr, ayahs] of Object.entries(OFFLINE_SURAHS)) {
     surahMap.set(parseInt(surahNumStr, 10), ayahs);
   }
 
-  try {
-    const cachedEntries = await idbGetAllByPrefix<AyahItem[]>("noor_surah_text_v2_");
-    for (const entry of cachedEntries) {
-      const m = entry.key.match(/^noor_surah_text_v2_(\d+)_/);
-      if (!m || !Array.isArray(entry.value)) continue;
-      const surahNum = parseInt(m[1], 10);
-      // Prefer the active translation edition if multiple variants exist in IndexedDB
-      if (!surahMap.has(surahNum) || entry.key.endsWith(`_${translationId}`)) {
-        surahMap.set(surahNum, entry.value);
-      }
-    }
-  } catch {
-    // Fallback gracefully to bundled offline surahs
-  }
-
-  const localEntries = Array.from(surahMap.entries()).map(([surahNumber, ayahs]) => ({
+  let localEntries = Array.from(surahMap.entries()).map(([surahNumber, ayahs]) => ({
     surahNumber,
     ayahs,
   }));
-  const localHits = searchOfflineAyahCollection(trimmed, localEntries, 30);
+  let localHits = searchOfflineAyahCollection(trimmed, localEntries, 30);
 
   const exactRef = parseVerseReference(trimmed);
-  if (exactRef && localHits.length > 0) {
+  if (exactRef && localHits.length > 0 && surahMap.has(exactRef.surah)) {
     const refPayload = {
       results: localHits,
       mode: "reference" as const,
@@ -835,9 +820,49 @@ export async function searchQuranVerses(
 
   onLocalResults?.({
     results: localHits,
-    mode: "offline",
+    mode: exactRef && localHits.length > 0 ? "reference" : "offline",
     localSurahCount: localEntries.length,
   });
+
+  // 2. Merge any user-downloaded IndexedDB Surahs with bounded prefix scan
+  let idbUpdated = false;
+  try {
+    const cachedEntries = await idbGetAllByPrefix<AyahItem[]>("noor_surah_text_v2_");
+    for (const entry of cachedEntries) {
+      const m = entry.key.match(/^noor_surah_text_v2_(\d+)_/);
+      if (!m || !Array.isArray(entry.value)) continue;
+      const surahNum = parseInt(m[1], 10);
+      // Prefer the active translation edition if multiple variants exist in IndexedDB
+      if (!surahMap.has(surahNum) || entry.key.endsWith(`_${translationId}`)) {
+        surahMap.set(surahNum, entry.value);
+        idbUpdated = true;
+      }
+    }
+  } catch {
+    // Fallback gracefully to bundled offline surahs
+  }
+
+  if (idbUpdated) {
+    localEntries = Array.from(surahMap.entries()).map(([surahNumber, ayahs]) => ({
+      surahNumber,
+      ayahs,
+    }));
+    localHits = searchOfflineAyahCollection(trimmed, localEntries, 30);
+    onLocalResults?.({
+      results: localHits,
+      mode: exactRef && localHits.length > 0 ? "reference" : "offline",
+      localSurahCount: localEntries.length,
+    });
+  }
+
+  if (exactRef && localHits.length > 0) {
+    const refPayload = {
+      results: localHits,
+      mode: "reference" as const,
+      localSurahCount: localEntries.length,
+    };
+    return refPayload;
+  }
 
   const isOnline = typeof navigator === "undefined" ? false : navigator.onLine;
   if (!isOnline || trimmed.length < 2) {
@@ -850,7 +875,7 @@ export async function searchQuranVerses(
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
     const edition = containsArabicScript(trimmed) ? "quran-simple-clean" : translationId;
     let res: Response;
     try {

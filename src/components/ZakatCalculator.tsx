@@ -115,7 +115,8 @@ export const ZakatCalculator: React.FC = () => {
 
   // Load saved Zakat state from localStorage on mount
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (typeof window === "undefined") return;
+    const timerId = setTimeout(() => {
       try {
         const saved = localStorage.getItem("noor_zakat_state");
         if (saved) {
@@ -136,7 +137,8 @@ export const ZakatCalculator: React.FC = () => {
       } finally {
         hasHydratedRef.current = true;
       }
-    }
+    }, 0);
+    return () => clearTimeout(timerId);
   }, []);
 
   // Persist Zakat state to localStorage (only after initial load completes)

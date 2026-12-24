@@ -19,9 +19,10 @@ import {
 import {
   NotificationSettings,
   DEFAULT_NOTIFICATION_SETTINGS,
+  getActiveAdhanPlaybackStatus,
   normalizeAdhanMode,
   schedulePrayerNotifications,
-  stopWebAthanAudio,
+  stopAllAthanAudio,
 } from "@/utils/notifications";
 import {
   getLanguageDirection,
@@ -138,6 +139,10 @@ export default function Home() {
   const [largeTextMode, setLargeTextMode] = useState<boolean>(false);
   const [systemFontScale, setSystemFontScale] = useState<number>(1);
   const [isFocusSessionActive, setIsFocusSessionActive] = useState<boolean>(false);
+  const [activeAdhanRing, setActiveAdhanRing] = useState<{ isPlaying: boolean; title: string }>({
+    isPlaying: false,
+    title: "",
+  });
 
   // Persistent Quran Mini-Player Bridge
   const [miniAudio, setMiniAudio] = useState<MiniAudioSnapshot>(EMPTY_MINI_SNAPSHOT);
@@ -203,49 +208,52 @@ export default function Home() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    try {
-      const savedAudio = localStorage.getItem("noor_audio_enabled");
-      if (savedAudio !== null) {
-        setIsAudioEnabled(savedAudio === "true");
-      }
-      const savedTheme = localStorage.getItem("noor_app_theme") as AppTheme | null;
-      if (savedTheme && THEME_CYCLE.includes(savedTheme)) {
-        setTheme(savedTheme);
-      }
-      const savedSched = localStorage.getItem("noor_theme_schedule") as ThemeScheduleMode | null;
-      if (savedSched === "auto-sun" || savedSched === "manual") {
-        setThemeSchedule(savedSched);
-      }
-      const savedLang = localStorage.getItem(UI_LANG_STORAGE_KEY);
-      if (isSupportedUiLanguage(savedLang)) {
-        setUiLang(savedLang);
-      }
-      const savedLargeText = localStorage.getItem(LARGE_TEXT_STORAGE_KEY);
-      if (savedLargeText === "true") {
-        setLargeTextMode(true);
-      }
-      const savedNotif = localStorage.getItem("noor_notification_settings");
-      if (savedNotif) {
-        const parsed = JSON.parse(savedNotif) as Partial<NotificationSettings>;
-        setNotificationSettings({
-          ...DEFAULT_NOTIFICATION_SETTINGS,
-          ...parsed,
-          adhanMode: normalizeAdhanMode(parsed.adhanMode),
-        });
-      }
+    const timerId = setTimeout(() => {
+      try {
+        const savedAudio = localStorage.getItem("noor_audio_enabled");
+        if (savedAudio !== null) {
+          setIsAudioEnabled(savedAudio === "true");
+        }
+        const savedTheme = localStorage.getItem("noor_app_theme") as AppTheme | null;
+        if (savedTheme && THEME_CYCLE.includes(savedTheme)) {
+          setTheme(savedTheme);
+        }
+        const savedSched = localStorage.getItem("noor_theme_schedule") as ThemeScheduleMode | null;
+        if (savedSched === "auto-sun" || savedSched === "manual") {
+          setThemeSchedule(savedSched);
+        }
+        const savedLang = localStorage.getItem(UI_LANG_STORAGE_KEY);
+        if (isSupportedUiLanguage(savedLang)) {
+          setUiLang(savedLang);
+        }
+        const savedLargeText = localStorage.getItem(LARGE_TEXT_STORAGE_KEY);
+        if (savedLargeText === "true") {
+          setLargeTextMode(true);
+        }
+        const savedNotif = localStorage.getItem("noor_notification_settings");
+        if (savedNotif) {
+          const parsed = JSON.parse(savedNotif) as Partial<NotificationSettings>;
+          setNotificationSettings({
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            ...parsed,
+            adhanMode: normalizeAdhanMode(parsed.adhanMode),
+          });
+        }
 
-      const completed = localStorage.getItem("noor_onboarding_v1_done");
-      const hasExistingData =
-        Boolean(localStorage.getItem("noor_location")) ||
-        Boolean(localStorage.getItem("noor_salah_tracker"));
-      if (completed === "true" || hasExistingData) {
-        localStorage.setItem("noor_onboarding_v1_done", "true");
-      } else {
-        setShowSetupPrompt(true);
+        const completed = localStorage.getItem("noor_onboarding_v1_done");
+        const hasExistingData =
+          Boolean(localStorage.getItem("noor_location")) ||
+          Boolean(localStorage.getItem("noor_salah_tracker"));
+        if (completed === "true" || hasExistingData) {
+          localStorage.setItem("noor_onboarding_v1_done", "true");
+        } else {
+          setShowSetupPrompt(true);
+        }
+      } catch {
+        // Ignore storage read errors
       }
-    } catch {
-      // Ignore storage read errors
-    }
+    }, 0);
+    return () => clearTimeout(timerId);
   }, []);
 
   // Sync data-theme, RTL/LTR language direction, and Senior Large-Text mode on <html>
@@ -291,15 +299,35 @@ export default function Home() {
     };
   }, []);
 
-  // Mount QuranReader lazily on first visit or quick-resume jump, then keep alive for persistent background audio
+  // Poll native Android / web Adhan playback status so an unmistakable Stop Adhan banner appears whenever Adhan is calling
   useEffect(() => {
-    if (activeTab === "quran" || quranJumpRequest) {
-      setHasLoadedQuranModule(true);
-    }
-    if (activeTab === "media") {
-      setHasLoadedMediaModule(true);
-    }
-  }, [activeTab, quranJumpRequest]);
+    let cancelled = false;
+    const refreshAdhanRing = () => {
+      getActiveAdhanPlaybackStatus().then((st) => {
+        if (cancelled) return;
+        setActiveAdhanRing((prev) =>
+          prev.isPlaying === st.isPlaying && prev.title === st.title
+            ? prev
+            : { isPlaying: st.isPlaying, title: st.title }
+        );
+      });
+    };
+    refreshAdhanRing();
+    const intervalId = setInterval(refreshAdhanRing, 1500);
+    const onVisible = () => {
+      if (!document.hidden) refreshAdhanRing();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", refreshAdhanRing);
+    window.addEventListener("noor:athan-state", refreshAdhanRing);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", refreshAdhanRing);
+      window.removeEventListener("noor:athan-state", refreshAdhanRing);
+    };
+  }, []);
 
   // Screen Wake Lock: keep phone screen awake during Quran reading/audio, Adhkar, Qibla, or Ibadah Focus
   const shouldKeepScreenAwake =
@@ -318,6 +346,8 @@ export default function Home() {
   } = useWakeLock(shouldKeepScreenAwake);
 
   const handleChangeTab = (nextTab: NavTab) => {
+    if (nextTab === "quran") setHasLoadedQuranModule(true);
+    if (nextTab === "media") setHasLoadedMediaModule(true);
     setActiveTab(nextTab);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -365,11 +395,17 @@ export default function Home() {
     const next = !isAudioEnabled;
     setIsAudioEnabled(next);
     if (!next) {
-      stopWebAthanAudio();
+      void stopAllAthanAudio();
+      setActiveAdhanRing({ isPlaying: false, title: "" });
     }
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_audio_enabled", String(next));
     }
+  };
+
+  const handleStopActiveAdhan = () => {
+    void stopAllAthanAudio();
+    setActiveAdhanRing({ isPlaying: false, title: "" });
   };
 
   useEffect(() => {
@@ -462,6 +498,38 @@ export default function Home() {
 
       {/* Responsive Navigation Tabs (Desktop pills & mobile bottom bar) */}
       <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} uiLang={uiLang} />
+
+      {/* Sticky In-App Stop Adhan / Morning Adhkar Banner whenever native or web voice is actively calling */}
+      {activeAdhanRing.isPlaying && (() => {
+        const isAdhkarCall = (activeAdhanRing.title || "").toLowerCase().includes("adhkar");
+        return (
+          <div
+            role="region"
+            aria-label={isAdhkarCall ? "Active Morning Adhkar Recitation" : "Active Adhan Call"}
+            className="sticky top-[57px] z-40 bg-rose-950/95 backdrop-blur-xl border-b border-rose-500/50 px-3.5 sm:px-4 py-2.5 shadow-lg"
+          >
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-white truncate">
+                  {activeAdhanRing.title || (isAdhkarCall ? "Morning Adhkar is reading aloud" : "Adhan is calling")}
+                </p>
+                <p className="text-[11px] text-rose-200 truncate">
+                  {isAdhkarCall
+                    ? "Tap Stop Adhkar to silence the spoken recitation."
+                    : "Tap Stop Adhan to silence the call to prayer."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleStopActiveAdhan}
+                className="min-h-10 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-md shrink-0 active:scale-95 transition"
+              >
+                {isAdhkarCall ? "Stop Adhkar" : "Stop Adhan"}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Offline Indicator & Mobile Home-Screen Install Helper */}
       <PwaManager
@@ -650,6 +718,10 @@ export default function Home() {
           onChangeUiLang={handleChangeUiLang}
           largeTextMode={largeTextMode}
           onToggleLargeTextMode={handleToggleLargeTextMode}
+          wakeLockSupported={wakeLockSupported}
+          wakeLockEnabled={wakeLockEnabled}
+          wakeLockActive={isWakeLocked}
+          onToggleWakeLock={toggleWakeLockPreference}
         />
       )}
     </div>

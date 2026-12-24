@@ -3,8 +3,11 @@ package com.muslim.companion;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.os.Build;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 
 import androidx.core.content.ContextCompat;
 
@@ -17,8 +20,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 
+import java.util.Locale;
+
 @CapacitorPlugin(name = "NoorAdhan")
 public class NoorAdhanPlugin extends Plugin {
+    private TextToSpeech inAppTts = null;
+    private boolean inAppTtsReady = false;
+    private PluginCall pendingSpeechCall = null;
+    private String activeUtteranceId = null;
 
     @PluginMethod
     public void scheduleAlarms(PluginCall call) {
@@ -77,15 +86,174 @@ public class NoorAdhanPlugin extends Plugin {
 
     @PluginMethod
     public void stopAdhan(PluginCall call) {
-        Context context = getContext();
-        try {
-            Intent svc = new Intent(context, AdhanAlarmService.class);
-            svc.setAction(AdhanAlarmService.ACTION_STOP);
-            context.startService(svc);
-        } catch (Exception ignored) {
-            // Safe if service is not running
-        }
+        AdhanAlarmService.requestStop(getContext());
+        stopInAppTtsInternal();
         call.resolve();
+    }
+
+    /**
+     * Bridges native Android TextToSpeech into the Capacitor WebView so in-app Morning Adhkar
+     * (and all non-Quranic prophetic Duas) can be read aloud reliably even when Android WebView
+     * omits window.speechSynthesis.
+     */
+    @PluginMethod
+    public void speakText(PluginCall call) {
+        final String arabic = call.getString("arabic", "");
+        final String fallbackText = call.getString("fallbackText", "");
+        final float rate = call.getFloat("rate", 0.88f);
+
+        stopInAppTtsInternal();
+        pendingSpeechCall = call;
+
+        if (inAppTts != null && inAppTtsReady) {
+            dispatchUtterance(call, arabic, fallbackText, rate);
+            return;
+        }
+
+        try {
+            if (inAppTts != null) {
+                try {
+                    inAppTts.shutdown();
+                } catch (Exception ignored) {}
+                inAppTts = null;
+            }
+            inAppTtsReady = false;
+            inAppTts = new TextToSpeech(getContext().getApplicationContext(), status -> {
+                if (status != TextToSpeech.SUCCESS || inAppTts == null) {
+                    inAppTtsReady = false;
+                    resolvePendingSpeech(false, "unavailable");
+                    return;
+                }
+                inAppTtsReady = true;
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                inAppTts.setAudioAttributes(attrs);
+                inAppTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {}
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                            resolvePendingSpeech(true, "done");
+                        }
+                    }
+
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public void onError(String utteranceId) {
+                        if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                            resolvePendingSpeech(false, "error");
+                        }
+                    }
+                });
+
+                if (pendingSpeechCall == call) {
+                    dispatchUtterance(call, arabic, fallbackText, rate);
+                }
+            });
+        } catch (Exception e) {
+            resolvePendingSpeech(false, "exception");
+        }
+    }
+
+    @PluginMethod
+    public void stopSpeech(PluginCall call) {
+        stopInAppTtsInternal();
+        call.resolve();
+    }
+
+    private synchronized void dispatchUtterance(
+        PluginCall call,
+        String arabic,
+        String fallbackText,
+        float rate
+    ) {
+        if (inAppTts == null || !inAppTtsReady) {
+            resolvePendingSpeech(false, "not_ready");
+            return;
+        }
+        try {
+            inAppTts.setSpeechRate(Math.max(0.5f, Math.min(1.5f, rate)));
+            int arSupport = inAppTts.isLanguageAvailable(new Locale("ar"));
+            boolean canSpeakArabic = arSupport >= TextToSpeech.LANG_AVAILABLE && arabic != null && !arabic.trim().isEmpty();
+            String textToRead;
+            if (canSpeakArabic) {
+                inAppTts.setLanguage(new Locale("ar"));
+                textToRead = arabic;
+            } else {
+                inAppTts.setLanguage(Locale.US);
+                textToRead = (fallbackText != null && !fallbackText.trim().isEmpty()) ? fallbackText : arabic;
+            }
+            if (textToRead == null || textToRead.trim().isEmpty()) {
+                resolvePendingSpeech(false, "empty");
+                return;
+            }
+            String uttId = "noor_inapp_adhkar_" + System.currentTimeMillis();
+            activeUtteranceId = uttId;
+            int res = inAppTts.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, uttId);
+            if (res == TextToSpeech.ERROR) {
+                resolvePendingSpeech(false, "speak_error");
+            }
+        } catch (Exception e) {
+            resolvePendingSpeech(false, "speak_exception");
+        }
+    }
+
+    private synchronized void stopInAppTtsInternal() {
+        activeUtteranceId = null;
+        if (inAppTts != null) {
+            try {
+                inAppTts.stop();
+            } catch (Exception ignored) {}
+        }
+        if (pendingSpeechCall != null) {
+            JSObject cancelled = new JSObject();
+            cancelled.put("completed", false);
+            cancelled.put("reason", "stopped");
+            try {
+                pendingSpeechCall.resolve(cancelled);
+            } catch (Exception ignored) {}
+            pendingSpeechCall = null;
+        }
+    }
+
+    private synchronized void resolvePendingSpeech(boolean completed, String reason) {
+        activeUtteranceId = null;
+        if (pendingSpeechCall != null) {
+            JSObject res = new JSObject();
+            res.put("completed", completed);
+            res.put("reason", reason);
+            try {
+                pendingSpeechCall.resolve(res);
+            } catch (Exception ignored) {}
+            pendingSpeechCall = null;
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        stopInAppTtsInternal();
+        if (inAppTts != null) {
+            try {
+                inAppTts.shutdown();
+            } catch (Exception ignored) {}
+            inAppTts = null;
+            inAppTtsReady = false;
+        }
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void getPlaybackStatus(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("isPlaying", AdhanAlarmService.isActivePlaying());
+        res.put("title", AdhanAlarmService.getActiveTitle());
+        res.put("mode", AdhanAlarmService.getActiveMode());
+        res.put("voice", AdhanAlarmService.getActiveVoice());
+        call.resolve(res);
     }
 
     @PluginMethod

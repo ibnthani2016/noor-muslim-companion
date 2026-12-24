@@ -36,8 +36,7 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
         id: "wake-lock",
         title: "Keep Screen Awake",
         summary: "Prevents your screen from dimming while you read Quran, Adhkar, Qibla, or Focus.",
-        howToUse: "Tap the phone icon in the top bar on tablets or desktops to turn Wake Lock on or off.",
-        note: "Hidden in the top bar on narrow phone screens to save space; Ibadah Focus manages screen wake lock automatically during active sessions.",
+        howToUse: "On phones, open Settings -> Theme & Offsets -> Keep Screen Awake. On wider screens, you can also tap the phone icon directly in the top bar.",
       },
       {
         id: "theme-cycle",
@@ -162,9 +161,9 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
     subsections: [
       {
         id: "curated-adhkar",
-        title: "Curated Daily Adhkar Categories",
-        summary: "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, and tap counters.",
-        howToUse: "Select a category pill, read each dhikr, and tap its card to count down repeats to completion.",
+        title: "Curated Daily Adhkar, Read-Aloud Mode & Stop Button",
+        summary: "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, optional Read-Aloud or Not-Read-Aloud voice modes, Read All playback, and a dedicated Stop button.",
+        howToUse: "Select Morning or any category pill, choose Not Read Aloud (silent reading) or Read Aloud, tap Read All to hear the full sequence hands-free, and tap the red Stop button anytime to silence playback.",
       },
       {
         id: "hisn-library",
@@ -410,10 +409,10 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "settings-notifications",
-        title: "3-Mode Prayer Alerts, Muezzin Voices & Fajr Adhan",
-        summary: "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, ignores notification chimes). Includes 3 open-license Adhan voices, gentle chime, and dedicated Malmö Mosque Fajr Adhan.",
-        howToUse: "Set your mode, raise your Alarm slider above 80% for Full mode, enable Dedicated Fajr Adhan, and run the 10-second Test button with your screen locked.",
-        note: "On Android phones like Infinix, Tecno, Xiaomi, and Samsung, set Noor's Battery setting to Unrestricted. On iPhone, Apple limits notification sounds to 30 seconds and obeys the Silent switch.",
+        title: "3-Mode Prayer Alerts, Morning & Evening Adhkar Read-Aloud & Stop Controls",
+        summary: "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, full-screen Stop Adhan screen). Includes 3 open-license Adhan voices, gentle chime, dedicated Malmö Mosque Fajr Adhan, and optional Morning and Evening Adhkar Read-Aloud (30m after Sunrise and 30m after Asr) with one-tap Stop buttons.",
+        howToUse: "Set your prayer alert mode, choose whether Morning and Evening Adhkar are Not Read Aloud (silent reminder) or Read Aloud with a Stop button, and run the 10-second Test buttons to preview.",
+        note: "On Android phones like Infinix, Tecno, Xiaomi, and Samsung, set Noor's Battery setting to Unrestricted. You can silence an active Adhan or Morning/Evening Adhkar call from the lockscreen Stop button, heads-up banner, in-app red Stop bar, or either Volume key.",
       },
       {
         id: "settings-backup",

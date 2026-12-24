@@ -20,13 +20,16 @@ export function useWakeLock(shouldAcquire: boolean) {
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
 
   useEffect(() => {
-    setIsSupported(typeof navigator !== "undefined" && "wakeLock" in navigator);
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("noor_wake_lock_enabled");
-      if (saved !== null) {
-        setUserEnabled(saved === "true");
+    const timerId = setTimeout(() => {
+      setIsSupported(typeof navigator !== "undefined" && "wakeLock" in navigator);
+      if (typeof window !== "undefined") {
+        const saved = localStorage.getItem("noor_wake_lock_enabled");
+        if (saved !== null) {
+          setUserEnabled(saved === "true");
+        }
       }
-    }
+    }, 0);
+    return () => clearTimeout(timerId);
   }, []);
 
   const acquireLock = useCallback(async () => {
@@ -63,22 +66,28 @@ export function useWakeLock(shouldAcquire: boolean) {
 
   useEffect(() => {
     const active = shouldAcquire && userEnabled;
-    if (active) {
-      acquireLock();
-    } else {
-      releaseLock();
-    }
+    const timerId = setTimeout(() => {
+      if (active) {
+        void acquireLock();
+      } else {
+        void releaseLock();
+      }
+    }, 0);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible" && shouldAcquire && userEnabled) {
-        acquireLock();
+        void acquireLock();
       }
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      clearTimeout(timerId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      releaseLock();
+      if (sentinelRef.current && !sentinelRef.current.released) {
+        sentinelRef.current.release().catch(() => {});
+      }
+      sentinelRef.current = null;
     };
   }, [shouldAcquire, userEnabled, acquireLock, releaseLock]);
 

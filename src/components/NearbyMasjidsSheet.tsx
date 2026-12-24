@@ -267,10 +267,14 @@ export const NearbyMasjidsSheet: React.FC<NearbyMasjidsSheetProps> = ({
   };
 
   useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout> | undefined;
     if (isOpen) {
-      loadMasjids(false);
+      timerId = setTimeout(() => {
+        void loadMasjids(false);
+      }, 0);
     }
     return () => {
+      if (timerId !== undefined) clearTimeout(timerId);
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
     };

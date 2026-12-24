@@ -724,7 +724,7 @@ async function fetchItunesPodcastsDirect(
     `https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=16&term=${encodeURIComponent(
       query
     )}`,
-    { signal: AbortSignal.timeout(8000) }
+    { signal: AbortSignal.timeout(5500) }
   );
   if (!res.ok) throw new Error(`iTunes HTTP ${res.status}`);
   const data = await res.json();
@@ -733,7 +733,8 @@ async function fetchItunesPodcastsDirect(
 
 export async function searchPlayableScholarMedia(
   rawQuery: string,
-  limit: number = 18
+  limit: number = 18,
+  onProgress?: (partial: { items: SearchPlayableMediaItem[]; stageLabel: string }) => void
 ): Promise<ScholarSearchResponse> {
   const query = rawQuery.trim();
   const key = `${query.toLowerCase()}::${limit}`;
@@ -742,20 +743,44 @@ export async function searchPlayableScholarMedia(
     return cached;
   }
 
-  // Run Worker (YouTube Official RSS + Archive.org MP3) and Apple Podcasts CORS API in parallel
-  const [workerRes, podcastRes] = await Promise.allSettled([
-    fetch(
-      `${LIVE_SCHOLAR_FEEDS_ENDPOINT}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-      { signal: AbortSignal.timeout(12000) }
-    ).then(async (res) => {
-      if (!res.ok) throw new Error(`Worker HTTP ${res.status}`);
-      return (await res.json()) as {
-        items?: unknown;
-        sourcesStatus?: Partial<ScholarSearchSourcesStatus>;
-      };
-    }),
-    fetchItunesPodcastsDirect(query, 8),
-  ]);
+  let workerFinished = false;
+  let podcastsFinished = false;
+
+  const workerPromise = fetch(
+    `${LIVE_SCHOLAR_FEEDS_ENDPOINT}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    { signal: AbortSignal.timeout(8500) }
+  ).then(async (res) => {
+    if (!res.ok) throw new Error(`Worker HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      items?: unknown;
+      sourcesStatus?: Partial<ScholarSearchSourcesStatus>;
+    };
+    workerFinished = true;
+    if (!podcastsFinished && onProgress) {
+      const earlyItems = sanitizeSearchPlayableItems(data.items).slice(0, limit);
+      if (earlyItems.length > 0) {
+        onProgress({
+          items: earlyItems,
+          stageLabel: "YouTube, Archive & Dailymotion ready • finishing Apple Podcasts...",
+        });
+      }
+    }
+    return data;
+  });
+
+  const podcastPromise = fetchItunesPodcastsDirect(query, 8).then((items) => {
+    podcastsFinished = true;
+    if (!workerFinished && onProgress && items.length > 0) {
+      onProgress({
+        items: items.slice(0, limit),
+        stageLabel: "Podcast MP3s ready to play • loading YouTube, Archive & Dailymotion...",
+      });
+    }
+    return items;
+  });
+
+  // Run Worker (YouTube Official RSS + Archive.org MP3/MP4 + Dailymotion) and Apple Podcasts CORS API in parallel
+  const [workerRes, podcastRes] = await Promise.allSettled([workerPromise, podcastPromise]);
 
   if (workerRes.status === "rejected" && podcastRes.status === "rejected") {
     throw new Error("All scholar media search sources failed.");

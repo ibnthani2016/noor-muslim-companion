@@ -1,6 +1,36 @@
-import type { AdhanAlertMode, AthanVoiceId } from "@/types";
+import type { AdhanAlertMode, AdhkarAlertMode, AthanVoiceId } from "@/types";
 
 export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
+
+export interface MorningAdhkarModeOption {
+  id: AdhkarAlertMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const MORNING_ADHKAR_ALERT_MODES: MorningAdhkarModeOption[] = [
+  {
+    id: "notification",
+    label: "Not Read Aloud (Notification Only)",
+    shortLabel: "Silent Reminder",
+    description: "Sends a quiet text reminder without spoken recitation.",
+  },
+  {
+    id: "read-aloud",
+    label: "Read Aloud with Stop Button",
+    shortLabel: "Read Aloud",
+    description: "Recites the Adhkar supplications aloud with a one-tap Stop button.",
+  },
+];
+
+export const ADHKAR_ALERT_MODES = MORNING_ADHKAR_ALERT_MODES;
+
+export function normalizeMorningAdhkarMode(raw?: unknown): AdhkarAlertMode {
+  return raw === "read-aloud" ? "read-aloud" : "notification";
+}
+
+export const normalizeAdhkarAlertMode = normalizeMorningAdhkarMode;
 
 export interface AdhanModeOption {
   id: AdhanAlertMode;

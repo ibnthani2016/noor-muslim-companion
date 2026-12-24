@@ -25,6 +25,10 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
+    req.onblocked = () => {
+      dbPromise = null;
+      reject(new Error("IndexedDB blocked"));
+    };
     req.onerror = () => {
       dbPromise = null;
       reject(req.error);
@@ -79,29 +83,43 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
 }
 
 export async function idbGetAllByPrefix<T>(
-  prefix: string
+  prefix: string,
+  timeoutMs = 1200
 ): Promise<Array<{ key: string; value: T }>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const db = await openDb();
-    return await new Promise<Array<{ key: string; value: T }>>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const results: Array<{ key: string; value: T }> = [];
-      const req = store.openCursor();
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) {
-          resolve(results);
-          return;
-        }
-        const keyStr = String(cursor.key);
-        if (keyStr.startsWith(prefix)) {
-          results.push({ key: keyStr, value: cursor.value as T });
-        }
-        cursor.continue();
-      };
-      req.onerror = () => reject(req.error);
+    const idbWork = (async () => {
+      const db = await openDb();
+      return await new Promise<Array<{ key: string; value: T }>>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        const results: Array<{ key: string; value: T }> = [];
+        const range =
+          typeof IDBKeyRange !== "undefined" && prefix.length > 0
+            ? IDBKeyRange.bound(prefix, `${prefix}\uffff`)
+            : undefined;
+        const req = range ? store.openCursor(range) : store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) {
+            resolve(results);
+            return;
+          }
+          const keyStr = String(cursor.key);
+          if (keyStr.startsWith(prefix)) {
+            results.push({ key: keyStr, value: cursor.value as T });
+          }
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    })();
+
+    const timeoutGuard = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("IndexedDB prefix scan timeout")), timeoutMs);
     });
+
+    return await Promise.race([idbWork, timeoutGuard]);
   } catch {
     if (typeof window === "undefined") return [];
     const results: Array<{ key: string; value: T }> = [];
@@ -119,6 +137,8 @@ export async function idbGetAllByPrefix<T>(
       }
     }
     return results;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

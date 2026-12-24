@@ -32,7 +32,15 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
   const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
   const [isMasjidsOpen, setIsMasjidsOpen] = useState<boolean>(false);
   const [permissionState, setPermissionState] = useState<"prompt" | "granted" | "denied">("prompt");
-  const [needsOrientationPermission, setNeedsOrientationPermission] = useState<boolean>(false);
+  const [needsOrientationPermission] = useState<boolean>(() => {
+    if (typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined") {
+      return false;
+    }
+    const devEvent = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    return typeof devEvent?.requestPermission === "function";
+  });
   const [manualOffset, setManualOffset] = useState<number>(0);
   const [useManualMode, setUseManualMode] = useState<boolean>(false);
   const [solarNow, setSolarNow] = useState<Date>(() => new Date());
@@ -139,9 +147,7 @@ export const QiblaCompass: React.FC<QiblaCompassProps> = ({ location }) => {
       requestPermission?: () => Promise<string>;
     };
     if (typeof window !== "undefined") {
-      if (typeof devEvent?.requestPermission === "function") {
-        setNeedsOrientationPermission(true);
-      } else {
+      if (typeof devEvent?.requestPermission !== "function") {
         const win: Window = window;
         const hasAbsolute =
           "ondeviceorientationabsolute" in (win as unknown as Record<string, unknown>);

@@ -14,13 +14,13 @@ import {
 } from "@/types";
 import {
   ADHAN_ALERT_MODES,
-  ATHAN_VOICES,
   cacheAthanVoice,
   DEDICATED_FAJR_ATHAN,
   getAthanVoiceMeta,
   normalizeAdhanMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
+import { SettingsNotificationsTab } from "@/components/SettingsNotificationsTab";
 import {
   COUNTRY_DIRECTORY,
   WORLD_CITIES,
@@ -60,7 +60,6 @@ import {
   Check,
   MapPin,
   Sliders,
-  Bell,
   Clock,
   Palette,
   Moon,
@@ -83,6 +82,7 @@ import {
   Crosshair,
   Bookmark,
   Trash2,
+  Smartphone,
 } from "lucide-react";
 
 interface SettingsModalProps {
@@ -113,6 +113,10 @@ interface SettingsModalProps {
   onChangeUiLang?: (lang: UiLanguage) => void;
   largeTextMode?: boolean;
   onToggleLargeTextMode?: () => void;
+  wakeLockSupported?: boolean;
+  wakeLockEnabled?: boolean;
+  wakeLockActive?: boolean;
+  onToggleWakeLock?: () => void;
 }
 
 const METHODS: { key: CalculationMethodKey; name: string; region: string }[] = [
@@ -173,6 +177,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeUiLang,
   largeTextMode = false,
   onToggleLargeTextMode,
+  wakeLockSupported = false,
+  wakeLockEnabled = true,
+  wakeLockActive = false,
+  onToggleWakeLock,
 }) => {
   const dict = getTranslations(uiLang);
   const [citySearch, setCitySearch] = useState("");
@@ -193,21 +201,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [manualLon, setManualLon] = useState<string>(() => location.longitude.toFixed(5));
   const [manualLabel, setManualLabel] = useState<string>(() => location.label || "");
   const [isReverseLookingUp, setIsReverseLookingUp] = useState<boolean>(false);
-  const [notifPermission, setNotifPermission] = useState<string>("default");
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "default"
+  );
   const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | "fajr" | null>(null);
   const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setNotifPermission(Notification.permission);
-    }
+    const timerId = setTimeout(() => {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        setNotifPermission(Notification.permission);
+      }
+    }, 0);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      clearTimeout(timerId);
       window.removeEventListener("keydown", onKeyDown);
       if (athanPreviewRef.current) {
         athanPreviewRef.current.pause();
@@ -1213,6 +1226,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
+              {/* Keep Screen Awake (Mobile-reachable toggle matching Top Bar control) */}
+              {wakeLockSupported && onToggleWakeLock && (
+                <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Smartphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-white">
+                        Keep Screen Awake{wakeLockEnabled && wakeLockActive ? " (Active)" : ""}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Prevents your phone screen from dimming while reading Quran, Adhkar, Qibla, or Focus.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleWakeLock}
+                    aria-label="Toggle Keep Screen Awake"
+                    className={`min-h-10 px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 transition ${
+                      wakeLockEnabled
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
+                    {wakeLockEnabled ? "ON" : "OFF"}
+                  </button>
+                </div>
+              )}
+
               {/* 4-Theme Engine + Auto Sunrise/Maghrib Schedule */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -1400,363 +1442,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {activeTab === "notifications" && (
-            <div className="space-y-5">
-              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {isNativeNotificationPlatform()
-                        ? selectedAdhanMode === "notification"
-                          ? "Sends prayer-time notifications without Adhan audio."
-                          : selectedAdhanMode === "interruptible"
-                          ? "Plays Adhan on Notification volume and yields to calls or other audio."
-                          : "Uses exact wake-up alarms on Alarm volume with your chosen Muezzin voice."
-                        : notifPermission === "granted"
-                        ? "Browser alerts are enabled for open tabs."
-                        : notifPermission === "denied"
-                        ? "Blocked in browser settings. Re-enable in site permissions."
-                        : "Allow alerts when prayer windows begin."}
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleRequestPermission}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
-                  >
-                    {isNativeNotificationPlatform()
-                      ? selectedAdhanMode === "notification"
-                        ? "Test Notification (10s)"
-                        : "Test Athan (10s)"
-                      : notifPermission === "granted"
-                      ? "Test Alert"
-                      : "Allow Alerts"}
-                  </button>
-                </div>
-                <p className="text-[11px] text-amber-300/90 leading-snug">
-                  On Infinix, Xiaomi, Tecno, and Samsung phones, set Noor&apos;s Battery setting to{" "}
-                  <strong>Unrestricted</strong> so Athan still calls when the screen is off.
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/40 border border-slate-800">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
-                    <Bell className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h5 className="font-bold text-sm text-white">Enable All Reminders</h5>
-                    <p className="text-[11px] text-slate-400">Master alarm switch</p>
-                  </div>
-                </div>
-
-                <input
-                  type="checkbox"
-                  checked={notificationSettings.enabled}
-                  onChange={() => toggleNotificationItem("enabled")}
-                  className="w-5 h-5 accent-emerald-500 cursor-pointer"
-                />
-              </div>
-
-              {/* Prayer Alert Mode: Notification Only / Interruptible / Full Uninterruptible */}
-              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold text-slate-200">Prayer Alert Mode</h4>
-                  <span className="text-[10px] text-emerald-300 font-semibold">
-                    {ADHAN_ALERT_MODES.find((m) => m.id === selectedAdhanMode)?.shortLabel}
-                  </span>
-                </div>
-                <div className="space-y-2 text-xs" role="radiogroup" aria-label="Prayer Alert Mode">
-                  {ADHAN_ALERT_MODES.map((mode) => {
-                    const isSelected = selectedAdhanMode === mode.id;
-                    return (
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        key={mode.id}
-                        disabled={!notificationSettings.enabled}
-                        onClick={() => handleSelectAdhanMode(mode.id)}
-                        className={`w-full p-3 rounded-xl border text-left transition active:scale-[0.99] flex items-start justify-between gap-3 ${
-                          isSelected
-                            ? "bg-emerald-950/50 border-emerald-500 text-emerald-100"
-                            : "bg-slate-950/50 border-slate-800 text-slate-300 hover:border-slate-700"
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="font-bold text-white flex items-center gap-1.5">
-                            <span>{mode.label}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                          </div>
-                          <p className="text-[11px] text-slate-300/90 leading-snug">
-                            {mode.description}
-                          </p>
-                        </div>
-                        <span
-                          className={`mt-1 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                            isSelected ? "border-emerald-400" : "border-slate-600"
-                          }`}
-                        >
-                          {isSelected && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-slate-400 leading-snug">
-                  On iPhone, Apple caps local prayer sounds at 30 seconds and obeys the Silent switch.
-                </p>
-              </div>
-
-              {/* Pre-Prayer Reminder Lead Time */}
-              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
-                <h4 className="text-xs font-bold text-slate-200">Pre-Prayer Reminder Offset</h4>
-                <div className="grid grid-cols-4 gap-1.5 text-xs">
-                  {([0, 5, 10, 15] as const).map((mins) => {
-                    const active = (notificationSettings.prePrayerMinutes || 0) === mins;
-                    return (
-                      <button
-                        type="button"
-                        key={mins}
-                        disabled={!notificationSettings.enabled}
-                        onClick={() =>
-                          onUpdateNotifications({
-                            ...notificationSettings,
-                            prePrayerMinutes: mins,
-                          })
-                        }
-                        className={`py-2 px-2 rounded-xl border font-semibold transition active:scale-95 ${
-                          active
-                            ? "bg-emerald-600 border-emerald-400 text-white"
-                            : "bg-slate-950/50 border-slate-800 text-slate-300 hover:text-white"
-                        }`}
-                      >
-                        {mins === 0 ? "At Time" : `${mins}m Early`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Selectable Muezzin Athan Voice (Offline Cached) */}
-              <div className={`space-y-2 transition-opacity ${selectedAdhanMode === "notification" ? "opacity-65" : ""}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold text-slate-200">Muezzin Athan Voice</h4>
-                  {selectedAdhanMode === "notification" && (
-                    <span className="text-[10px] text-amber-300">
-                      Preview only in Notification Only mode
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-2 text-xs">
-                  {ATHAN_VOICES.map((voice) => {
-                    const isSelected = (notificationSettings.athanVoice || "makkah") === voice.id;
-                    const isPlaying = previewingVoice === voice.id;
-                    return (
-                      <div
-                        key={voice.id}
-                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition ${
-                          isSelected
-                            ? "bg-emerald-950/50 border-emerald-500 text-emerald-200"
-                            : "bg-slate-950/50 border-slate-800 text-slate-300"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSelectAthanVoice(voice.id)}
-                          className="text-left flex-1 min-w-0"
-                        >
-                          <div className="font-bold text-white flex items-center gap-1.5">
-                            <span className="truncate">{voice.name}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">{voice.subtitle}</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePreviewVoice(voice.id)}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 active:scale-95 transition ${
-                            isPlaying
-                              ? "bg-rose-600 border-rose-500 text-white"
-                              : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
-                          }`}
-                        >
-                          {isPlaying ? "Stop" : "Test"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Dedicated Fajr Adhan Option (includes As-salatu khayrun min an-nawm) */}
-                <div className="p-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateNotifications({
-                          ...notificationSettings,
-                          dedicatedFajrAdhan: notificationSettings.dedicatedFajrAdhan === false,
-                        })
-                      }
-                      className="text-left flex-1 min-w-0"
-                    >
-                      <div className="font-bold text-white flex items-center gap-1.5">
-                        <span>Dedicated Fajr Adhan</span>
-                        {notificationSettings.dedicatedFajrAdhan !== false && (
-                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        )}
-                      </div>
-                      <div className="text-[10px] text-slate-300 leading-snug">
-                        {DEDICATED_FAJR_ATHAN.name}: {DEDICATED_FAJR_ATHAN.subtitle}
-                      </div>
-                    </button>
-                    <input
-                      type="checkbox"
-                      aria-label="Use dedicated Fajr Adhan"
-                      checked={notificationSettings.dedicatedFajrAdhan !== false}
-                      onChange={(e) =>
-                        onUpdateNotifications({
-                          ...notificationSettings,
-                          dedicatedFajrAdhan: e.target.checked,
-                        })
-                      }
-                      className="accent-emerald-500 mt-0.5 shrink-0"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewVoice("fajr")}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                        previewingVoice === "fajr"
-                          ? "bg-rose-600 border-rose-500 text-white"
-                          : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
-                      }`}
-                    >
-                      {previewingVoice === "fajr" ? "Stop Preview" : "Preview Fajr"}
-                    </button>
-                    {isNativeNotificationPlatform() && selectedAdhanMode !== "notification" && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await scheduleTestAthanNotification(
-                            "fajr",
-                            location.city,
-                            10,
-                            selectedAdhanMode
-                          );
-                          showToast(
-                            ok
-                              ? selectedAdhanMode === "interruptible"
-                                ? "Test interruptible Fajr Adhan scheduled in 10s on Notification volume."
-                                : "Test Fajr Adhan scheduled in 10s on Alarm volume."
-                              : "Could not schedule test Fajr Adhan.",
-                            ok ? "success" : "error"
-                          );
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-800 border-emerald-500/40 text-emerald-200 hover:text-white transition"
-                      >
-                        {selectedAdhanMode === "interruptible"
-                          ? "Test Fajr Adhan (10s)"
-                          : "Test Fajr Alarm (10s)"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
-                <h4 className="text-xs font-bold text-slate-200">Individual Prayer Alarms</h4>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  {[
-                    { key: "fajr", name: "Fajr (الفجر)" },
-                    { key: "dhuhr", name: "Dhuhr (الظهر)" },
-                    { key: "asr", name: "Asr (العصر)" },
-                    { key: "maghrib", name: "Maghrib (المغرب)" },
-                    { key: "isha", name: "Isha (العشاء)" },
-                  ].map((p) => {
-                    const isChecked = notificationSettings[
-                      p.key as keyof NotificationSettings
-                    ] as boolean;
-                    return (
-                      <button
-                        type="button"
-                        key={p.key}
-                        disabled={!notificationSettings.enabled}
-                        onClick={() =>
-                          toggleNotificationItem(p.key as keyof NotificationSettings)
-                        }
-                        className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
-                          isChecked && notificationSettings.enabled
-                            ? "bg-emerald-950/40 border-emerald-500/60 text-emerald-300"
-                            : "bg-slate-950/40 border-slate-800/80 text-slate-400"
-                        }`}
-                      >
-                        <span className="font-semibold text-white">{p.name}</span>
-                        <input
-                          type="checkbox"
-                          checked={isChecked && notificationSettings.enabled}
-                          readOnly
-                          tabIndex={-1}
-                          className="accent-emerald-500 pointer-events-none"
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
-                <h4 className="text-xs font-bold text-slate-200">Daily Supplications Reminders</h4>
-                <div className="space-y-2 text-xs">
-                  <button
-                    type="button"
-                    disabled={!notificationSettings.enabled}
-                    onClick={() => toggleNotificationItem("adhkarMorning")}
-                    className={`w-full cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
-                      notificationSettings.adhkarMorning && notificationSettings.enabled
-                        ? "bg-teal-950/40 border-teal-500/60 text-teal-300"
-                        : "bg-slate-950/40 border-slate-800/80 text-slate-400"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-semibold text-white">Morning Adhkar (أذكار الصباح)</div>
-                      <div className="text-[10px] text-slate-400">30 mins after Sunrise</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={notificationSettings.adhkarMorning && notificationSettings.enabled}
-                      readOnly
-                      tabIndex={-1}
-                      className="accent-teal-500 pointer-events-none"
-                    />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!notificationSettings.enabled}
-                    onClick={() => toggleNotificationItem("adhkarEvening")}
-                    className={`w-full cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
-                      notificationSettings.adhkarEvening && notificationSettings.enabled
-                        ? "bg-teal-950/40 border-teal-500/60 text-teal-300"
-                        : "bg-slate-950/40 border-slate-800/80 text-slate-400"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-semibold text-white">Evening Adhkar (أذكار المساء)</div>
-                      <div className="text-[10px] text-slate-400">30 mins after Asr</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={notificationSettings.adhkarEvening && notificationSettings.enabled}
-                      readOnly
-                      tabIndex={-1}
-                      className="accent-teal-500 pointer-events-none"
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <SettingsNotificationsTab
+              notificationSettings={notificationSettings}
+              onUpdateNotifications={onUpdateNotifications}
+              selectedAdhanMode={selectedAdhanMode}
+              notifPermission={notifPermission}
+              previewingVoice={previewingVoice}
+              city={location.city}
+              onRequestPermission={handleRequestPermission}
+              onToggleNotificationItem={toggleNotificationItem}
+              onSelectAdhanMode={handleSelectAdhanMode}
+              onSelectAthanVoice={handleSelectAthanVoice}
+              onPreviewVoice={handlePreviewVoice}
+            />
           )}
 
           {activeTab === "backup" && (

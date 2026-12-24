@@ -183,12 +183,14 @@ export const CardStudio: React.FC<CardStudioProps> = ({ initialAyah }) => {
 
   // If initialAyah is provided, load it
   useEffect(() => {
-    if (initialAyah) {
+    if (!initialAyah) return;
+    const timerId = setTimeout(() => {
       setArabicText(initialAyah.arabic);
       setEnglishText(initialAyah.english);
       setAttribution(initialAyah.reference);
       setPalette("gold");
-    }
+    }, 0);
+    return () => clearTimeout(timerId);
   }, [initialAyah]);
 
   const handleSelectTemplate = (template: CardTemplate) => {

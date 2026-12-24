@@ -1121,3 +1121,95 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - Add pure helpers in `src/utils/sleepTimer.ts` (`10/15/20/30/45/60m` presets, `1` to `180` custom minutes, wall-clock expiration timestamps, `M:SS` / `H:MM:SS` formatting, and 6-second linear fade-out curve) plus `src/hooks/useSleepTimer.ts` and `src/components/SleepTimerButton.tsx`.
   - Wire the timer into `QuranReader.tsx` / `QuranAudioBar.tsx` / `MiniAudioPlayer.tsx` (via `MiniAudioSnapshot.sleepTimerLabel`) and into `MediaHub.tsx` / `MediaQuranLibrary.tsx`, supporting **End of Surah**, **End of Quran (Surah 114)**, `+5m` extend, cancel, automatic volume restore, and visibility-resume catch-up.
   - Add unit tests in `tests/noor-core.test.mts` and bump `public/sw.js` to `noor-app-shell-v29`.
+
+
+---
+
+### [DEC-051] iOS 16.0 Deployment Target & Native `.caf` Notification Clips (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #mobile #ios #architecture
+- **Context:** Capacitor 9.2.0 and `@capacitor/local-notifications@9.0.1` require iOS 16.0 in Xcode 26.6, and Apple limits local notification sounds to 30 seconds in `.caf`/`.wav`/`.aiff` format inside the app bundle.
+- **Decision:**
+  - Bump `IPHONEOS_DEPLOYMENT_TARGET` to `16.0` in [`ios/App/App.xcodeproj/project.pbxproj`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/ios/App/App.xcodeproj/project.pbxproj) and `.v16` in [`ios/App/CapApp-SPM/Package.swift`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/ios/App/CapApp-SPM/Package.swift), bundle 5 IMA4 `.caf` clips under `30s`, enable `UIBackgroundModes: audio`, and guard GitHub Pages `basePath` with `CAPACITOR_BUILD !== "true"`.
+- **Consequences & Trade-offs:**
+  - **Positive:** Cloud macOS Xcode builds compile cleanly into an `.ipa` with offline notification clips and background audio support.
+  - **Negative / Risks:** Drops iOS 15 devices and remains subject to Apple's 30-second notification clip cap and hardware Silent switch.
+
+---
+
+### [DEC-052] 3-Option Prayer Alert Mode Picker (Notification, Interruptible, Full Uninterruptible) (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #mobile #android #frontend
+- **Context:** Users needed control over whether prayer alerts fire quietly as a banner chime, play an Adhan that yields politely to phone calls and media, or ring at full uninterruptible alarm volume.
+- **Decision:**
+  - Add `AdhanAlertMode = "notification" | "interruptible" | "uninterruptible"` in [`src/types/index.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/types/index.ts) and [`src/utils/athanAudio.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/athanAudio.ts).
+  - Route `interruptible` on Android through `setExactAndAllowWhileIdle`, `USAGE_NOTIFICATION`, `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, `RINGER_MODE_NORMAL`, and a swipe-dismissible channel in [`AdhanAlarmService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmService.java), while keeping `uninterruptible` on `setAlarmClock` and `USAGE_ALARM`.
+- **Consequences & Trade-offs:**
+  - **Positive:** Matches real daily situations (meetings vs waking up for Fajr).
+  - **Negative / Risks:** Adds dual audio-focus paths in `AdhanAlarmService` that require testing across OEM ringer states.
+
+---
+
+### [DEC-053] 5-Source Progressive Playable Scholar Search, Smart Embeds & Safe Android Link Handoff (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #backend #frontend #android #security
+- **Context:** Users wanted searched Sunni scholar lectures to play directly inside Noor without API keys or ToS-violating scrapers, and external YouTube links crashed on phones where broken third-party apps (such as OKash) hijacked unexported WebView intents.
+- **Decision:**
+  - Query YouTube Official RSS, Internet Archive MP3 (`mediatype:audio`), Internet Archive MP4 (`mediatype:movies`), and Dailymotion API from [`workers/scholar-feeds/src/index.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/workers/scholar-feeds/src/index.ts) with bounded stage timeouts (`2.4s` to `3.8s`) and 30-minute edge caching, paired with direct client-side CORS Apple Podcasts search and progressive UI streaming in [`src/utils/scholarFeeds.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/scholarFeeds.ts) and [`src/components/ScholarSearchResults.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/ScholarSearchResults.tsx).
+  - Support pasted single-link official embeds (YouTube, Dailymotion, TikTok, Facebook video, Mixlr, SoundCloud, MP3/MP4) and intercept external links in [`NoorMediaPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorMediaPlugin.java) to verify `activityInfo.exported` and catch `SecurityException`.
+- **Consequences & Trade-offs:**
+  - **Positive:** Sub-second progressive podcast results, ~4.5s uncached multi-source results, zero scraping, and crash-proof external links.
+  - **Negative / Risks:** Closed platforms without open search APIs still require pasting a single post link or opening external search.
+
+---
+
+### [DEC-054] Native Android Ibadah Focus App Blocking Guard (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #android #mobile #security
+- **Context:** Web timers alone cannot stop a user from switching to distracting social apps during an Ibadah Focus session on Android.
+- **Decision:**
+  - Implement [`FocusGuardService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/FocusGuardService.java), [`FocusBlockActivity.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/FocusBlockActivity.java), and [`NoorFocusGuardPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorFocusGuardPlugin.java) using `UsageStatsManager.queryEvents` (`PACKAGE_USAGE_STATS`) + `SYSTEM_ALERT_WINDOW` + `FOREGROUND_SERVICE_SPECIAL_USE`, permanently allowlisting Noor, Settings, System UI, dialers, emergency packages, SMS, and the default home launcher.
+- **Consequences & Trade-offs:**
+  - **Positive:** Avoids intrusive Accessibility Services while providing real Android app blocking protected by the user's Focus PIN.
+  - **Negative / Risks:** Requires two manual Android permission grants and Google Play Console declarations before store publication.
+
+---
+
+### [DEC-055] Offline App Guide & Synchronous Offline-First Quran Search (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #frontend #ux #performance
+- **Context:** Users requested a clear explainer for every section and subsection, and full E2E testing revealed that `searchQuranVerses` waited on cold IndexedDB initialization before emitting already-bundled offline Surahs, while `decissions.md` duplicated `decisions.md`.
+- **Decision:**
+  - Add [`src/data/appGuideData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/appGuideData.ts) and [`src/components/AppGuideSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AppGuideSheet.tsx) covering all 11 sections and 48 subsections offline, add a mobile-reachable **Keep Screen Awake** toggle in [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx), emit `OFFLINE_SURAHS` synchronously on tick 0 in [`src/data/quranData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/quranData.ts) with `IDBKeyRange.bound` + timeout in [`src/utils/offlineDb.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/offlineDb.ts), and consolidate duplicate `decissions.md` into `decisions.md`.
+- **Consequences & Trade-offs:**
+  - **Positive:** Instant (`< 5 ms` pre-debounce) bundled Quran verse hits, full offline documentation, and one canonical decision log.
+  - **Negative / Risks:** Guide copy in `appGuideData.ts` must be updated alongside future UI changes.
+
+
+---
+
+### [DEC-056] Full-Screen Android Adhan Stop Screen, Non-Silent Heads-Up Action & In-App Stop Banner (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #android #mobile #ux
+- **Context:** When the live 12:47 Dhuhr Adhan fired on the connected Android 11 `Infinix X697`, no Stop button was visible because `NotificationCompat.Builder.setSilent(true)` demoted the foreground notification into Android 11's collapsed silent section, no `setFullScreenIntent` lockscreen call screen existed, and opening `MainActivity` showed no in-app Stop Adhan control for native `AdhanAlarmService`.
+- **Decision:**
+  - Remove `.setSilent(true)` from [`AdhanAlarmService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmService.java) (relying on `setSound(null, null)` on new `v2` channels so heads-up banners and `STOP ADHAN` action buttons stay prominent), route Stop actions through `AdhanAlarmReceiver.ACTION_STOP_ADHAN` -> `AdhanAlarmService.requestStop`, and add [`AdhanRingActivity.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanRingActivity.java) (`showWhenLocked`, `turnScreenOn`, `USE_FULL_SCREEN_INTENT`, Volume-button silence).
+  - Expose `getPlaybackStatus()` on [`NoorAdhanPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorAdhanPlugin.java) and render a sticky in-app **Stop Adhan** banner in [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx) while wiring top-bar Mute to `stopAllAthanAudio()`.
+- **Consequences & Trade-offs:**
+  - **Positive:** Users get an unmistakable **Stop Adhan** button on the lockscreen, in heads-up banners, inside Noor, and via hardware volume keys.
+  - **Negative / Risks:** Adds `USE_FULL_SCREEN_INTENT` (auto-granted for alarm apps on Android 11 to 13; subject to Google Play full-screen alarm declaration on Android 14+).
+
+---
+
+### [DEC-057] Optional Morning & Evening Adhkar Read-Aloud Mode, Native Android WebView TTS Bridge & Stop Controls (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #android #mobile #frontend #audio #ux
+- **Context:** Users requested options for Morning and Evening Adhkar to either be read aloud or remain silent (not read aloud), paired with an immediate Stop button. Standard Android System WebView does not expose `window.speechSynthesis` reliably for non-Quranic prophetic Duas, and scheduled Morning (30m after Sunrise) and Evening (30m after Asr) Adhkar reminders previously only posted silent notifications.
+- **Decision:**
+  - Add in-app **Not Read Aloud** vs **Read Aloud** options, **Read All** sequential recitation, and an always-reachable red **Stop** button across Morning, Evening, and daily Adhkar categories in [`src/components/AdhkarTasbih.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AdhkarTasbih.tsx).
+  - Bridge native Android `TextToSpeech` into Capacitor via `speakText` and `stopSpeech` in [`NoorAdhanPlugin.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorAdhanPlugin.java) (using offline Arabic TTS when installed and falling back cleanly to transliteration + English translation when offline Arabic voice packs are absent).
+  - Add `AdhkarAlertMode = "notification" | "read-aloud"` (`morningAdhkarMode` and `eveningAdhkarMode`) in [`src/utils/notifications.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/notifications.ts) and [`src/components/SettingsNotificationsTab.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsNotificationsTab.tsx), routing scheduled `"read-aloud"` reminders through `VOICE_MORNING_ADHKAR` and `VOICE_EVENING_ADHKAR` in [`AdhanAlarmService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmService.java) with lockscreen `STOP MORNING ADHKAR` / `STOP EVENING ADHKAR`, heads-up `STOP ADHKAR`, Volume-key silence, and the in-app `Stop Adhkar` banner.
+- **Consequences & Trade-offs:**
+  - **Positive:** Works offline across both the Morning and Evening Adhkar readers and scheduled post-Sunrise / post-Asr reminders on Android and Web, with instant Stop buttons at every layer.
+  - **Negative / Risks:** Android phones without Google Speech Services' Arabic offline voice pack downloaded will hear the transliterated + English fallback until Arabic TTS data is installed in Android Settings.
+

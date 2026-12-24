@@ -271,11 +271,11 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 
   // Local 1-second countdown ticker isolated to PrayerTimes
   useEffect(() => {
-    if (!nextPrayerTargetTime) {
-      setLiveCountdown(timeRemaining || "00:00:00");
-      return;
-    }
     const updateTick = () => {
+      if (!nextPrayerTargetTime) {
+        setLiveCountdown(timeRemaining || "00:00:00");
+        return;
+      }
       const diffMs = Math.max(0, nextPrayerTargetTime.getTime() - Date.now());
       const totalSeconds = Math.floor(diffMs / 1000);
       const hours = Math.floor(totalSeconds / 3600);
@@ -285,9 +285,15 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
         `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
       );
     };
-    updateTick();
+    const initialTimer = setTimeout(updateTick, 0);
+    if (!nextPrayerTargetTime) {
+      return () => clearTimeout(initialTimer);
+    }
     const timer = setInterval(updateTick, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [nextPrayerTargetTime, timeRemaining]);
 
   // Stop Athan preview if global audio is muted

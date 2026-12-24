@@ -54,33 +54,36 @@ export function usePrayerTimes() {
 
   // Load saved preferences from localStorage and set live device clock on mount
   useEffect(() => {
-    setIsHydrated(true);
-    setCurrentTime(new Date());
-    try {
-      const savedLoc = localStorage.getItem("noor_location");
-      if (savedLoc) setLocation(JSON.parse(savedLoc));
+    const timerId = setTimeout(() => {
+      setIsHydrated(true);
+      setCurrentTime(new Date());
+      try {
+        const savedLoc = localStorage.getItem("noor_location");
+        if (savedLoc) setLocation(JSON.parse(savedLoc));
 
-      const savedMethod = localStorage.getItem("noor_method") as CalculationMethodKey;
-      if (savedMethod) setMethodKey(savedMethod);
+        const savedMethod = localStorage.getItem("noor_method") as CalculationMethodKey;
+        if (savedMethod) setMethodKey(savedMethod);
 
-      const savedMadhab = localStorage.getItem("noor_madhab") as MadhabKey;
-      if (savedMadhab) setMadhabKey(savedMadhab);
+        const savedMadhab = localStorage.getItem("noor_madhab") as MadhabKey;
+        if (savedMadhab) setMadhabKey(savedMadhab);
 
-      const savedOffsets = localStorage.getItem("noor_prayer_offsets");
-      if (savedOffsets) {
-        setPrayerOffsets({ ...DEFAULT_PRAYER_OFFSETS, ...JSON.parse(savedOffsets) });
+        const savedOffsets = localStorage.getItem("noor_prayer_offsets");
+        if (savedOffsets) {
+          setPrayerOffsets({ ...DEFAULT_PRAYER_OFFSETS, ...JSON.parse(savedOffsets) });
+        }
+
+        const savedHighLat = localStorage.getItem("noor_high_lat_rule") as HighLatitudeRuleKey;
+        if (savedHighLat) setHighLatRule(savedHighLat);
+
+        const savedHijriOffset = localStorage.getItem("noor_hijri_offset");
+        if (savedHijriOffset !== null) {
+          setHijriOffset(parseInt(savedHijriOffset, 10) || 0);
+        }
+      } catch (e) {
+        console.warn("Error reading localStorage:", e);
       }
-
-      const savedHighLat = localStorage.getItem("noor_high_lat_rule") as HighLatitudeRuleKey;
-      if (savedHighLat) setHighLatRule(savedHighLat);
-
-      const savedHijriOffset = localStorage.getItem("noor_hijri_offset");
-      if (savedHijriOffset !== null) {
-        setHijriOffset(parseInt(savedHijriOffset, 10) || 0);
-      }
-    } catch (e) {
-      console.warn("Error reading localStorage:", e);
-    }
+    }, 0);
+    return () => clearTimeout(timerId);
   }, []);
 
   // Refresh minute boundary every 30s (countdown display handles 1Hz locally in PrayerTimes)

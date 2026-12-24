@@ -91,7 +91,9 @@ import {
   ATHAN_VOICES,
   DEDICATED_FAJR_ATHAN,
   getEffectiveAdhanMode,
+  MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
+  normalizeMorningAdhkarMode,
 } from "@/utils/athanAudio";
 import {
   findNearestOfflineCity,
@@ -112,6 +114,7 @@ import {
   ENGLISH_TAFSIR_EDITIONS,
   cleanTafsirText,
   isEnglishTafsirEditionId,
+  searchQuranVerses,
 } from "@/data/quranData";
 import {
   autoScrollPixelsPerSecond,
@@ -1251,6 +1254,21 @@ describe("Adhan Alert Modes", () => {
     assert.ok(serviceSrc.includes("AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE"));
     assert.ok(serviceSrc.includes("RINGER_MODE_NORMAL"));
     assert.ok(serviceSrc.includes("STOP_FOREGROUND_DETACH"));
+    assert.equal(
+      serviceSrc.includes(".setSilent(true)"),
+      false,
+      "setSilent(true) hides heads-up Stop Adhan action on Android 11+"
+    );
+    assert.ok(serviceSrc.includes("setFullScreenIntent"));
+    assert.ok(serviceSrc.includes("AdhanRingActivity"));
+    assert.ok(serviceSrc.includes("STOP ADHAN"));
+
+    const manifestSrc = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "AndroidManifest.xml"),
+      "utf8"
+    );
+    assert.ok(manifestSrc.includes(".AdhanRingActivity"));
+    assert.ok(manifestSrc.includes("USE_FULL_SCREEN_INTENT"));
   });
 });
 
@@ -1538,5 +1556,113 @@ describe("Offline App Guide", () => {
     assert.equal(arabicMatches[0].id, "zakat");
 
     assert.equal(filterGuideSections(APP_GUIDE_SECTIONS, "zzznomatchxyz").length, 0);
+  });
+});
+
+describe("Instant Offline-First Quran Verse Search", () => {
+  it("emits bundled OFFLINE_SURAHS hits synchronously before awaiting IndexedDB or network", async () => {
+    let syncHitCount = -1;
+    let firstSurahRef = "";
+    const promise = searchQuranVerses("Eternal Refuge", "en.sahih", (localRes) => {
+      if (syncHitCount === -1) {
+        syncHitCount = localRes.results.length;
+        if (localRes.results[0]) {
+          firstSurahRef = `${localRes.results[0].surahNumber}:${localRes.results[0].ayahNumber}`;
+        }
+      }
+    });
+    // Must already be populated on the very same synchronous tick!
+    assert.ok(syncHitCount >= 1, "Expected synchronous bundled hit before any await");
+    assert.equal(firstSurahRef, "112:2");
+
+    const finalRes = await promise;
+    assert.ok(finalRes.results.some((r) => r.surahNumber === 112 && r.ayahNumber === 2));
+  });
+});
+
+describe("Morning Adhkar Read-Aloud Options & Stop Controls", () => {
+  it("normalizes Morning Adhkar delivery modes and wires native Android TTS & Stop buttons", () => {
+    assert.equal(MORNING_ADHKAR_ALERT_MODES.length, 2);
+    assert.deepEqual(
+      MORNING_ADHKAR_ALERT_MODES.map((m) => m.id),
+      ["notification", "read-aloud"]
+    );
+    assert.equal(normalizeMorningAdhkarMode("read-aloud"), "read-aloud");
+    assert.equal(normalizeMorningAdhkarMode("notification"), "notification");
+    assert.equal(normalizeMorningAdhkarMode(undefined), "notification");
+    assert.equal(normalizeMorningAdhkarMode("invalid"), "notification");
+
+    const serviceSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanAlarmService.java"
+      ),
+      "utf8"
+    );
+    assert.ok(serviceSrc.includes('VOICE_MORNING_ADHKAR = "morning_adhkar"'));
+    assert.ok(serviceSrc.includes('VOICE_EVENING_ADHKAR = "evening_adhkar"'));
+    assert.ok(serviceSrc.includes("TextToSpeech"));
+    assert.ok(serviceSrc.includes("STOP ADHKAR"));
+
+    const ringSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanRingActivity.java"
+      ),
+      "utf8"
+    );
+    assert.ok(ringSrc.includes("STOP MORNING ADHKAR"));
+    assert.ok(ringSrc.includes("STOP EVENING ADHKAR"));
+
+    const pluginSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorAdhanPlugin.java"
+      ),
+      "utf8"
+    );
+    assert.ok(pluginSrc.includes("public void speakText"));
+    assert.ok(pluginSrc.includes("public void stopSpeech"));
+
+    const adhkarUiSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "AdhkarTasbih.tsx"),
+      "utf8"
+    );
+    assert.ok(adhkarUiSrc.includes("Morning Adhkar Voice:"));
+    assert.ok(adhkarUiSrc.includes("Evening Adhkar Voice:"));
+    assert.ok(adhkarUiSrc.includes("Not Read Aloud"));
+    assert.ok(adhkarUiSrc.includes("Read Aloud"));
+    assert.ok(adhkarUiSrc.includes('aria-label="Stop Adhkar reading"'));
+
+    const settingsTabSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "SettingsNotificationsTab.tsx"),
+      "utf8"
+    );
+    assert.ok(settingsTabSrc.includes('aria-label="Morning Adhkar Delivery Mode"'));
+    assert.ok(settingsTabSrc.includes('aria-label="Evening Adhkar Delivery Mode"'));
   });
 });
