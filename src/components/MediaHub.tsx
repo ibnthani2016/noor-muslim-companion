@@ -38,6 +38,7 @@ import { MediaQuranLibrary } from "@/components/MediaQuranLibrary";
 import { LiveScholarFeeds } from "@/components/LiveScholarFeeds";
 import { ScholarSearchResults } from "@/components/ScholarSearchResults";
 import {
+  parsePlayableMediaLink,
   ScholarSearchSourcesStatus,
   SearchPlayableMediaItem,
   searchPlayableScholarMedia,
@@ -154,6 +155,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const [playableError, setPlayableError] = useState<string>("");
   const [playableSourcesStatus, setPlayableSourcesStatus] =
     useState<ScholarSearchSourcesStatus | null>(null);
+  const [showHeaderExternalLinks, setShowHeaderExternalLinks] = useState<boolean>(false);
 
   const handleChangeReciterId = (reciterId: string) => {
     setSelectedReciterId(reciterId);
@@ -231,9 +233,10 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
   const handleSaveDiscoveredMedia = useCallback(
     (entry: SearchPlayableMediaItem) => {
-      const newKey = entry.youtubeId || entry.audioUrl || entry.id;
+      const newKey =
+        entry.youtubeId || entry.embedUrl || entry.videoUrl || entry.audioUrl || entry.id;
       const alreadySaved = customMedia.some(
-        (m) => (m.youtubeId || m.audioUrl || m.id) === newKey
+        (m) => (m.youtubeId || m.embedUrl || m.videoUrl || m.audioUrl || m.id) === newKey
       );
       if (alreadySaved) {
         showToast("Already saved in My Library.", "info");
@@ -253,7 +256,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
   const savedMediaKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const item of customMedia) {
-      const k = item.youtubeId || item.audioUrl || item.id;
+      const k = item.youtubeId || item.embedUrl || item.videoUrl || item.audioUrl || item.id;
       if (k) keys.add(k);
     }
     return keys;
@@ -624,28 +627,44 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
   const handleSaveCustomVideo = (e: React.FormEvent) => {
     e.preventDefault();
-    const vid = extractYouTubeVideoId(newUrlInput);
-    const directAudio = !vid && isValidDirectAudioUrl(newUrlInput) ? newUrlInput.trim() : null;
-    if (!vid && !directAudio) {
+    const parsedLink = parsePlayableMediaLink(newUrlInput);
+    const vid = parsedLink?.youtubeId || extractYouTubeVideoId(newUrlInput);
+    const directAudio =
+      parsedLink?.audioUrl || (!vid && isValidDirectAudioUrl(newUrlInput) ? newUrlInput.trim() : null);
+    const directVideo = parsedLink?.videoUrl || null;
+    const embedUrl = parsedLink?.embedUrl || null;
+    if (!vid && !directAudio && !directVideo && !embedUrl) {
       showToast(
-        "Paste a valid YouTube link or an HTTPS direct MP3/audio stream URL.",
+        "Paste a YouTube, Dailymotion, TikTok, Facebook video, Mixlr, SoundCloud, or HTTPS MP3/MP4 link.",
         "error"
       );
       return;
     }
+    const label = parsedLink?.label || (vid ? "YouTube" : directAudio ? "Direct Audio" : "Media");
     const item: MediaItem = {
       id: `custom-${Date.now()}`,
-      title:
-        newTitleInput.trim() ||
-        (vid ? `Saved YouTube Lecture (${vid})` : "Saved Direct Audio Lecture"),
+      title: newTitleInput.trim() || `Saved ${label} Lecture`,
       speakerOrArtist: newSpeakerInput.trim() || "Personal Library",
       category: newCategoryInput,
-      duration: directAudio ? "Direct Audio" : "Personal",
+      duration: directAudio
+        ? "Direct Audio"
+        : directVideo
+        ? "Direct Video"
+        : embedUrl
+        ? `${label} Embed`
+        : "Personal",
       youtubeId: vid || undefined,
+      embedUrl: embedUrl || undefined,
+      videoUrl: directVideo || undefined,
       audioUrl: directAudio || undefined,
-      thumbnailUrl: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : "",
+      thumbnailUrl:
+        parsedLink?.thumbnailUrl || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : ""),
       description: directAudio
         ? "Direct HTTPS audio stream saved to My Library (supports offline caching when server allows CORS)."
+        : directVideo
+        ? "Direct HTTPS MP4/WebM video lecture saved to My Library. Plays inside Noor."
+        : embedUrl
+        ? `Embedded ${label} media saved to My Library. Plays inside Noor.`
         : "Saved to your local personal media library (backed up with Noor JSON export).",
       seriesName: newSeriesInput.trim() || "My Personal Library",
       isCustom: true,
@@ -1011,7 +1030,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => void runPlayableScholarSearch(searchQuery.trim() || activeSpeakerFilter)}
@@ -1023,23 +1042,35 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                   ) : (
                     <Play className="w-3 h-3 fill-white shrink-0" />
                   )}
-                  <span>Find Playable Lectures</span>
+                  <span>Find Playable Lectures (In-App)</span>
                 </button>
-                {scopedPlatformLinks.map((link) => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] text-emerald-200 font-semibold transition"
-                  >
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                    <span>{link.label}</span>
-                  </a>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderExternalLinks((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 font-semibold transition"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span>{showHeaderExternalLinks ? "Hide Sites" : `More Sites (${scopedPlatformLinks.length})`}</span>
+                </button>
               </div>
+              {showHeaderExternalLinks && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {scopedPlatformLinks.map((link) => (
+                    <a
+                      key={link.id}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] text-emerald-200 font-semibold transition"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span>{link.label}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
               <p className="text-[10px] text-slate-400 leading-snug">
-                Tap <strong>Find Playable Lectures</strong> (or press Enter) to load videos and MP3s playable inside Noor for {activeSpeakerFilter || (scholarScope === "nigeria" ? "Nigerian Sunni scholars" : scholarScope === "global" ? "global Sunni scholars" : "Sunni scholars")}. Platform links stay below as backup.
+                Plays directly inside Noor using YouTube Official RSS, Apple Podcasts MP3, Internet Archive MP3/MP4, and Dailymotion for {activeSpeakerFilter || (scholarScope === "nigeria" ? "Nigerian Sunni scholars" : scholarScope === "global" ? "global Sunni scholars" : "Sunni scholars")}.
               </p>
             </div>
           )}
@@ -1055,6 +1086,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           errorMsg={playableError}
           sourcesStatus={playableSourcesStatus}
           savedMediaKeys={savedMediaKeys}
+          platformLinks={scopedPlatformLinks}
           onPlayItem={openVideoMedia}
           onSaveItem={handleSaveDiscoveredMedia}
           onRetry={() => void runPlayableScholarSearch(playableSearchQuery)}
@@ -1628,7 +1660,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
         >
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Add YouTube Video or Direct HTTPS MP3 Audio
+              Add Any Playable Link (YouTube, TikTok, Facebook, Mixlr, SoundCloud, MP3/MP4)
             </h3>
             <button
               type="button"
@@ -1644,8 +1676,8 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               type="text"
               value={newUrlInput}
               onChange={(e) => setNewUrlInput(e.target.value)}
-              placeholder="Paste YouTube URL or direct https://...mp3 link..."
-              aria-label="YouTube video or direct audio URL"
+              placeholder="Paste YouTube, Dailymotion, TikTok, Facebook, Mixlr, SoundCloud, or MP3/MP4 URL..."
+              aria-label="Playable media link or direct audio or video URL"
               className="flex-1 min-h-10 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
             <button
@@ -1974,7 +2006,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
               : hasUnifiedAudioMatches
               ? `Your matching Quran Surahs, Radio streams, or reciters are shown in the results card at the top.`
               : activeSpeakerFilter
-              ? `Search ${activeSpeakerFilter} directly on YouTube, Facebook, TikTok, or Web below.`
+              ? `Search ${activeSpeakerFilter} directly on YouTube, Facebook, TikTok, Mixlr, and more below.`
               : "Try adjusting your search terms or selecting another Sunni scholar."}
           </p>
           {otherCategoryMatchCount > 0 && (
@@ -2028,7 +2060,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
           aria-modal="true"
           aria-label={selectedMedia.title}
           onClick={() => {
-            if (selectedMedia.audioUrl && !isRadioPlaying) {
+            if ((selectedMedia.audioUrl || selectedMedia.videoUrl) && !isRadioPlaying) {
               stopBackgroundAudio("media");
             }
             setSelectedMedia(null);
@@ -2121,6 +2153,40 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
                       </div>
                     )}
                   </>
+                ) : selectedMedia.embedUrl ? (
+                  isTabActive ? (
+                    <iframe
+                      src={selectedMedia.embedUrl}
+                      title={selectedMedia.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className={`w-full h-full border-0 transition-opacity duration-300 ${
+                        isAudioOnlyMode ? "opacity-15" : "opacity-100"
+                      }`}
+                    />
+                  ) : null
+                ) : selectedMedia.videoUrl ? (
+                  <video
+                    controls
+                    autoPlay
+                    playsInline
+                    src={selectedMedia.videoUrl}
+                    poster={selectedMedia.thumbnailUrl || undefined}
+                    onPlay={() =>
+                      startBackgroundAudio(
+                        "media",
+                        selectedMedia.title,
+                        selectedMedia.speakerOrArtist || "Video Lecture"
+                      )
+                    }
+                    onPause={() => {
+                      if (!isRadioPlaying) stopBackgroundAudio("media");
+                    }}
+                    onEnded={() => {
+                      if (!isRadioPlaying) stopBackgroundAudio("media");
+                    }}
+                    className="w-full h-full object-contain bg-black"
+                  />
                 ) : selectedMedia.audioUrl ? (
                   <div className="w-full h-full flex flex-col items-center justify-center space-y-4 bg-gradient-to-br from-slate-950 via-emerald-950/50 to-slate-950 p-6 text-slate-200">
                     <Volume2 className="w-12 h-12 text-emerald-400" />

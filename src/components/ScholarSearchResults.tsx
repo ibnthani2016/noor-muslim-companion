@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { MediaItem } from "@/types";
+import { ScopedPlatformSearchLink } from "@/data/mediaData";
 import {
   formatFeedPublishedDate,
   ScholarSearchSourcesStatus,
@@ -27,6 +28,7 @@ interface ScholarSearchResultsProps {
   errorMsg: string;
   sourcesStatus: ScholarSearchSourcesStatus | null;
   savedMediaKeys: Set<string>;
+  platformLinks?: ScopedPlatformSearchLink[];
   onPlayItem: (item: MediaItem) => void;
   onSaveItem: (entry: SearchPlayableMediaItem) => void;
   onRetry: () => void;
@@ -40,19 +42,23 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
   errorMsg,
   sourcesStatus,
   savedMediaKeys,
+  platformLinks = [],
   onPlayItem,
   onSaveItem,
   onRetry,
   onClear,
 }) => {
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [showExternalLinks, setShowExternalLinks] = useState<boolean>(false);
 
   if (!activeQuery && !isLoading && items.length === 0 && !errorMsg) {
     return null;
   }
 
-  const ytCount = items.filter((i) => i.kind === "youtube").length;
-  const audioCount = items.filter((i) => i.kind !== "youtube").length;
+  const videoCount = items.filter(
+    (i) => i.kind === "youtube" || i.kind === "archive-video" || i.kind === "dailymotion"
+  ).length;
+  const audioCount = items.filter((i) => i.kind === "podcast" || i.kind === "archive").length;
   const failedSources = sourcesStatus
     ? Object.entries(sourcesStatus)
         .filter(([, st]) => st === "error")
@@ -74,10 +80,10 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
           </div>
           <p className="text-[11px] text-slate-400 leading-snug">
             {isLoading
-              ? "Searching official YouTube RSS feeds, Islamic podcasts, and Internet Archive MP3s..."
+              ? "Searching official YouTube RSS, Apple Podcasts MP3, Internet Archive MP3/MP4, and Dailymotion..."
               : items.length > 0
-              ? `${items.length} playable result${items.length === 1 ? "" : "s"} (${ytCount} video, ${audioCount} direct MP3 audio supporting locked-screen playback and offline download).`
-              : "Direct in-app search across official YouTube RSS, Apple Podcasts index, and Internet Archive audio."}
+              ? `${items.length} in-app playable result${items.length === 1 ? "" : "s"} (${videoCount} video, ${audioCount} direct MP3 audio supporting locked-screen playback and offline download).`
+              : "Direct in-app search across YouTube Official RSS, Apple Podcasts, Internet Archive audio/video, and Dailymotion."}
           </p>
         </div>
 
@@ -128,9 +134,13 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {items.map((entry) => {
-            const mediaKey = entry.youtubeId || entry.audioUrl || entry.id;
+            const mediaKey =
+              entry.youtubeId || entry.embedUrl || entry.videoUrl || entry.audioUrl || entry.id;
             const isSaved = savedMediaKeys.has(mediaKey);
-            const isVideo = entry.kind === "youtube";
+            const isVideo =
+              entry.kind === "youtube" ||
+              entry.kind === "archive-video" ||
+              entry.kind === "dailymotion";
             return (
               <div
                 key={entry.id}
@@ -172,8 +182,12 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
                   </span>
                   <span
                     className={`absolute top-2 left-2 px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
-                      isVideo
+                      entry.kind === "youtube"
                         ? "bg-rose-950/90 border border-rose-500/40 text-rose-200"
+                        : entry.kind === "dailymotion"
+                        ? "bg-sky-950/90 border border-sky-500/40 text-sky-200"
+                        : entry.kind === "archive-video"
+                        ? "bg-indigo-950/90 border border-indigo-500/40 text-indigo-200"
                         : entry.kind === "archive"
                         ? "bg-amber-950/90 border border-amber-500/40 text-amber-200"
                         : "bg-emerald-950/90 border border-emerald-500/40 text-emerald-200"
@@ -247,6 +261,44 @@ export const ScholarSearchResults: React.FC<ScholarSearchResultsProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {platformLinks.length > 0 && (
+        <div className="pt-2 border-t border-white/[0.06] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">
+              Need TikTok, Facebook, Mixlr, Instagram, Telegram, or Spotify? Paste any single post/channel link in <strong>+ Add</strong> to play inside Noor, or open external search:
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowExternalLinks((prev) => !prev)}
+              className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition shrink-0"
+            >
+              {showExternalLinks ? "Hide External Links" : `External Sites (${platformLinks.length})`}
+            </button>
+          </div>
+          {showExternalLinks && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {platformLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950/90 hover:bg-emerald-950/60 border border-slate-700 hover:border-emerald-500/45 text-[11px] text-emerald-200 font-semibold transition"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span>{link.label}</span>
+                  </a>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                TikTok, Facebook, Instagram, Mixlr, X, Telegram, Audiomack, SoundCloud, and Spotify do not provide open zero-key search APIs that return playable streams without bypassing login or anti-bot protections.
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

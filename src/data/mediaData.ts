@@ -110,8 +110,21 @@ export const SELECTED_SCHOLARS_STORAGE_KEY = "noor_selected_sunni_scholars_v1";
 export const CUSTOM_SCHOLARS_STORAGE_KEY = "noor_custom_sunni_scholars_v1";
 export const MAX_CUSTOM_SCHOLARS = 100;
 
+export type MediaPlatformId =
+  | "youtube"
+  | "facebook"
+  | "tiktok"
+  | "mixlr"
+  | "instagram"
+  | "x"
+  | "telegram"
+  | "audiomack"
+  | "soundcloud"
+  | "spotify"
+  | "web";
+
 export interface ScopedPlatformSearchLink {
-  id: "youtube" | "facebook" | "tiktok" | "web";
+  id: MediaPlatformId;
   label: string;
   url: string;
 }
@@ -835,7 +848,14 @@ export function buildScholarScopedSearchLinks(
   const ytQuery = topic ? `${topic} ${orClause}` : orClause;
   const fbQuery = topic ? `${topic} ${plainFallback}` : plainFallback;
   const ttQuery = topic ? `${topic} ${specific || pool[0].query}` : specific || pool[0].query;
-  const webQuery = `${topic ? `${topic} ` : ""}${orClause} (site:youtube.com OR site:facebook.com OR site:x.com)`;
+  const mixlrQuery = `${topic ? `${topic} ` : ""}${orClause} site:mixlr.com`;
+  const igQuery = `${topic ? `${topic} ` : ""}${orClause} site:instagram.com`;
+  const xQuery = topic ? `${topic} ${orClause}` : orClause;
+  const tgQuery = `${topic ? `${topic} ` : ""}${orClause} site:t.me`;
+  const audiomackQuery = topic ? `${topic} ${specific || pool[0].query}` : specific || pool[0].query;
+  const soundcloudQuery = topic ? `${topic} ${plainFallback}` : plainFallback;
+  const spotifyQuery = topic ? `${topic} ${specific || pool[0].query}` : specific || pool[0].query;
+  const webQuery = `${topic ? `${topic} ` : ""}${orClause} (site:youtube.com OR site:facebook.com OR site:tiktok.com OR site:mixlr.com OR site:instagram.com OR site:x.com OR site:t.me OR site:audiomack.com OR site:soundcloud.com OR site:open.spotify.com)`;
 
   return [
     {
@@ -854,8 +874,43 @@ export function buildScholarScopedSearchLinks(
       url: `https://www.tiktok.com/search?q=${encodeURIComponent(ttQuery)}`,
     },
     {
+      id: "mixlr",
+      label: "Mixlr",
+      url: `https://www.google.com/search?q=${encodeURIComponent(mixlrQuery)}`,
+    },
+    {
+      id: "instagram",
+      label: "Instagram",
+      url: `https://www.google.com/search?q=${encodeURIComponent(igQuery)}`,
+    },
+    {
+      id: "x",
+      label: "X (Twitter)",
+      url: `https://x.com/search?q=${encodeURIComponent(xQuery)}&src=typed_query`,
+    },
+    {
+      id: "telegram",
+      label: "Telegram",
+      url: `https://www.google.com/search?q=${encodeURIComponent(tgQuery)}`,
+    },
+    {
+      id: "audiomack",
+      label: "Audiomack",
+      url: `https://audiomack.com/search?q=${encodeURIComponent(audiomackQuery)}`,
+    },
+    {
+      id: "soundcloud",
+      label: "SoundCloud",
+      url: `https://soundcloud.com/search?q=${encodeURIComponent(soundcloudQuery)}`,
+    },
+    {
+      id: "spotify",
+      label: "Spotify",
+      url: `https://open.spotify.com/search/${encodeURIComponent(spotifyQuery)}`,
+    },
+    {
       id: "web",
-      label: "Web (YT/FB/X)",
+      label: "All Web Sites",
       url: `https://www.google.com/search?q=${encodeURIComponent(webQuery)}`,
     },
   ];

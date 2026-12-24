@@ -157,6 +157,8 @@ export interface MediaItem {
   category: MediaCategory;
   duration: string;
   youtubeId?: string;
+  embedUrl?: string;
+  videoUrl?: string;
   audioUrl?: string;
   thumbnailUrl: string;
   description: string;

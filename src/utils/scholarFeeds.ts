@@ -148,7 +148,12 @@ export function saveCachedScholarFeeds(cache: LiveScholarFeedCache): void {
   }
 }
 
-export type SearchMediaKind = "youtube" | "podcast" | "archive";
+export type SearchMediaKind =
+  | "youtube"
+  | "podcast"
+  | "archive"
+  | "archive-video"
+  | "dailymotion";
 
 export interface SearchPlayableMediaItem {
   id: string;
@@ -159,6 +164,8 @@ export interface SearchPlayableMediaItem {
   duration: string;
   published: string;
   youtubeId?: string;
+  embedUrl?: string;
+  videoUrl?: string;
   audioUrl?: string;
   thumbnailUrl: string;
   watchUrl: string;
@@ -170,6 +177,8 @@ export interface ScholarSearchSourcesStatus {
   youtube: "ok" | "error";
   podcasts: "ok" | "error";
   archive: "ok" | "error";
+  archiveVideo: "ok" | "error";
+  dailymotion: "ok" | "error";
 }
 
 export interface ScholarSearchResponse {
@@ -180,6 +189,14 @@ export interface ScholarSearchResponse {
 }
 
 const VALID_HTTPS_PREFIX = "https://";
+const ALLOWED_EMBED_HOSTS = new Set([
+  "www.dailymotion.com",
+  "www.youtube-nocookie.com",
+  "www.tiktok.com",
+  "www.facebook.com",
+  "w.soundcloud.com",
+  "mixlr.com",
+]);
 
 function isSafeHttps(url: unknown): url is string {
   if (typeof url !== "string") return false;
@@ -193,6 +210,174 @@ function isSafeHttps(url: unknown): url is string {
   }
 }
 
+export function isSafeEmbedUrl(url: unknown): url is string {
+  if (!isSafeHttps(url)) return false;
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_EMBED_HOSTS.has(host) || host.endsWith(".mixlr.com");
+  } catch {
+    return false;
+  }
+}
+
+export interface ParsedPlayableLink {
+  kind: "youtube" | "dailymotion" | "tiktok" | "facebook" | "mixlr" | "soundcloud" | "video" | "audio";
+  label: string;
+  youtubeId?: string;
+  embedUrl?: string;
+  videoUrl?: string;
+  audioUrl?: string;
+  thumbnailUrl?: string;
+}
+
+/**
+ * Extracts an official in-app playable embed or direct stream URL from a user-pasted
+ * YouTube, Dailymotion, TikTok, Facebook, Mixlr, SoundCloud, or direct MP3/MP4 link.
+ */
+export function parsePlayableMediaLink(rawInput: string): ParsedPlayableLink | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  const bareYt = trimmed.match(/^[a-zA-Z0-9_-]{11}$/);
+  if (bareYt) {
+    return {
+      kind: "youtube",
+      label: "YouTube",
+      youtubeId: trimmed,
+      thumbnailUrl: `https://i.ytimg.com/vi/${trimmed}/hqdefault.jpg`,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+
+  // YouTube
+  if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) {
+    let vid = "";
+    if (host === "youtu.be") {
+      vid = pathname.slice(1).split("/")[0] || "";
+    } else if (pathname.startsWith("/shorts/") || pathname.startsWith("/embed/") || pathname.startsWith("/live/")) {
+      vid = pathname.split("/")[2] || "";
+    } else {
+      vid = parsed.searchParams.get("v") || "";
+    }
+    if (VALID_YT_ID.test(vid)) {
+      return {
+        kind: "youtube",
+        label: "YouTube",
+        youtubeId: vid,
+        thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      };
+    }
+  }
+
+  // Dailymotion
+  if (host === "dai.ly" || host === "dailymotion.com" || host.endsWith(".dailymotion.com")) {
+    const dmMatch =
+      host === "dai.ly"
+        ? pathname.match(/^\/([a-zA-Z0-9]{5,12})/)
+        : pathname.match(/\/video\/([a-zA-Z0-9]{5,12})/);
+    if (dmMatch) {
+      return {
+        kind: "dailymotion",
+        label: "Dailymotion",
+        embedUrl: `https://www.dailymotion.com/embed/video/${dmMatch[1]}`,
+      };
+    }
+  }
+
+  // TikTok video post URL
+  if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+    const ttMatch = pathname.match(/\/video\/(\d{6,25})/);
+    if (ttMatch) {
+      return {
+        kind: "tiktok",
+        label: "TikTok",
+        embedUrl: `https://www.tiktok.com/embed/v2/${ttMatch[1]}`,
+      };
+    }
+  }
+
+  // Facebook video / reel / watch URL
+  if (host === "fb.watch" || host === "facebook.com" || host.endsWith(".facebook.com")) {
+    const isFbVideo =
+      host === "fb.watch" ||
+      /\/videos\/|\/reel\/|\/watch/.test(pathname) ||
+      parsed.searchParams.has("v");
+    if (isFbVideo) {
+      return {
+        kind: "facebook",
+        label: "Facebook",
+        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+          trimmed
+        )}&show_text=false`,
+      };
+    }
+  }
+
+  // Mixlr live/channel URL
+  if (host.endsWith(".mixlr.com") && host !== "www.mixlr.com") {
+    const base = `https://${host}`;
+    return {
+      kind: "mixlr",
+      label: "Mixlr",
+      embedUrl: `${base}/embed`,
+    };
+  }
+  if (host === "mixlr.com" || host === "www.mixlr.com") {
+    const slug = pathname.split("/").filter(Boolean)[0] || "";
+    if (/^[a-zA-Z0-9_-]{2,64}$/.test(slug) && !["search", "explore", "login", "signup"].includes(slug)) {
+      return {
+        kind: "mixlr",
+        label: "Mixlr",
+        embedUrl: `https://mixlr.com/users/${encodeURIComponent(slug)}/embed`,
+      };
+    }
+  }
+
+  // SoundCloud track/set URL
+  if (host === "soundcloud.com" || host === "www.soundcloud.com" || host === "m.soundcloud.com") {
+    const parts = pathname.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      return {
+        kind: "soundcloud",
+        label: "SoundCloud",
+        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(
+          trimmed
+        )}&color=%2310b981&auto_play=true`,
+      };
+    }
+  }
+
+  // Direct MP4/WebM video file
+  if (/\.(mp4|webm|m4v)(\?.*)?$/i.test(pathname)) {
+    return {
+      kind: "video",
+      label: "Direct Video",
+      videoUrl: trimmed,
+    };
+  }
+
+  // Direct audio stream
+  if (/\.(mp3|m4a|ogg|aac|wav|opus)(\?.*)?$/i.test(pathname)) {
+    return {
+      kind: "audio",
+      label: "Direct Audio",
+      audioUrl: trimmed,
+    };
+  }
+
+  return null;
+}
+
 export function sanitizeSearchPlayableItems(raw: unknown): SearchPlayableMediaItem[] {
   if (!Array.isArray(raw)) return [];
   const out: SearchPlayableMediaItem[] = [];
@@ -203,18 +388,27 @@ export function sanitizeSearchPlayableItems(raw: unknown): SearchPlayableMediaIt
     const title = typeof rec.title === "string" ? rec.title.trim() : "";
     if (!title) continue;
     const kind: SearchMediaKind =
-      rec.kind === "youtube" || rec.kind === "podcast" || rec.kind === "archive"
+      rec.kind === "youtube" ||
+      rec.kind === "podcast" ||
+      rec.kind === "archive" ||
+      rec.kind === "archive-video" ||
+      rec.kind === "dailymotion"
         ? rec.kind
         : "podcast";
     const youtubeId =
       typeof rec.youtubeId === "string" && VALID_YT_ID.test(rec.youtubeId.trim())
         ? rec.youtubeId.trim()
         : undefined;
+    const embedUrl = isSafeEmbedUrl(rec.embedUrl) ? rec.embedUrl.trim() : undefined;
+    const videoUrl = isSafeHttps(rec.videoUrl) ? rec.videoUrl.trim() : undefined;
     const audioUrl = isSafeHttps(rec.audioUrl) ? rec.audioUrl.trim() : undefined;
-    if (kind === "youtube" && !youtubeId) continue;
-    if (kind !== "youtube" && !audioUrl) continue;
 
-    const dedupeKey = youtubeId || audioUrl || "";
+    if (kind === "youtube" && !youtubeId) continue;
+    if (kind === "dailymotion" && !embedUrl) continue;
+    if (kind === "archive-video" && !videoUrl) continue;
+    if ((kind === "podcast" || kind === "archive") && !audioUrl) continue;
+
+    const dedupeKey = youtubeId || embedUrl || videoUrl || audioUrl || "";
     if (!dedupeKey || seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
@@ -224,7 +418,7 @@ export function sanitizeSearchPlayableItems(raw: unknown): SearchPlayableMediaIt
       ? rec.watchUrl.trim()
       : youtubeId
       ? `https://www.youtube.com/watch?v=${youtubeId}`
-      : audioUrl || "";
+      : videoUrl || audioUrl || embedUrl || "";
 
     out.push({
       id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `srch-${seen.size}`,
@@ -236,12 +430,18 @@ export function sanitizeSearchPlayableItems(raw: unknown): SearchPlayableMediaIt
           ? rec.sourceLabel.trim()
           : kind === "youtube"
           ? "YouTube Official"
+          : kind === "dailymotion"
+          ? "Dailymotion"
+          : kind === "archive-video"
+          ? "Archive Video"
           : kind === "archive"
           ? "Archive MP3"
           : "Podcast MP3",
-      duration: typeof rec.duration === "string" && rec.duration.trim() ? rec.duration.trim() : "Audio",
+      duration: typeof rec.duration === "string" && rec.duration.trim() ? rec.duration.trim() : "Media",
       published: typeof rec.published === "string" ? rec.published.trim() : "",
       youtubeId,
+      embedUrl,
+      videoUrl,
       audioUrl,
       thumbnailUrl: isSafeHttps(rec.thumbnailUrl)
         ? rec.thumbnailUrl.trim()
@@ -272,12 +472,18 @@ export function toMediaItemFromSearchResult(
     category: safeCategory,
     duration: entry.duration,
     youtubeId: entry.youtubeId,
+    embedUrl: entry.embedUrl,
+    videoUrl: entry.videoUrl,
     audioUrl: entry.audioUrl,
     thumbnailUrl: entry.thumbnailUrl,
     description: entry.description,
     seriesName:
       entry.kind === "youtube"
         ? "Official YouTube Search"
+        : entry.kind === "dailymotion"
+        ? "Dailymotion Video"
+        : entry.kind === "archive-video"
+        ? "Internet Archive Video"
         : entry.kind === "archive"
         ? "Internet Archive Audio"
         : "Islamic Podcast Audio",
@@ -559,12 +765,20 @@ export async function searchPlayableScholarMedia(
     workerRes.status === "fulfilled" ? sanitizeSearchPlayableItems(workerRes.value.items) : [];
   const ytItems = workerItems.filter((i) => i.kind === "youtube");
   const archiveItems = workerItems.filter((i) => i.kind === "archive");
+  const archiveVideoItems = workerItems.filter((i) => i.kind === "archive-video");
+  const dailymotionItems = workerItems.filter((i) => i.kind === "dailymotion");
   const podcastItems = podcastRes.status === "fulfilled" ? podcastRes.value : [];
 
   const merged: SearchPlayableMediaItem[] = [];
   const seen = new Set<string>();
-  for (const item of [...ytItems, ...podcastItems, ...archiveItems]) {
-    const dedupeKey = item.youtubeId || item.audioUrl || item.id;
+  for (const item of [
+    ...ytItems,
+    ...podcastItems,
+    ...archiveItems,
+    ...archiveVideoItems,
+    ...dailymotionItems,
+  ]) {
+    const dedupeKey = item.youtubeId || item.embedUrl || item.videoUrl || item.audioUrl || item.id;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
     merged.push(item);
@@ -583,6 +797,14 @@ export async function searchPlayableScholarMedia(
       podcasts: podcastRes.status === "fulfilled" ? "ok" : "error",
       archive:
         workerRes.status === "fulfilled" && workerRes.value.sourcesStatus?.archive !== "error"
+          ? "ok"
+          : "error",
+      archiveVideo:
+        workerRes.status === "fulfilled" && workerRes.value.sourcesStatus?.archiveVideo !== "error"
+          ? "ok"
+          : "error",
+      dailymotion:
+        workerRes.status === "fulfilled" && workerRes.value.sourcesStatus?.dailymotion !== "error"
           ? "ok"
           : "error",
     },

@@ -128,6 +128,7 @@ import { TAJWEED_RULES, stripTajweedTags } from "@/utils/tajweedRules";
 import {
   sanitizeLiveFeedItems,
   parseItunesPodcastSearchResults,
+  parsePlayableMediaLink,
   sanitizeSearchPlayableItems,
   toMediaItemFromLiveFeed,
   toMediaItemFromSearchResult,
@@ -139,8 +140,11 @@ import {
 import { APPROVED_SCHOLAR_CHANNELS } from "../workers/scholar-feeds/src/channels";
 import {
   buildArchiveSearchUrl,
+  buildArchiveVideoSearchUrl,
   filterYouTubeFeedMatches,
   parseArchiveAudioFiles,
+  parseArchiveVideoFiles,
+  parseDailymotionVideos,
   sanitizeSearchQuery,
 } from "../workers/scholar-feeds/src/search";
 import {
@@ -855,9 +859,26 @@ describe("Ibadah Focus, Card Meme Studio, Media Hub & Fasting Notes", () => {
       assert.equal(isApprovedSunniMediaItem(item), true, `Unapproved item in curated media: ${item.id}`);
     }
     const scoped = buildScholarScopedSearchLinks("Zakat", "Isa Ali Pantami", "nigeria");
-    assert.equal(scoped.length, 4);
+    assert.equal(scoped.length, 11);
+    assert.deepEqual(
+      scoped.map((l) => l.id),
+      [
+        "youtube",
+        "facebook",
+        "tiktok",
+        "mixlr",
+        "instagram",
+        "x",
+        "telegram",
+        "audiomack",
+        "soundcloud",
+        "spotify",
+        "web",
+      ]
+    );
     for (const link of scoped) {
       assert.ok(decodeURIComponent(link.url).includes("Isa Ali Pantami"), `${link.id} missing scholar scope`);
+      assert.match(link.url, /^https:\/\//);
     }
     const groupScoped = buildScholarScopedSearchLinks("Ramadan", "", "nigeria");
     assert.ok(decodeURIComponent(groupScoped[0].url).includes("Jafar Mahmud Adam"));
@@ -1352,5 +1373,68 @@ describe("Playable Scholar Media Search", () => {
     );
     assert.ok(manifestSrc.includes("<queries>"));
     assert.ok(manifestSrc.includes("com.google.android.youtube"));
+  });
+
+  it("extracts official in-app embeds and direct streams for modern media platforms", () => {
+    const yt = parsePlayableMediaLink("https://www.youtube.com/watch?v=JkTxyXKJirw");
+    assert.equal(yt?.kind, "youtube");
+    assert.equal(yt?.youtubeId, "JkTxyXKJirw");
+
+    const dm = parsePlayableMediaLink("https://www.dailymotion.com/video/x9hk8ia");
+    assert.equal(dm?.kind, "dailymotion");
+    assert.equal(dm?.embedUrl, "https://www.dailymotion.com/embed/video/x9hk8ia");
+
+    const tt = parsePlayableMediaLink("https://www.tiktok.com/@muftimenk/video/7400123456789012345");
+    assert.equal(tt?.kind, "tiktok");
+    assert.equal(tt?.embedUrl, "https://www.tiktok.com/embed/v2/7400123456789012345");
+
+    const fb = parsePlayableMediaLink("https://www.facebook.com/watch/?v=123456789");
+    assert.equal(fb?.kind, "facebook");
+    assert.match(fb?.embedUrl || "", /^https:\/\/www\.facebook\.com\/plugins\/video\.php\?/);
+
+    const mx = parsePlayableMediaLink("https://mixlr.com/tafarkinsunnah");
+    assert.equal(mx?.kind, "mixlr");
+    assert.equal(mx?.embedUrl, "https://mixlr.com/users/tafarkinsunnah/embed");
+
+    const sc = parsePlayableMediaLink("https://soundcloud.com/muslimcentral/mufti-menk-reminder");
+    assert.equal(sc?.kind, "soundcloud");
+    assert.match(sc?.embedUrl || "", /^https:\/\/w\.soundcloud\.com\/player\/\?/);
+
+    const mp4 = parsePlayableMediaLink("https://archive.org/download/demo/lecture.mp4");
+    assert.equal(mp4?.kind, "video");
+
+    const mp3 = parsePlayableMediaLink("https://podcasts.example.com/lecture.mp3");
+    assert.equal(mp3?.kind, "audio");
+
+    assert.equal(parsePlayableMediaLink("http://insecure.example.com/lecture.mp3"), null);
+    assert.equal(parsePlayableMediaLink("javascript:alert(1)"), null);
+
+    const arcVidUrl = buildArchiveVideoSearchUrl("Mufti Menk", 4);
+    assert.ok(decodeURIComponent(arcVidUrl).includes("mediatype:movies"));
+
+    const arcVids = parseArchiveVideoFiles(
+      "surah-yusuf-demo",
+      "Understanding Surah Yusuf",
+      "Sunni Academy",
+      {
+        files: [{ name: "lecture.mp4", length: "1200", size: "45000000" }],
+      },
+      2
+    );
+    assert.equal(arcVids.length, 1);
+    assert.equal(arcVids[0].kind, "archive-video");
+
+    const dmList = parseDailymotionVideos(
+      {
+        list: [
+          { id: "x9hk8ia", title: "Mufti Menk reminder", "owner.screenname": "IslamHub", duration: 159 },
+          { id: "x123456", title: "Mufti remix music video", "owner.screenname": "Pop", duration: 100 },
+        ],
+      },
+      "Mufti Menk",
+      4
+    );
+    assert.equal(dmList.length, 1);
+    assert.equal(dmList[0].kind, "dailymotion");
   });
 });

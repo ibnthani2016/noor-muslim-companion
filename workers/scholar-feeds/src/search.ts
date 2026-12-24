@@ -1,7 +1,7 @@
 import type { ApprovedScholarChannel } from "./channels.ts";
 import type { ScholarFeedItem } from "./rss.ts";
 
-export type SearchMediaKind = "youtube" | "podcast" | "archive";
+export type SearchMediaKind = "youtube" | "podcast" | "archive" | "archive-video" | "dailymotion";
 
 export interface SearchPlayableItem {
   id: string;
@@ -12,6 +12,8 @@ export interface SearchPlayableItem {
   duration: string;
   published: string;
   youtubeId?: string;
+  embedUrl?: string;
+  videoUrl?: string;
   audioUrl?: string;
   thumbnailUrl: string;
   watchUrl: string;
@@ -447,6 +449,142 @@ export function parseArchiveAudioFiles(
       category: inferCategory(`${itemTitle} ${title}`),
     });
     if (out.length >= perItemLimit) break;
+  }
+  return out;
+}
+
+export function buildArchiveVideoSearchUrl(query: string, rows: number = 4): string {
+  const tokens = extractMeaningfulTokens(query)
+    .map((t) => t.replace(/[^a-z0-9\u0600-\u06ff]/gi, ""))
+    .filter((t) => t.length >= 2)
+    .slice(0, 4);
+  const safeTerms =
+    tokens.length > 0 ? tokens.map((t) => `"${t}"`).join(" AND ") : `"${query.replace(/["\\]/g, "")}"`;
+  const lucene = `(${safeTerms}) AND (islam OR islamic OR tafsir OR hadith OR sunnah OR quran OR lecture OR waazi OR khutbah OR sheikh OR dawah OR masjid OR ramadan) AND mediatype:movies`;
+  const params = new URLSearchParams({
+    q: lucene,
+    rows: String(Math.min(8, Math.max(1, rows))),
+    output: "json",
+  });
+  params.append("fl[]", "identifier");
+  params.append("fl[]", "title");
+  params.append("fl[]", "creator");
+  params.append("fl[]", "publicdate");
+  params.append("sort[]", "downloads desc");
+  return `https://archive.org/advancedsearch.php?${params.toString()}`;
+}
+
+export function parseArchiveVideoFiles(
+  identifier: string,
+  itemTitle: string,
+  itemCreator: string,
+  rawMeta: unknown,
+  perItemLimit: number = 2
+): SearchPlayableItem[] {
+  if (!identifier || !/^[a-zA-Z0-9._-]+$/.test(identifier)) return [];
+  if (!rawMeta || typeof rawMeta !== "object") return [];
+  const files = (rawMeta as { files?: unknown }).files;
+  if (!Array.isArray(files)) return [];
+
+  const metaObj = (rawMeta as { metadata?: Record<string, unknown> }).metadata || {};
+  const fallbackDate = formatIsoDate(metaObj.publicdate || metaObj.date);
+  const out: SearchPlayableItem[] = [];
+
+  for (const row of files) {
+    if (!row || typeof row !== "object") continue;
+    const f = row as Record<string, unknown>;
+    const name = typeof f.name === "string" ? f.name : "";
+    if (!name || !/\.mp4$/i.test(name)) continue;
+    if (name.toLowerCase().includes("sample")) continue;
+
+    const sizeBytes = typeof f.size === "string" ? Number.parseInt(f.size, 10) : typeof f.size === "number" ? f.size : 0;
+    if (Number.isFinite(sizeBytes) && sizeBytes > 250 * 1024 * 1024) continue;
+
+    const encodedPath = name
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    const videoUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodedPath}`;
+    if (!isSafeHttpsUrl(videoUrl)) continue;
+
+    const rawTitle = typeof f.title === "string" && f.title.trim() ? f.title.trim() : "";
+    const title = rawTitle || cleanAudioFilename(name.replace(/\.mp4$/i, "")) || itemTitle;
+    const lowerCombined = `${itemTitle} ${itemCreator} ${title}`.toLowerCase();
+    if (BLOCKED_NOISE_TERMS.some((noise) => lowerCombined.includes(noise))) continue;
+
+    const duration = formatDurationSeconds(parseArchiveLengthSeconds(f.length));
+    out.push({
+      id: `arcv-${identifier}-${out.length + 1}`,
+      kind: "archive-video",
+      title,
+      speaker: itemCreator || itemTitle || "Internet Archive Video",
+      sourceLabel: "Archive Video",
+      duration,
+      published: fallbackDate,
+      videoUrl,
+      thumbnailUrl: `https://archive.org/services/img/${encodeURIComponent(identifier)}`,
+      watchUrl: `https://archive.org/details/${encodeURIComponent(identifier)}`,
+      description: `Direct MP4 video lecture from Internet Archive collection "${itemTitle}". Plays inside Noor.`,
+      category: inferCategory(`${itemTitle} ${title}`),
+    });
+    if (out.length >= perItemLimit) break;
+  }
+  return out;
+}
+
+const VALID_DM_ID = /^[a-zA-Z0-9]{5,12}$/;
+
+export function parseDailymotionVideos(
+  rawJson: unknown,
+  query: string,
+  limit: number = 6
+): SearchPlayableItem[] {
+  if (!rawJson || typeof rawJson !== "object") return [];
+  const list = (rawJson as { list?: unknown }).list;
+  if (!Array.isArray(list)) return [];
+
+  const tokens = extractMeaningfulTokens(query);
+  const out: SearchPlayableItem[] = [];
+  const seen = new Set<string>();
+
+  for (const row of list) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!VALID_DM_ID.test(id) || seen.has(id)) continue;
+
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    const owner =
+      typeof rec["owner.screenname"] === "string"
+        ? rec["owner.screenname"].trim()
+        : typeof rec.owner === "string"
+        ? rec.owner.trim()
+        : "";
+    if (!title) continue;
+
+    const lowerAll = `${title} ${owner}`.toLowerCase();
+    if (BLOCKED_NOISE_TERMS.some((noise) => lowerAll.includes(noise))) continue;
+    if (tokens.length > 0 && countTokenMatches(`${title} ${owner}`, tokens) === 0) continue;
+
+    seen.add(id);
+    const durSec = typeof rec.duration === "number" ? rec.duration : 0;
+    const createdTs = typeof rec.created_time === "number" ? rec.created_time * 1000 : NaN;
+    const thumbRaw = typeof rec.thumbnail_360_url === "string" ? rec.thumbnail_360_url : "";
+    out.push({
+      id: `dm-${id}`,
+      kind: "dailymotion",
+      title,
+      speaker: owner || "Dailymotion",
+      sourceLabel: "Dailymotion",
+      duration: formatDurationSeconds(durSec),
+      published: Number.isFinite(createdTs) ? new Date(createdTs).toISOString() : "",
+      embedUrl: `https://www.dailymotion.com/embed/video/${id}`,
+      thumbnailUrl: isSafeHttpsUrl(thumbRaw) ? thumbRaw : "",
+      watchUrl: `https://www.dailymotion.com/video/${id}`,
+      description: `Embedded video from Dailymotion (${owner || "public upload"}). Plays inside Noor.`,
+      category: inferCategory(`${title} ${owner}`),
+    });
+    if (out.length >= limit) break;
   }
   return out;
 }

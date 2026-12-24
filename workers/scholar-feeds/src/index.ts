@@ -8,9 +8,12 @@ import {
 import { parseYouTubeAtomFeed, type ScholarFeedItem } from "./rss.ts";
 import {
   buildArchiveSearchUrl,
+  buildArchiveVideoSearchUrl,
   filterYouTubeFeedMatches,
   findMatchingApprovedChannels,
   parseArchiveAudioFiles,
+  parseArchiveVideoFiles,
+  parseDailymotionVideos,
   sanitizeSearchQuery,
   type SearchPlayableItem,
 } from "./search.ts";
@@ -164,6 +167,90 @@ async function fetchArchiveScholarAudio(
   return items.slice(0, limit);
 }
 
+async function fetchArchiveScholarVideo(
+  query: string,
+  limit: number
+): Promise<SearchPlayableItem[]> {
+  const searchRes = await fetch(buildArchiveVideoSearchUrl(query, 4), {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "NoorCompanionScholarFeed/1.0",
+    },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
+  });
+  if (!searchRes.ok) {
+    await searchRes.body?.cancel();
+    throw new Error(`Archive.org Video Search returned ${searchRes.status}`);
+  }
+  const searchJson = JSON.parse(await readBoundedText(searchRes, MAX_FEED_BYTES)) as {
+    response?: {
+      docs?: Array<{ identifier?: unknown; title?: unknown; creator?: unknown }>;
+    };
+  };
+  const docs = Array.isArray(searchJson.response?.docs)
+    ? searchJson.response!.docs!.slice(0, 2)
+    : [];
+  if (docs.length === 0) return [];
+
+  const settled = await Promise.allSettled(
+    docs.map(async (doc) => {
+      const id = typeof doc.identifier === "string" ? doc.identifier.trim() : "";
+      if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) return [] as SearchPlayableItem[];
+      const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "NoorCompanionScholarFeed/1.0",
+        },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
+      });
+      if (!metaRes.ok) {
+        await metaRes.body?.cancel();
+        return [] as SearchPlayableItem[];
+      }
+      const metaText = await readBoundedText(metaRes, MAX_ARCHIVE_META_BYTES);
+      const itemTitle = typeof doc.title === "string" ? doc.title : id;
+      const itemCreator = Array.isArray(doc.creator)
+        ? doc.creator.filter((c): c is string => typeof c === "string").join(", ")
+        : typeof doc.creator === "string"
+        ? doc.creator
+        : "";
+      return parseArchiveVideoFiles(id, itemTitle, itemCreator, JSON.parse(metaText), 2);
+    })
+  );
+
+  const items: SearchPlayableItem[] = [];
+  for (const r of settled) {
+    if (r.status === "fulfilled") items.push(...r.value);
+    if (items.length >= limit) break;
+  }
+  return items.slice(0, limit);
+}
+
+async function fetchDailymotionScholarVideos(
+  query: string,
+  limit: number
+): Promise<SearchPlayableItem[]> {
+  const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(
+    query
+  )}&fields=id,title,owner.screenname,duration,thumbnail_360_url,created_time&limit=10`;
+  const res = await fetch(apiUrl, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "NoorCompanionScholarFeed/1.0",
+    },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`Dailymotion API returned ${res.status}`);
+  }
+  const text = await readBoundedText(res, MAX_FEED_BYTES);
+  return parseDailymotionVideos(JSON.parse(text), query, limit);
+}
+
 function resolveScope(raw: string | null): FeedScope {
   if (raw === "nigeria" || raw === "global" || raw === "all") return raw;
   return "all";
@@ -231,7 +318,7 @@ const worker: ExportedHandler = {
       const startedAt = Date.now();
       const matchedChannels = findMatchingApprovedChannels(APPROVED_SCHOLAR_CHANNELS, query, 4);
 
-      const [ytResult, archiveResult] = await Promise.allSettled([
+      const [ytResult, archiveResult, archiveVideoResult, dailymotionResult] = await Promise.allSettled([
         matchedChannels.length > 0
           ? Promise.allSettled(matchedChannels.map((ch) => fetchChannelFeed(ch, 5))).then(
               (settled) => {
@@ -245,15 +332,21 @@ const worker: ExportedHandler = {
             )
           : Promise.resolve([] as SearchPlayableItem[]),
         fetchArchiveScholarAudio(query, 8),
+        fetchArchiveScholarVideo(query, 4),
+        fetchDailymotionScholarVideos(query, 6),
       ]);
 
       const ytItems = ytResult.status === "fulfilled" ? ytResult.value : [];
       const archiveItems = archiveResult.status === "fulfilled" ? archiveResult.value : [];
+      const archiveVideoItems =
+        archiveVideoResult.status === "fulfilled" ? archiveVideoResult.value : [];
+      const dailymotionItems =
+        dailymotionResult.status === "fulfilled" ? dailymotionResult.value : [];
 
       const seenMediaKeys = new Set<string>();
       const combined: SearchPlayableItem[] = [];
-      for (const item of [...ytItems, ...archiveItems]) {
-        const dedupeKey = item.youtubeId || item.audioUrl || item.id;
+      for (const item of [...ytItems, ...archiveItems, ...archiveVideoItems, ...dailymotionItems]) {
+        const dedupeKey = item.youtubeId || item.embedUrl || item.videoUrl || item.audioUrl || item.id;
         if (seenMediaKeys.has(dedupeKey)) continue;
         seenMediaKeys.add(dedupeKey);
         combined.push(item);
@@ -266,17 +359,24 @@ const worker: ExportedHandler = {
           queryLength: query.length,
           ytCount: ytItems.length,
           archiveCount: archiveItems.length,
+          archiveVideoCount: archiveVideoItems.length,
+          dailymotionCount: dailymotionItems.length,
           totalCount: combined.length,
           sourcesOk: {
             youtube: ytResult.status === "fulfilled",
             archive: archiveResult.status === "fulfilled",
+            archiveVideo: archiveVideoResult.status === "fulfilled",
+            dailymotion: dailymotionResult.status === "fulfilled",
           },
           latencyMs: Date.now() - startedAt,
         })
       );
 
       const allFailed =
-        ytResult.status === "rejected" && archiveResult.status === "rejected";
+        ytResult.status === "rejected" &&
+        archiveResult.status === "rejected" &&
+        archiveVideoResult.status === "rejected" &&
+        dailymotionResult.status === "rejected";
 
       const searchPayload = {
         query,
@@ -286,6 +386,8 @@ const worker: ExportedHandler = {
         sourcesStatus: {
           youtube: ytResult.status === "fulfilled" ? "ok" : "error",
           archive: archiveResult.status === "fulfilled" ? "ok" : "error",
+          archiveVideo: archiveVideoResult.status === "fulfilled" ? "ok" : "error",
+          dailymotion: dailymotionResult.status === "fulfilled" ? "ok" : "error",
         },
         items: combined,
       };
