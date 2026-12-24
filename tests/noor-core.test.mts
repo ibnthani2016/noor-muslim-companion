@@ -549,6 +549,16 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
     }
     const iosPlist = fs.readFileSync(path.join(iosAppDir, "Info.plist"), "utf8");
     assert.match(iosPlist, /<key>UIBackgroundModes<\/key>[\s\S]*?<string>audio<\/string>/);
+    const deploymentTargets = iosPbxproj.match(/IPHONEOS_DEPLOYMENT_TARGET = ([^;]+);/g) ?? [];
+    assert.ok(deploymentTargets.length >= 4, "Expected all Debug/Release iOS deployment targets");
+    for (const target of deploymentTargets) {
+      assert.equal(target, "IPHONEOS_DEPLOYMENT_TARGET = 16.0;");
+    }
+    const capSpmPackage = fs.readFileSync(
+      path.join(process.cwd(), "ios", "App", "CapApp-SPM", "Package.swift"),
+      "utf8"
+    );
+    assert.match(capSpmPackage, /platforms:\s*\[\.iOS\(\.v16\)\]/);
   });
 });
 
