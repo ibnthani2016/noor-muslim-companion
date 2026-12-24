@@ -2111,7 +2111,7 @@ export const MediaHub: React.FC<MediaHubProps> = ({ isTabActive = true }) => {
 
                 <button
                   onClick={() => {
-                    if (selectedMedia.audioUrl && !isRadioPlaying) {
+                    if ((selectedMedia.audioUrl || selectedMedia.videoUrl) && !isRadioPlaying) {
                       stopBackgroundAudio("media");
                     }
                     setSelectedMedia(null);

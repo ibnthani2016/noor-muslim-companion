@@ -3,11 +3,12 @@
 import React from "react";
 import { LocationCoords, AppTheme } from "@/types";
 import { getTranslations, UiLanguage } from "@/i18n/translations";
-import { MapPin, Settings, Moon, Sun, BookOpen, Volume2, VolumeX, Smartphone } from "lucide-react";
+import { MapPin, Settings, Moon, Sun, BookOpen, Volume2, VolumeX, Smartphone, HelpCircle } from "lucide-react";
 
 interface NavbarProps {
   location: LocationCoords;
   onOpenSettings: () => void;
+  onOpenGuide?: () => void;
   hijriString: string;
   isAudioEnabled: boolean;
   onToggleAudio: () => void;
@@ -31,6 +32,7 @@ const THEME_META: Record<AppTheme, { label: string; shortLabel: string; icon: Re
 export const Navbar: React.FC<NavbarProps> = ({
   location,
   onOpenSettings,
+  onOpenGuide,
   hijriString,
   isAudioEnabled,
   onToggleAudio,
@@ -89,7 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? `Keep Screen Awake: ON${wakeLockActive ? " (Active)" : ""}`
                   : "Keep Screen Awake: OFF"
               }
-              className={`hidden xs:flex sm:flex items-center justify-center min-w-[38px] min-h-[38px] p-2 rounded-xl border active:scale-95 transition ${
+              className={`hidden sm:flex items-center justify-center min-w-[38px] min-h-[38px] p-2 rounded-xl border active:scale-95 transition ${
                 wakeLockEnabled
                   ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-400"
                   : "bg-slate-800/60 border-slate-700/50 text-slate-400"
@@ -134,11 +136,23 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isAudioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
 
+          {/* App Guide / Help button */}
+          {onOpenGuide && (
+            <button
+              onClick={onOpenGuide}
+              aria-label="Open App Guide"
+              className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"
+              title="App Guide (Sections & Subsections)"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Settings button */}
           <button
             onClick={onOpenSettings}
             aria-label="Open Settings"
-            className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"
+            className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"
             title="Settings & Preferences"
           >
             <Settings className="w-4 h-4" />

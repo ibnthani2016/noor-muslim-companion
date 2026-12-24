@@ -81,6 +81,10 @@ const OnboardingSheet = dynamic(
   () => import("@/components/OnboardingSheet").then((m) => m.OnboardingSheet),
   { ssr: false }
 );
+const AppGuideSheet = dynamic(
+  () => import("@/components/AppGuideSheet").then((m) => m.AppGuideSheet),
+  { ssr: false }
+);
 
 const THEME_CYCLE: AppTheme[] = [
   "emerald-dark",
@@ -124,6 +128,7 @@ export default function Home() {
   const [hasLoadedQuranModule, setHasLoadedQuranModule] = useState(false);
   const [hasLoadedMediaModule, setHasLoadedMediaModule] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [showSetupPrompt, setShowSetupPrompt] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
@@ -442,6 +447,7 @@ export default function Home() {
       <Navbar
         location={location}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenGuide={() => setIsGuideOpen(true)}
         hijriString={hijriDateString}
         isAudioEnabled={isAudioEnabled}
         onToggleAudio={handleToggleAudio}
@@ -601,6 +607,17 @@ export default function Home() {
           onChangeMethod={setMethod}
           madhab={madhab}
           onChangeMadhab={setMadhab}
+        />
+      )}
+
+      {/* App Guide Bottom Sheet / Modal */}
+      {isGuideOpen && (
+        <AppGuideSheet
+          isOpen={isGuideOpen}
+          onClose={() => setIsGuideOpen(false)}
+          activeTab={activeTab}
+          onNavigateTab={handleChangeTab}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
       )}
 

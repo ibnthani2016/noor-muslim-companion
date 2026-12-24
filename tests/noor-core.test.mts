@@ -36,6 +36,7 @@ import {
   formatFocusTimer,
 } from "@/utils/focusLock";
 import { resolveBlockedPackages } from "@/utils/focusGuard";
+import { APP_GUIDE_SECTIONS, filterGuideSections } from "@/data/appGuideData";
 import {
   MEME_LAYOUT_FORMATS,
   MEME_STICKER_OPTIONS,
@@ -1484,5 +1485,58 @@ describe("Playable Scholar Media Search", () => {
     assert.ok(manifestSrc.includes("FOREGROUND_SERVICE_SPECIAL_USE"));
     assert.ok(manifestSrc.includes(".FocusGuardService"));
     assert.ok(manifestSrc.includes(".FocusBlockActivity"));
+  });
+});
+
+describe("Offline App Guide", () => {
+  it("covers Top Bar, Settings, and all 9 navigation tabs with unique IDs and non-empty guidance", () => {
+    const sectionIds = new Set<string>();
+    const subIds = new Set<string>();
+    for (const sec of APP_GUIDE_SECTIONS) {
+      assert.equal(sectionIds.has(sec.id), false, `Duplicate section id: ${sec.id}`);
+      sectionIds.add(sec.id);
+      assert.ok(sec.title.trim().length > 0);
+      assert.ok(sec.overview.trim().length > 0);
+      assert.ok(sec.subsections.length > 0, `Section ${sec.id} has no subsections`);
+      for (const sub of sec.subsections) {
+        assert.equal(subIds.has(sub.id), false, `Duplicate subsection id: ${sub.id}`);
+        subIds.add(sub.id);
+        assert.ok(sub.title.trim().length > 0);
+        assert.ok(sub.summary.trim().length > 0);
+        assert.ok(sub.howToUse.trim().length > 0);
+      }
+    }
+
+    assert.ok(sectionIds.has("top-bar"));
+    assert.ok(sectionIds.has("settings"));
+    const coveredTabs = new Set(APP_GUIDE_SECTIONS.map((s) => s.targetTab).filter(Boolean));
+    for (const tab of [
+      "prayer",
+      "quran",
+      "adhkar",
+      "qibla",
+      "media",
+      "cards",
+      "zakat",
+      "calendar",
+      "focus",
+    ]) {
+      assert.ok(coveredTabs.has(tab as never), `Missing guide coverage for tab: ${tab}`);
+    }
+  });
+
+  it("filters sections and subsections cleanly across English and Arabic queries", () => {
+    assert.equal(filterGuideSections(APP_GUIDE_SECTIONS, "   ").length, APP_GUIDE_SECTIONS.length);
+    const fajrMatches = filterGuideSections(APP_GUIDE_SECTIONS, "Malmö Mosque");
+    assert.equal(fajrMatches.length, 1);
+    assert.equal(fajrMatches[0].id, "settings");
+    assert.equal(fajrMatches[0].subsections.length, 1);
+    assert.equal(fajrMatches[0].subsections[0].id, "settings-notifications");
+
+    const arabicMatches = filterGuideSections(APP_GUIDE_SECTIONS, "الزكاة");
+    assert.equal(arabicMatches.length, 1);
+    assert.equal(arabicMatches[0].id, "zakat");
+
+    assert.equal(filterGuideSections(APP_GUIDE_SECTIONS, "zzznomatchxyz").length, 0);
   });
 });
