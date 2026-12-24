@@ -1213,3 +1213,29 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - **Positive:** Works offline across both the Morning and Evening Adhkar readers and scheduled post-Sunrise / post-Asr reminders on Android and Web, with instant Stop buttons at every layer.
   - **Negative / Risks:** Android phones without Google Speech Services' Arabic offline voice pack downloaded will hear the transliterated + English fallback until Arabic TTS data is installed in Android Settings.
 
+---
+
+### [DEC-058] Built-In 114-Surah (6,236-Verse) Compact Offline Quran Corpus (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #quran #offline #performance #pwa #mobile
+- **Context:** Previously, only 6 short Surahs were pre-bundled offline (`OFFLINE_SURAHS`), requiring brand-new offline installs to connect online and run "Download All 114 Text" before reading the remaining 108 Surahs or searching all 6,236 verses offline.
+- **Decision:**
+  - Ship all 114 Surahs (`6,236` verses of Arabic Uthmani with stripped verse-1 Bismillahs, Saheeh International English, and Madani Mushaf page numbers `1` to `604`) in a compact tuple JSON asset at [`public/data/quran-uthmani-sahih-v1.json`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/data/quran-uthmani-sahih-v1.json) (`2.17 MB` raw, single copy in `out/` and Capacitor APK/IPA assets, zero initial Prayer Home JS bundle bloat).
+  - Precache `./data/quran-uthmani-sahih-v1.json` in [`public/sw.js`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/public/sw.js) (`noor-app-shell-v39`) and lazy-hydrate + memoize via `loadBundledQuranCorpus` / `hydrateCompactQuranCorpus` in [`src/data/quranData.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/quranData.ts) for instant offline reading and full-Quran offline verse search.
+- **Consequences & Trade-offs:**
+  - **Positive:** Brand-new offline installs can open and search every verse of all 114 Surahs immediately with zero internet connection, while keeping initial home-screen JS untouched.
+  - **Negative / Risks:** Adds `2.17 MB` uncompressed (~`600 KB` compressed) to the static app shell / APK assets; extra editions (transliteration, Tajweed bracket markup, and non-English translations) still download on demand into IndexedDB.
+
+---
+
+### [DEC-059] Selectable Alternate Adhkar Voices (4 Spoken Dua Profiles + 8 Quranic Qari Voices) (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #adhkar #audio #android #ux
+- **Context:** Users requested alternate voices inside Adhkar so both non-Quranic prophetic Duas (and scheduled Morning/Evening Adhkar Read-Aloud alarms) and Quranic Adhkar verses can be heard in different voices and cadences.
+- **Decision:**
+  - Add 4 spoken Dua voice profiles (`clear`, `deep`, `gentle`, `reflective`) in [`src/utils/athanAudio.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/athanAudio.ts) and [`AdhanAlarmService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmService.java) (`applyAdhkarVoicePreset`), selecting distinct installed device `Voice` models (`tts.getVoices()` / `speechSynthesis.getVoices()`) when multiple voices are installed and applying natural pitch and speech-rate shaping so alternate voices sound distinct even on single-pack devices.
+  - Add both a **Dua Voice** picker and a **Quranic Voice** (8 per-ayah Qaris) picker directly in [`src/components/AdhkarTasbih.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AdhkarTasbih.tsx) plus a synced **Adhkar Spoken Voice** picker in [`src/components/SettingsNotificationsTab.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsNotificationsTab.tsx).
+- **Consequences & Trade-offs:**
+  - **Positive:** Immediate offline voice variety for prophetic Duas and scheduled Morning/Evening alarms alongside 8 human Qari reciters for Quranic Adhkar, with zero external TTS API keys.
+  - **Negative / Risks:** Distinct neural timbres for prophetic Duas depend on how many offline voices the OS TTS engine has installed (pitch/cadence shaping provides audible differentiation on single-voice phones).
+

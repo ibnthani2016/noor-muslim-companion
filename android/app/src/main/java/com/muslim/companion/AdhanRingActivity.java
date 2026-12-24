@@ -76,10 +76,10 @@ public class AdhanRingActivity extends AppCompatActivity {
             voice = AdhanAlarmService.getActiveVoice();
         }
         String lowerTitle = title != null ? title.toLowerCase() : "";
-        boolean isEveningAdhkar = AdhanAlarmService.VOICE_EVENING_ADHKAR.equals(voice)
+        boolean isEveningAdhkar = AdhanAlarmService.isEveningAdhkarVoice(voice)
             || lowerTitle.contains("evening adhkar");
         boolean isMorningAdhkar = !isEveningAdhkar && (
-            AdhanAlarmService.VOICE_MORNING_ADHKAR.equals(voice)
+            AdhanAlarmService.isMorningAdhkarVoice(voice)
             || lowerTitle.contains("morning adhkar")
         );
         boolean isAnyAdhkar = isMorningAdhkar || isEveningAdhkar;

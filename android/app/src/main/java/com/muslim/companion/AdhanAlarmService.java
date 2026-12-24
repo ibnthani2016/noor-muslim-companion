@@ -19,11 +19,17 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Plays the Adhan or spoken Morning Adhkar recitation in either full uninterruptible mode
@@ -167,6 +173,82 @@ public class AdhanAlarmService extends Service {
         return MODE_INTERRUPTIBLE.equals(raw) ? MODE_INTERRUPTIBLE : MODE_UNINTERRUPTIBLE;
     }
 
+    public static boolean isMorningAdhkarVoice(@Nullable String voice) {
+        return voice != null && voice.startsWith(VOICE_MORNING_ADHKAR);
+    }
+
+    public static boolean isEveningAdhkarVoice(@Nullable String voice) {
+        return voice != null && voice.startsWith(VOICE_EVENING_ADHKAR);
+    }
+
+    public static boolean isAnyAdhkarVoice(@Nullable String voice) {
+        return isMorningAdhkarVoice(voice) || isEveningAdhkarVoice(voice);
+    }
+
+    public static String extractAdhkarVoicePreset(@Nullable String voice) {
+        if (voice == null) return "clear";
+        int colon = voice.indexOf(':');
+        if (colon < 0 || colon >= voice.length() - 1) return "clear";
+        return voice.substring(colon + 1).trim().toLowerCase(Locale.US);
+    }
+
+    /**
+     * Applies alternate voice selection (picking distinct installed device TTS voices when
+     * multiple voices exist for the target language) plus natural pitch and speech-rate tuning.
+     */
+    public static void applyAdhkarVoicePreset(TextToSpeech tts, Locale targetLocale, @Nullable String presetRaw) {
+        if (tts == null || targetLocale == null) return;
+        String preset = presetRaw != null ? presetRaw.trim().toLowerCase(Locale.US) : "clear";
+        float rate = 0.90f;
+        float pitch = 1.00f;
+        int slot = 0;
+
+        if ("deep".equals(preset)) {
+            rate = 0.84f;
+            pitch = 0.82f;
+            slot = 1;
+        } else if ("gentle".equals(preset)) {
+            rate = 0.93f;
+            pitch = 1.12f;
+            slot = 2;
+        } else if ("reflective".equals(preset)) {
+            rate = 0.75f;
+            pitch = 0.92f;
+            slot = 1;
+        }
+
+        try {
+            tts.setLanguage(targetLocale);
+            Set<Voice> allVoices = tts.getVoices();
+            if (allVoices != null && !allVoices.isEmpty()) {
+                String langPrefix = targetLocale.getLanguage().toLowerCase(Locale.US);
+                List<Voice> localMatches = new ArrayList<>();
+                List<Voice> anyMatches = new ArrayList<>();
+                for (Voice v : allVoices) {
+                    if (v == null || v.getLocale() == null) continue;
+                    String vLang = v.getLocale().getLanguage();
+                    if (vLang != null && vLang.toLowerCase(Locale.US).startsWith(langPrefix)) {
+                        anyMatches.add(v);
+                        if (!v.isNetworkConnectionRequired()) {
+                            localMatches.add(v);
+                        }
+                    }
+                }
+                List<Voice> pool = !localMatches.isEmpty() ? localMatches : anyMatches;
+                if (pool.size() > 1) {
+                    Collections.sort(pool, Comparator.comparing(Voice::getName));
+                    Voice chosen = pool.get(slot % pool.size());
+                    tts.setVoice(chosen);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            tts.setSpeechRate(rate);
+            tts.setPitch(pitch);
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
@@ -181,8 +263,8 @@ public class AdhanAlarmService extends Service {
         String voice = intent.getStringExtra(EXTRA_VOICE);
         String mode = normalizeMode(intent.getStringExtra(EXTRA_MODE));
         isInterruptibleMode = MODE_INTERRUPTIBLE.equals(mode);
-        boolean isMorningAdhkar = VOICE_MORNING_ADHKAR.equals(voice);
-        boolean isEveningAdhkar = VOICE_EVENING_ADHKAR.equals(voice);
+        boolean isMorningAdhkar = isMorningAdhkarVoice(voice);
+        boolean isEveningAdhkar = isEveningAdhkarVoice(voice);
         boolean isAdhkarSpeech = isMorningAdhkar || isEveningAdhkar;
 
         if (title == null || title.trim().isEmpty()) {
@@ -278,7 +360,7 @@ public class AdhanAlarmService extends Service {
         boolean interruptible
     ) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        boolean isAdhkarVoice = VOICE_MORNING_ADHKAR.equals(voice) || VOICE_EVENING_ADHKAR.equals(voice);
+        boolean isAdhkarVoice = isAnyAdhkarVoice(voice);
         String stopLabel = isAdhkarVoice ? "STOP ADHKAR" : "STOP ADHAN";
 
         Intent ringIntent = new Intent(this, AdhanRingActivity.class);
@@ -336,8 +418,9 @@ public class AdhanAlarmService extends Service {
         releasePlayer();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
 
-        boolean isEveningSpeech = VOICE_EVENING_ADHKAR.equals(voice);
-        boolean isSpeech = VOICE_MORNING_ADHKAR.equals(voice) || isEveningSpeech;
+        boolean isEveningSpeech = isEveningAdhkarVoice(voice);
+        boolean isSpeech = isMorningAdhkarVoice(voice) || isEveningSpeech;
+        String adhkarPreset = extractAdhkarVoicePreset(voice);
         AudioAttributes attrs = new AudioAttributes.Builder()
             .setUsage(interruptible ? AudioAttributes.USAGE_NOTIFICATION : AudioAttributes.USAGE_ALARM)
             .setContentType(
@@ -367,14 +450,14 @@ public class AdhanAlarmService extends Service {
         }
 
         if (isSpeech) {
-            startAdhkarTts(attrs, isEveningSpeech);
+            startAdhkarTts(attrs, isEveningSpeech, adhkarPreset);
             return;
         }
 
         startRawMediaPlayback(resolveRawResource(voice), attrs);
     }
 
-    private void startAdhkarTts(AudioAttributes attrs, boolean isEvening) {
+    private void startAdhkarTts(AudioAttributes attrs, boolean isEvening, String adhkarPreset) {
         // Mark playing immediately so AdhanRingActivity & in-app Stop banner stay active while TTS binds
         sIsPlaying = true;
         final AdhanAlarmService owner = this;
@@ -389,14 +472,10 @@ public class AdhanAlarmService extends Service {
                 }
                 try {
                     alarmTts.setAudioAttributes(attrs);
-                    alarmTts.setSpeechRate(0.88f);
                     int arSupport = alarmTts.isLanguageAvailable(new Locale("ar"));
                     boolean useArabic = arSupport >= TextToSpeech.LANG_AVAILABLE;
-                    if (useArabic) {
-                        alarmTts.setLanguage(new Locale("ar"));
-                    } else {
-                        alarmTts.setLanguage(Locale.US);
-                    }
+                    Locale targetLocale = useArabic ? new Locale("ar") : Locale.US;
+                    applyAdhkarVoicePreset(alarmTts, targetLocale, adhkarPreset);
 
                     alarmTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                         @Override

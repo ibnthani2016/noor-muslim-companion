@@ -39,6 +39,7 @@ import {
   isSurahTextCached,
   isFullSurahReciter,
   isEnglishTafsirEditionId,
+  preloadBundledQuranCorpus,
   TAFSIR_EDITION_STORAGE_KEY,
   ENGLISH_TAFSIR_EDITIONS,
   getAyahAudioUrl,
@@ -1641,7 +1642,12 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
       isMounted = false;
       clearTimeout(prepTimer);
     };
-  }, [selectedSurahNumber, selectedTranslationId, selectedScriptType]);
+  }, [selectedSurahNumber, selectedTranslationId, selectedScriptType, showTransliteration]);
+
+  // Pre-warm the built-in 114-Surah offline Quran corpus into memory on reader mount
+  useEffect(() => {
+    preloadBundledQuranCorpus();
+  }, []);
 
   // Minimize reader modal (keeps audio playing in persistent MiniAudioPlayer!)
   const minimizeReader = () => {

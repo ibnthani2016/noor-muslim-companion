@@ -114,9 +114,9 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "surah-verse-search",
-        title: "Surah & Full-Text Verse Search",
-        summary: "Search by Surah name, reference (such as 2:255), Arabic text (ignoring diacritics), or English words.",
-        howToUse: "Switch between Surahs and Verses search modes right above the reader list.",
+        title: "Built-In 114-Surah Offline Text & Full-Text Verse Search",
+        summary: "All 114 Surahs (6,236 verses of Arabic Uthmani, Saheeh International English, and Madani Mushaf pages 1 to 604) ship built-in offline. Search instantly by Surah name, reference (such as 2:255), Arabic text (ignoring diacritics), or English words.",
+        howToUse: "Open any Surah immediately without internet, or switch between Surahs and Verses search modes right above the reader list.",
       },
       {
         id: "script-fonts-tajweed",
@@ -161,9 +161,9 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
     subsections: [
       {
         id: "curated-adhkar",
-        title: "Curated Daily Adhkar, Read-Aloud Mode & Stop Button",
-        summary: "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, optional Read-Aloud or Not-Read-Aloud voice modes, Read All playback, and a dedicated Stop button.",
-        howToUse: "Select Morning or any category pill, choose Not Read Aloud (silent reading) or Read Aloud, tap Read All to hear the full sequence hands-free, and tap the red Stop button anytime to silence playback.",
+        title: "Curated Daily Adhkar, Alternate Voices & Stop Button",
+        summary: "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, Not-Read-Aloud vs Read-Aloud modes, 4 alternate spoken Dua voices (Clear, Deep & Calm, Soft & Warm, Slow Reflective), 8 selectable Quranic Qari voices, Read All playback, and a dedicated Stop button.",
+        howToUse: "Select Morning, Evening, or any category pill, pick your preferred Dua Voice and Quranic Qari, choose Read Aloud or tap Read All, and press the red Stop button anytime to silence playback.",
       },
       {
         id: "hisn-library",

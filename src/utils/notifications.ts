@@ -3,6 +3,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import type {
   AdhanAlertMode,
   AdhkarAlertMode,
+  AdhkarVoiceId,
   AthanVoiceId,
   MorningAdhkarAlertMode,
   PrayerTimeItem,
@@ -10,12 +11,16 @@ import type {
 import {
   ADHAN_ALERT_MODES,
   ADHKAR_ALERT_MODES,
+  ADHKAR_VOICE_OPTIONS,
+  ADHKAR_VOICE_STORAGE_KEY,
   DEDICATED_FAJR_ATHAN,
+  getAdhkarVoiceProfile,
   getAthanVoiceMeta,
   getEffectiveAdhanMode,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
+  normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
@@ -23,13 +28,21 @@ import {
 export {
   ADHAN_ALERT_MODES,
   ADHKAR_ALERT_MODES,
+  ADHKAR_VOICE_OPTIONS,
+  ADHKAR_VOICE_STORAGE_KEY,
+  getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
+  normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
 };
-export type { AdhanModeOption, MorningAdhkarModeOption } from "@/utils/athanAudio";
+export type {
+  AdhanModeOption,
+  AdhkarVoiceProfile,
+  MorningAdhkarModeOption,
+} from "@/utils/athanAudio";
 
 export interface AndroidAlarmVolumeStatus {
   ok: boolean;
@@ -75,6 +88,8 @@ interface NoorAdhanNativePlugin {
     arabic: string;
     fallbackText: string;
     rate?: number;
+    pitch?: number;
+    voicePreset?: string;
   }): Promise<NativeSpeechResult>;
   stopSpeech(): Promise<void>;
   getPlaybackStatus(): Promise<NativeAdhanPlaybackStatus>;
@@ -160,14 +175,26 @@ export async function speakAdhkarTextAloud(options: {
   arabic: string;
   fallbackText: string;
   rate?: number;
+  pitch?: number;
+  voiceId?: AdhkarVoiceId;
 }): Promise<{ completed: boolean; error?: string }> {
-  const rate = options.rate ?? 0.88;
+  const savedVoice =
+    options.voiceId ||
+    (typeof window !== "undefined"
+      ? normalizeAdhkarVoiceId(localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY))
+      : "clear");
+  const profile = getAdhkarVoiceProfile(savedVoice);
+  const rate = options.rate ?? profile.rate;
+  const pitch = options.pitch ?? profile.pitch;
+
   if (isAndroidNative()) {
     try {
       const res = await NoorAdhan.speakText({
         arabic: options.arabic,
         fallbackText: options.fallbackText,
         rate,
+        pitch,
+        voicePreset: profile.id,
       });
       if (!res?.completed && res?.reason && res.reason !== "stopped") {
         return {
@@ -195,9 +222,17 @@ export async function speakAdhkarTextAloud(options: {
     try {
       window.speechSynthesis.cancel();
       const voices = window.speechSynthesis.getVoices();
-      const arabicVoice = voices.find((v) => v.lang.toLowerCase().startsWith("ar"));
+      const arabicVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ar"));
+      const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+      const arabicVoice =
+        arabicVoices.length > 0
+          ? arabicVoices[profile.voiceSlot % arabicVoices.length]
+          : null;
+      const englishPool = englishVoices.length > 0 ? englishVoices : voices;
       const englishVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith("en")) || voices[0] || null;
+        englishPool.length > 0
+          ? englishPool[profile.voiceSlot % englishPool.length]
+          : null;
       const shouldUseFallbackEn =
         !arabicVoice && voices.length > 0 && Boolean(options.fallbackText.trim());
 
@@ -205,6 +240,7 @@ export async function speakAdhkarTextAloud(options: {
         shouldUseFallbackEn ? options.fallbackText : options.arabic
       );
       utterance.rate = rate;
+      utterance.pitch = pitch;
       if (arabicVoice) {
         utterance.lang = arabicVoice.lang;
         utterance.voice = arabicVoice;
@@ -301,6 +337,7 @@ export interface NotificationSettings {
   morningAdhkarMode?: MorningAdhkarAlertMode;
   adhkarEvening: boolean;
   eveningAdhkarMode?: AdhkarAlertMode;
+  adhkarVoice?: AdhkarVoiceId;
   prePrayerMinutes?: 0 | 5 | 10 | 15;
   athanVoice?: AthanVoiceId;
   dedicatedFajrAdhan?: boolean;
@@ -318,6 +355,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   morningAdhkarMode: "notification",
   adhkarEvening: true,
   eveningAdhkarMode: "notification",
+  adhkarVoice: "clear",
   prePrayerMinutes: 0,
   athanVoice: "makkah",
   dedicatedFajrAdhan: true,
@@ -689,6 +727,10 @@ export async function schedulePrayerNotifications(
       await cancelPendingNativeNotifications();
 
       const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+      const adhkarVoicePreset: AdhkarVoiceId = normalizeAdhkarVoiceId(
+        settings.adhkarVoice ||
+          (typeof window !== "undefined" ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY) : "clear")
+      );
       const useDedicatedFajr = settings.dedicatedFajrAdhan !== false && voiceId !== "chime";
       const resolveVoice = (isFajr?: boolean): AthanVoiceId | "fajr" =>
         isFajr && useDedicatedFajr ? "fajr" : voiceId;
@@ -699,7 +741,7 @@ export async function schedulePrayerNotifications(
         const adhanEvents = eventsToSchedule.filter((ev) => ev.playSound);
         const reminderEvents = eventsToSchedule.filter((ev) => !ev.playSound);
 
-        // Route prayer-time Adhan calls and read-aloud Morning Adhkar through native AlarmManager
+        // Route prayer-time Adhan calls and read-aloud Morning/Evening Adhkar through native AlarmManager
         let scheduledViaNativeAlarm = adhanEvents.length === 0;
         if (adhanEvents.length > 0) {
           try {
@@ -709,7 +751,9 @@ export async function schedulePrayerNotifications(
                 atMs: ev.at.getTime(),
                 title: ev.title,
                 body: ev.body,
-                voice: ev.customVoice || resolveVoice(ev.isFajr),
+                voice: ev.customVoice
+                  ? `${ev.customVoice}:${adhkarVoicePreset}`
+                  : resolveVoice(ev.isFajr),
                 mode: nativeAlarmMode,
               })),
             });
@@ -892,17 +936,22 @@ export async function scheduleTestAdhkarNotification(
   cityName: string = "your city",
   delaySeconds: number = 10,
   adhkarMode: AdhkarAlertMode = "read-aloud",
-  adhanAlertMode: AdhanAlertMode = "uninterruptible"
+  adhanAlertMode: AdhanAlertMode = "uninterruptible",
+  adhkarVoiceId?: AdhkarVoiceId
 ): Promise<boolean> {
   const effectiveAdhkarMode = normalizeAdhkarAlertMode(adhkarMode);
   const nativeMode: "interruptible" | "uninterruptible" =
     normalizeAdhanMode(adhanAlertMode) === "interruptible" ? "interruptible" : "uninterruptible";
+  const chosenPreset = normalizeAdhkarVoiceId(
+    adhkarVoiceId ||
+      (typeof window !== "undefined" ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY) : "clear")
+  );
   const isEvening = period === "evening";
   const title = isEvening
     ? "Evening Adhkar • أذكار المساء"
     : "Morning Adhkar • أذكار الصباح";
   const label = isEvening ? "Evening Adhkar" : "Morning Adhkar";
-  const voiceKey = isEvening ? "evening_adhkar" : "morning_adhkar";
+  const voiceKey = `${isEvening ? "evening_adhkar" : "morning_adhkar"}:${chosenPreset}`;
 
   if (Capacitor.isNativePlatform()) {
     try {

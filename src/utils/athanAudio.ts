@@ -1,6 +1,73 @@
-import type { AdhanAlertMode, AdhkarAlertMode, AthanVoiceId } from "@/types";
+import type {
+  AdhanAlertMode,
+  AdhkarAlertMode,
+  AdhkarVoiceId,
+  AthanVoiceId,
+} from "@/types";
 
 export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
+export const ADHKAR_VOICE_STORAGE_KEY = "noor_adhkar_voice_preset";
+
+export interface AdhkarVoiceProfile {
+  id: AdhkarVoiceId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  rate: number;
+  pitch: number;
+  voiceSlot: number;
+}
+
+export const ADHKAR_VOICE_OPTIONS: AdhkarVoiceProfile[] = [
+  {
+    id: "clear",
+    label: "Voice 1 • Clear Balanced",
+    shortLabel: "Voice 1 (Clear)",
+    description: "Natural, steady cadence using primary voice",
+    rate: 0.9,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "deep",
+    label: "Voice 2 • Deep & Calm",
+    shortLabel: "Voice 2 (Deep)",
+    description: "Lower, resonant tone using alternate voice",
+    rate: 0.84,
+    pitch: 0.82,
+    voiceSlot: 1,
+  },
+  {
+    id: "gentle",
+    label: "Voice 3 • Soft & Warm",
+    shortLabel: "Voice 3 (Soft)",
+    description: "Lighter, gentle tone using alternate voice",
+    rate: 0.93,
+    pitch: 1.12,
+    voiceSlot: 2,
+  },
+  {
+    id: "reflective",
+    label: "Voice 4 • Slow Reflective",
+    shortLabel: "Voice 4 (Slow)",
+    description: "Unhurried 0.75x reading pace for following along",
+    rate: 0.75,
+    pitch: 0.92,
+    voiceSlot: 1,
+  },
+];
+
+export function normalizeAdhkarVoiceId(raw?: unknown): AdhkarVoiceId {
+  if (raw === "clear" || raw === "deep" || raw === "gentle" || raw === "reflective") {
+    return raw;
+  }
+  return "clear";
+}
+
+export function getAdhkarVoiceProfile(raw?: unknown): AdhkarVoiceProfile {
+  const id = normalizeAdhkarVoiceId(raw);
+  return ADHKAR_VOICE_OPTIONS.find((v) => v.id === id) || ADHKAR_VOICE_OPTIONS[0];
+}
 
 export interface MorningAdhkarModeOption {
   id: AdhkarAlertMode;

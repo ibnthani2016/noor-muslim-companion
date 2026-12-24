@@ -261,6 +261,7 @@ export type AthanVoiceId = "makkah" | "madinah" | "aqsa" | "chime";
 export type AdhanAlertMode = "notification" | "interruptible" | "uninterruptible";
 export type AdhkarAlertMode = "notification" | "read-aloud";
 export type MorningAdhkarAlertMode = AdhkarAlertMode;
+export type AdhkarVoiceId = "clear" | "deep" | "gentle" | "reflective";
 
 export interface DailySunnahRecord {
   duha: boolean;

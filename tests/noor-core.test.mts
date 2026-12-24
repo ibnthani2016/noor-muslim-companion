@@ -88,11 +88,14 @@ import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSche
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
 import {
   ADHAN_ALERT_MODES,
+  ADHKAR_VOICE_OPTIONS,
   ATHAN_VOICES,
   DEDICATED_FAJR_ATHAN,
+  getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
+  normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
 } from "@/utils/athanAudio";
 import {
@@ -113,8 +116,11 @@ import {
   isSurahInJuz,
   ENGLISH_TAFSIR_EDITIONS,
   cleanTafsirText,
+  hydrateCompactQuranCorpus,
   isEnglishTafsirEditionId,
+  isSurahBundledOffline,
   searchQuranVerses,
+  type CompactQuranCorpus,
 } from "@/data/quranData";
 import {
   autoScrollPixelsPerSecond,
@@ -1664,5 +1670,62 @@ describe("Morning Adhkar Read-Aloud Options & Stop Controls", () => {
     );
     assert.ok(settingsTabSrc.includes('aria-label="Morning Adhkar Delivery Mode"'));
     assert.ok(settingsTabSrc.includes('aria-label="Evening Adhkar Delivery Mode"'));
+  });
+});
+
+describe("Built-In 114-Surah (6,236-Verse) Offline Quran Corpus", () => {
+  it("bundles all 114 Surahs, 6,236 verses, stripped Bismillahs, and Madani pages 1..604 offline", () => {
+    const corpusPath = path.join(process.cwd(), "public", "data", "quran-uthmani-sahih-v1.json");
+    assert.equal(fs.existsSync(corpusPath), true, "Expected public/data/quran-uthmani-sahih-v1.json");
+
+    const raw = JSON.parse(fs.readFileSync(corpusPath, "utf8")) as CompactQuranCorpus;
+    const hydrated = hydrateCompactQuranCorpus(raw);
+
+    assert.equal(Object.keys(hydrated).length, 114);
+    let totalVerses = 0;
+    let minPage = 999;
+    let maxPage = 0;
+
+    for (const meta of SURAH_LIST) {
+      const ayahs = hydrated[meta.number];
+      assert.ok(Array.isArray(ayahs), `Missing Surah ${meta.number}`);
+      assert.equal(
+        ayahs.length,
+        meta.totalAyahs,
+        `Surah ${meta.number} expected ${meta.totalAyahs} ayahs, got ${ayahs.length}`
+      );
+      assert.equal(isSurahBundledOffline(meta.number, "quran-uthmani", "en.sahih"), true);
+      assert.equal(isSurahBundledOffline(meta.number, "quran-tajweed", "en.sahih"), false);
+      assert.equal(isSurahBundledOffline(meta.number, "quran-uthmani", "fr.hamidullah"), false);
+
+      for (const ayah of ayahs) {
+        totalVerses += 1;
+        assert.equal(ayah.number, totalVerses);
+        assert.ok(ayah.textArabic.length > 0);
+        assert.ok(ayah.textEnglish.length > 0);
+        assert.ok(typeof ayah.page === "number" && ayah.page >= 1 && ayah.page <= 604);
+        if (ayah.page < minPage) minPage = ayah.page;
+        if (ayah.page > maxPage) maxPage = ayah.page;
+      }
+    }
+
+    assert.equal(totalVerses, 6236);
+    assert.equal(minPage, 1);
+    assert.equal(maxPage, 604);
+    // Verify Surah 2:1 has Bismillah stripped cleanly ("الٓمٓ") and 2:255 (Ayat al-Kursi) is present
+    assert.equal(hydrated[2][0].textEnglish, "Alif, Lam, Meem.");
+    assert.ok(
+      hydrated[2][254].textEnglish.toLowerCase().includes("neither drowsiness overtakes him"),
+      `Unexpected 2:255 English text: ${hydrated[2][254].textEnglish}`
+    );
+
+    // Verify 4 alternate Adhkar voice profiles (Clear, Deep, Gentle, Reflective)
+    assert.equal(ADHKAR_VOICE_OPTIONS.length, 4);
+    assert.equal(normalizeAdhkarVoiceId("deep"), "deep");
+    assert.equal(normalizeAdhkarVoiceId("gentle"), "gentle");
+    assert.equal(normalizeAdhkarVoiceId("reflective"), "reflective");
+    assert.equal(normalizeAdhkarVoiceId("unknown"), "clear");
+    assert.ok(getAdhkarVoiceProfile("deep").pitch < getAdhkarVoiceProfile("clear").pitch);
+    assert.ok(getAdhkarVoiceProfile("reflective").rate < getAdhkarVoiceProfile("clear").rate);
   });
 });

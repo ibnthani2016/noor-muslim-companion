@@ -4,7 +4,7 @@
  * Leaves `noor-quran-audio-v1` untouched so user-downloaded Qari MP3s persist across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v38";
+const SHELL_CACHE = "noor-app-shell-v39";
 const ATHAN_CACHE = "noor-athan-audio-v3";
 const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1", ATHAN_CACHE]);
 
@@ -24,6 +24,7 @@ self.addEventListener("install", (event) => {
     `${root}icons/icon-192.png`,
     `${root}icons/icon-512.png`,
     `${root}icons/apple-touch-icon.png`,
+    `${root}data/quran-uthmani-sahih-v1.json`,
   ];
 
   event.waitUntil(

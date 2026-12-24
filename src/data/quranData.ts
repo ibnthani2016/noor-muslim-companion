@@ -341,11 +341,102 @@ function markSurahCachedIndex(key: string) {
   }
 }
 
+export type CompactQuranTuple = [string, string, number];
+export type CompactQuranCorpus = Record<string, CompactQuranTuple[]>;
+
+export const BUNDLED_QURAN_CORPUS_URL = "./data/quran-uthmani-sahih-v1.json";
+
+let bundledCorpusMemoryCache: Record<number, AyahItem[]> | null = null;
+let bundledCorpusLoadPromise: Promise<Record<number, AyahItem[]>> | null = null;
+
+/**
+ * Hydrates the compact [arabic, english, madaniPage] tuple map into full AyahItem arrays
+ * across all 114 Surahs (6,236 verses).
+ */
+export function hydrateCompactQuranCorpus(
+  raw: CompactQuranCorpus,
+  reciterId = "alafasy"
+): Record<number, AyahItem[]> {
+  const hydrated: Record<number, AyahItem[]> = {};
+  let globalAyahNumber = 0;
+
+  for (let s = 1; s <= 114; s++) {
+    const tuples = raw[String(s)];
+    if (!Array.isArray(tuples)) continue;
+    hydrated[s] = tuples.map((tuple, idx) => {
+      globalAyahNumber += 1;
+      const ayahInSurah = idx + 1;
+      return {
+        number: globalAyahNumber,
+        numberInSurah: ayahInSurah,
+        textArabic: tuple[0],
+        textEnglish: tuple[1],
+        page: tuple[2],
+        audioUrl: getAyahAudioUrl(s, ayahInSurah, reciterId),
+      };
+    });
+  }
+
+  return hydrated;
+}
+
+/**
+ * Loads and memoizes the built-in 114-Surah (6,236-verse) Arabic Uthmani + Saheeh International
+ * offline bundle from ./data/quran-uthmani-sahih-v1.json (bundled inside Capacitor APK/IPA and PWA SW).
+ */
+export async function loadBundledQuranCorpus(): Promise<Record<number, AyahItem[]>> {
+  if (bundledCorpusMemoryCache) return bundledCorpusMemoryCache;
+  if (typeof window === "undefined" || typeof fetch !== "function") {
+    return OFFLINE_SURAHS;
+  }
+  if (bundledCorpusLoadPromise) return bundledCorpusLoadPromise;
+
+  bundledCorpusLoadPromise = (async () => {
+    try {
+      const res = await fetch(BUNDLED_QURAN_CORPUS_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as CompactQuranCorpus;
+      const hydrated = hydrateCompactQuranCorpus(json);
+      if (Object.keys(hydrated).length === 114) {
+        bundledCorpusMemoryCache = hydrated;
+        return hydrated;
+      }
+      return OFFLINE_SURAHS;
+    } catch {
+      return OFFLINE_SURAHS;
+    } finally {
+      bundledCorpusLoadPromise = null;
+    }
+  })();
+
+  return bundledCorpusLoadPromise;
+}
+
+export function preloadBundledQuranCorpus(): void {
+  if (typeof window !== "undefined" && !bundledCorpusMemoryCache) {
+    void loadBundledQuranCorpus();
+  }
+}
+
+export function isSurahBundledOffline(
+  surahNumber: number,
+  scriptType: ArabicScriptType = "quran-uthmani",
+  translationId = "en.sahih"
+): boolean {
+  return (
+    surahNumber >= 1 &&
+    surahNumber <= 114 &&
+    scriptType !== "quran-tajweed" &&
+    translationId === "en.sahih"
+  );
+}
+
 export function isSurahTextCached(
   surahNumber: number,
   scriptType: ArabicScriptType = "quran-uthmani",
   translationId = "en.sahih"
 ): boolean {
+  if (isSurahBundledOffline(surahNumber, scriptType, translationId)) return true;
   if (OFFLINE_SURAHS[surahNumber] && scriptType !== "quran-tajweed") return true;
   if (typeof window === "undefined") return false;
   const v2Key = `noor_surah_text_v2_${surahNumber}_${scriptType}_${translationId}`;
@@ -400,16 +491,27 @@ export async function fetchSurahDetail(
     }
   }
 
-  // 3. Offline bundled essential Surahs when offline or standard Uthmani + Sahih International without network
+  // 3. Built-in 114-Surah offline corpus: serve instantaneously when offline OR when reading
+  //    default Uthmani + Saheeh International without active transliteration requirement.
+  const wantsTransliteration =
+    typeof window !== "undefined" &&
+    localStorage.getItem("noor_show_translit") === "true";
+  const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
   if (
-    typeof navigator !== "undefined" &&
-    !navigator.onLine &&
-    OFFLINE_SURAHS[surahNumber]
+    isOffline ||
+    (scriptType === "quran-uthmani" &&
+      translationId === "en.sahih" &&
+      !wantsTransliteration)
   ) {
-    return {
-      ...meta,
-      ayahs: normalizeSurahAyahs(OFFLINE_SURAHS[surahNumber], surahNumber, reciterId),
-    };
+    const bundledCorpus = await loadBundledQuranCorpus();
+    const bundledAyahs = bundledCorpus[surahNumber] || OFFLINE_SURAHS[surahNumber];
+    if (Array.isArray(bundledAyahs) && bundledAyahs.length === meta.totalAyahs) {
+      return {
+        ...meta,
+        ayahs: normalizeSurahAyahs(bundledAyahs, surahNumber, reciterId),
+      };
+    }
   }
 
   try {
@@ -452,11 +554,13 @@ export async function fetchSurahDetail(
       ayahs,
     };
   } catch (error) {
-    console.warn(`Failed to fetch online surah ${surahNumber}, falling back to offline bundle`, error);
-    if (OFFLINE_SURAHS[surahNumber]) {
+    console.warn(`Failed to fetch online surah ${surahNumber}, falling back to 114-Surah offline bundle`, error);
+    const bundledCorpus = await loadBundledQuranCorpus();
+    const fallbackAyahs = bundledCorpus[surahNumber] || OFFLINE_SURAHS[surahNumber];
+    if (fallbackAyahs) {
       return {
         ...meta,
-        ayahs: normalizeSurahAyahs(OFFLINE_SURAHS[surahNumber], surahNumber, reciterId),
+        ayahs: normalizeSurahAyahs(fallbackAyahs, surahNumber, reciterId),
       };
     }
     return {
@@ -662,8 +766,44 @@ export function isFullSurahReciter(reciterId: string): boolean {
   return reciter?.playbackMode === "full-surah";
 }
 
+export function isSurahIndexedDbCached(
+  surahNumber: number,
+  scriptType: ArabicScriptType = "quran-uthmani",
+  translationId = "en.sahih"
+): boolean {
+  if (typeof window === "undefined") return false;
+  const v2Key = `noor_surah_text_v2_${surahNumber}_${scriptType}_${translationId}`;
+  const v1Key = `noor_surah_text_v1_${surahNumber}_${scriptType}_${translationId}`;
+  try {
+    const idxRaw = localStorage.getItem("noor_cached_surahs_idx");
+    if (idxRaw) {
+      const map = JSON.parse(idxRaw);
+      if (map[v2Key] || map[v1Key]) return true;
+    }
+  } catch {
+    // Ignore
+  }
+  return Boolean(localStorage.getItem(v1Key));
+}
+
 /**
- * Count how many of the 114 Surahs are cached locally for the active script & translation.
+ * Count how many of the 114 Surahs are saved as enriched packs (with transliteration / Tajweed / extra translations) in IndexedDB.
+ */
+export function getEnrichedCachedTextSurahCount(
+  scriptType: ArabicScriptType = "quran-uthmani",
+  translationId = "en.sahih"
+): number {
+  let count = 0;
+  for (let s = 1; s <= 114; s++) {
+    if (isSurahIndexedDbCached(s, scriptType, translationId)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Count how many of the 114 Surahs are available offline (built-in bundle + IndexedDB) for the active script & translation.
  */
 export function getCachedTextSurahCount(
   scriptType: ArabicScriptType = "quran-uthmani",
@@ -792,12 +932,14 @@ export async function searchQuranVerses(
 }> {
   const trimmed = query.trim();
   if (!trimmed) {
-    return { results: [], mode: "offline", localSurahCount: Object.keys(OFFLINE_SURAHS).length };
+    const count = bundledCorpusMemoryCache ? 114 : Object.keys(OFFLINE_SURAHS).length;
+    return { results: [], mode: "offline", localSurahCount: count };
   }
 
-  // 1. Emit bundled OFFLINE_SURAHS synchronously (0 ms) before touching IndexedDB or network
+  // 1. Emit already-loaded 114-Surah corpus (or bundled essential OFFLINE_SURAHS) synchronously on tick 0
+  const initialSource = bundledCorpusMemoryCache || OFFLINE_SURAHS;
   const surahMap = new Map<number, AyahItem[]>();
-  for (const [surahNumStr, ayahs] of Object.entries(OFFLINE_SURAHS)) {
+  for (const [surahNumStr, ayahs] of Object.entries(initialSource)) {
     surahMap.set(parseInt(surahNumStr, 10), ayahs);
   }
 
@@ -824,7 +966,32 @@ export async function searchQuranVerses(
     localSurahCount: localEntries.length,
   });
 
-  // 2. Merge any user-downloaded IndexedDB Surahs with bounded prefix scan
+  // 1b. Load full 114-Surah built-in bundle locally if not yet warm in RAM
+  if (!bundledCorpusMemoryCache && typeof window !== "undefined") {
+    const fullBundled = await loadBundledQuranCorpus();
+    let addedFromBundle = false;
+    for (const [sNumStr, ayahs] of Object.entries(fullBundled)) {
+      const sNum = parseInt(sNumStr, 10);
+      if (!surahMap.has(sNum)) {
+        surahMap.set(sNum, ayahs);
+        addedFromBundle = true;
+      }
+    }
+    if (addedFromBundle) {
+      localEntries = Array.from(surahMap.entries()).map(([surahNumber, ayahs]) => ({
+        surahNumber,
+        ayahs,
+      }));
+      localHits = searchOfflineAyahCollection(trimmed, localEntries, 30);
+      onLocalResults?.({
+        results: localHits,
+        mode: exactRef && localHits.length > 0 ? "reference" : "offline",
+        localSurahCount: localEntries.length,
+      });
+    }
+  }
+
+  // 2. Merge any user-downloaded IndexedDB Surahs (e.g. non-English translations) with bounded prefix scan
   let idbUpdated = false;
   try {
     const cachedEntries = await idbGetAllByPrefix<AyahItem[]>("noor_surah_text_v2_");
@@ -862,6 +1029,19 @@ export async function searchQuranVerses(
       localSurahCount: localEntries.length,
     };
     return refPayload;
+  }
+
+  // When all 114 Surahs are already searched locally for Arabic or Saheeh International English,
+  // return immediately with 100% full-Quran coverage without waiting on external network calls.
+  if (
+    localEntries.length >= 114 &&
+    (translationId === "en.sahih" || containsArabicScript(trimmed))
+  ) {
+    return {
+      results: localHits,
+      mode: "offline",
+      localSurahCount: localEntries.length,
+    };
   }
 
   const isOnline = typeof navigator === "undefined" ? false : navigator.onLine;

@@ -8,11 +8,17 @@ import {
   HISN_LIBRARY_TOTAL,
   type AdhkarCategoryId,
 } from "@/data/adhkarData";
-import { getAyahAudioUrl } from "@/data/quranData";
+import { getAyahAudioUrl, RECITERS } from "@/data/quranData";
 import { HisnLibrary } from "@/components/HisnLibrary";
 import { getOfflineAudioUrl } from "@/utils/audioCache";
-import { speakAdhkarTextAloud, stopAdhkarTextSpeech } from "@/utils/notifications";
-import type { DhikrItem, CustomTasbihPreset } from "@/types";
+import {
+  ADHKAR_VOICE_OPTIONS,
+  ADHKAR_VOICE_STORAGE_KEY,
+  normalizeAdhkarVoiceId,
+  speakAdhkarTextAloud,
+  stopAdhkarTextSpeech,
+} from "@/utils/notifications";
+import type { AdhkarVoiceId, DhikrItem, CustomTasbihPreset } from "@/types";
 import {
   RotateCcw,
   Volume2,
@@ -94,6 +100,24 @@ export const AdhkarTasbih: React.FC = () => {
     }
     return "silent";
   });
+  const [adhkarVoicePreset, setAdhkarVoicePreset] = useState<AdhkarVoiceId>(() => {
+    if (typeof window !== "undefined") {
+      return normalizeAdhkarVoiceId(localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY));
+    }
+    return "clear";
+  });
+  const [adhkarQariId, setAdhkarQariId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return (
+        localStorage.getItem("noor_adhkar_qari") ||
+        localStorage.getItem("noor_reciter") ||
+        "alafasy"
+      );
+    }
+    return "alafasy";
+  });
+  const adhkarVoicePresetRef = useRef<AdhkarVoiceId>(adhkarVoicePreset);
+  const adhkarQariIdRef = useRef<string>(adhkarQariId);
   const [playingDhikrId, setPlayingDhikrId] = useState<string | null>(null);
   const [isReadingAll, setIsReadingAll] = useState<boolean>(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
@@ -282,7 +306,7 @@ export const AdhkarTasbih: React.FC = () => {
         const res = await speakAdhkarTextAloud({
           arabic: dhikr.arabic,
           fallbackText: fallback,
-          rate: 0.88,
+          voiceId: adhkarVoicePresetRef.current,
         });
         if (playbackRunIdRef.current !== runId) return false;
         if (res.error) {
@@ -292,8 +316,7 @@ export const AdhkarTasbih: React.FC = () => {
       };
 
       if (dhikr.quranAudioRef && dhikr.quranAudioRef.length > 0) {
-        const savedReciter =
-          (typeof window !== "undefined" && localStorage.getItem("noor_reciter")) || "alafasy";
+        const savedReciter = adhkarQariIdRef.current || "alafasy";
         const refs = dhikr.quranAudioRef;
 
         for (let idx = 0; idx < refs.length; idx++) {
@@ -424,6 +447,41 @@ export const AdhkarTasbih: React.FC = () => {
   }, [activeTab]);
 
   const activeList: DhikrItem[] = activeCategory ? activeCategory.items : [];
+
+  const handleChangeAdhkarVoicePreset = (nextPreset: AdhkarVoiceId) => {
+    setAdhkarVoicePreset(nextPreset);
+    adhkarVoicePresetRef.current = nextPreset;
+    if (typeof window !== "undefined") {
+      localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, nextPreset);
+    }
+    if (adhkarVoiceMode === "aloud" || playingDhikrId !== null) {
+      const targetIdx = Math.min(deckIndex, Math.max(0, activeList.length - 1));
+      const currentItem = activeList[targetIdx];
+      if (currentItem) {
+        void startSingleDhikrPlayback(currentItem);
+      }
+    }
+  };
+
+  const handleChangeAdhkarQari = (nextQariId: string) => {
+    setAdhkarQariId(nextQariId);
+    adhkarQariIdRef.current = nextQariId;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("noor_adhkar_qari", nextQariId);
+    }
+    if (adhkarVoiceMode === "aloud" || playingDhikrId !== null) {
+      const targetIdx = Math.min(deckIndex, Math.max(0, activeList.length - 1));
+      const currentItem = activeList[targetIdx];
+      if (currentItem) {
+        void startSingleDhikrPlayback(currentItem);
+      }
+    }
+  };
+
+  const adhkarAyahReciters = useMemo(
+    () => RECITERS.filter((r) => r.playbackMode !== "full-surah"),
+    []
+  );
 
   const handleSelectVoiceMode = (mode: "silent" | "aloud") => {
     setAdhkarVoiceMode(mode);
@@ -1100,6 +1158,41 @@ export const AdhkarTasbih: React.FC = () => {
                   <span>Stop</span>
                 </button>
               </div>
+            </div>
+
+            {/* Alternate Adhkar Voice Selector (Spoken Dua Voice + Quranic Verse Qari) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]">
+                <span className="text-slate-400 font-semibold shrink-0">Dua Voice:</span>
+                <select
+                  aria-label="Select Adhkar Spoken Voice"
+                  value={adhkarVoicePreset}
+                  onChange={(e) => handleChangeAdhkarVoicePreset(e.target.value as AdhkarVoiceId)}
+                  className="bg-transparent text-emerald-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
+                >
+                  {ADHKAR_VOICE_OPTIONS.map((v) => (
+                    <option key={v.id} value={v.id} className="bg-slate-900 text-white">
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]">
+                <span className="text-slate-400 font-semibold shrink-0">Quranic Voice:</span>
+                <select
+                  aria-label="Select Adhkar Quranic Qari"
+                  value={adhkarQariId}
+                  onChange={(e) => handleChangeAdhkarQari(e.target.value)}
+                  className="bg-transparent text-teal-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
+                >
+                  {adhkarAyahReciters.map((r) => (
+                    <option key={r.id} value={r.id} className="bg-slate-900 text-white">
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
 

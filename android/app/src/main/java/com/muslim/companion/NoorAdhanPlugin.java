@@ -101,12 +101,14 @@ public class NoorAdhanPlugin extends Plugin {
         final String arabic = call.getString("arabic", "");
         final String fallbackText = call.getString("fallbackText", "");
         final float rate = call.getFloat("rate", 0.88f);
+        final float pitch = call.getFloat("pitch", 1.0f);
+        final String voicePreset = call.getString("voicePreset", "clear");
 
         stopInAppTtsInternal();
         pendingSpeechCall = call;
 
         if (inAppTts != null && inAppTtsReady) {
-            dispatchUtterance(call, arabic, fallbackText, rate);
+            dispatchUtterance(call, arabic, fallbackText, rate, pitch, voicePreset);
             return;
         }
 
@@ -151,7 +153,7 @@ public class NoorAdhanPlugin extends Plugin {
                 });
 
                 if (pendingSpeechCall == call) {
-                    dispatchUtterance(call, arabic, fallbackText, rate);
+                    dispatchUtterance(call, arabic, fallbackText, rate, pitch, voicePreset);
                 }
             });
         } catch (Exception e) {
@@ -169,24 +171,24 @@ public class NoorAdhanPlugin extends Plugin {
         PluginCall call,
         String arabic,
         String fallbackText,
-        float rate
+        float rate,
+        float pitch,
+        String voicePreset
     ) {
         if (inAppTts == null || !inAppTtsReady) {
             resolvePendingSpeech(false, "not_ready");
             return;
         }
         try {
-            inAppTts.setSpeechRate(Math.max(0.5f, Math.min(1.5f, rate)));
             int arSupport = inAppTts.isLanguageAvailable(new Locale("ar"));
             boolean canSpeakArabic = arSupport >= TextToSpeech.LANG_AVAILABLE && arabic != null && !arabic.trim().isEmpty();
-            String textToRead;
-            if (canSpeakArabic) {
-                inAppTts.setLanguage(new Locale("ar"));
-                textToRead = arabic;
-            } else {
-                inAppTts.setLanguage(Locale.US);
-                textToRead = (fallbackText != null && !fallbackText.trim().isEmpty()) ? fallbackText : arabic;
-            }
+            Locale targetLocale = canSpeakArabic ? new Locale("ar") : Locale.US;
+            AdhanAlarmService.applyAdhkarVoicePreset(inAppTts, targetLocale, voicePreset);
+            inAppTts.setSpeechRate(Math.max(0.5f, Math.min(1.5f, rate)));
+            inAppTts.setPitch(Math.max(0.5f, Math.min(1.5f, pitch)));
+            String textToRead = canSpeakArabic
+                ? arabic
+                : ((fallbackText != null && !fallbackText.trim().isEmpty()) ? fallbackText : arabic);
             if (textToRead == null || textToRead.trim().isEmpty()) {
                 resolvePendingSpeech(false, "empty");
                 return;

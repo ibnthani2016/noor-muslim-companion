@@ -1,7 +1,13 @@
 "use client";
 
 import React from "react";
-import { AdhanAlertMode, AdhkarAlertMode, AthanVoiceId, MorningAdhkarAlertMode } from "@/types";
+import {
+  AdhanAlertMode,
+  AdhkarAlertMode,
+  AdhkarVoiceId,
+  AthanVoiceId,
+  MorningAdhkarAlertMode,
+} from "@/types";
 import {
   ADHAN_ALERT_MODES,
   ATHAN_VOICES,
@@ -9,9 +15,12 @@ import {
 } from "@/utils/athanAudio";
 import {
   ADHKAR_ALERT_MODES,
+  ADHKAR_VOICE_OPTIONS,
+  ADHKAR_VOICE_STORAGE_KEY,
   isNativeNotificationPlatform,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhkarAlertMode,
+  normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
   NotificationSettings,
   scheduleTestAdhkarNotification,
@@ -374,6 +383,37 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
         }`}
       >
         <h4 className="text-xs font-bold text-slate-200">Daily Supplications Reminders</h4>
+        {(notificationSettings.adhkarMorning || notificationSettings.adhkarEvening) && (
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-white">Adhkar Spoken Voice</span>
+              <select
+                aria-label="Select Scheduled Adhkar Voice"
+                value={normalizeAdhkarVoiceId(notificationSettings.adhkarVoice)}
+                onChange={(e) => {
+                  const chosen = normalizeAdhkarVoiceId(e.target.value) as AdhkarVoiceId;
+                  if (typeof window !== "undefined") {
+                    localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, chosen);
+                  }
+                  onUpdateNotifications({
+                    ...notificationSettings,
+                    adhkarVoice: chosen,
+                  });
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 font-semibold text-xs focus:outline-none cursor-pointer"
+              >
+                {ADHKAR_VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id} className="bg-slate-900 text-white">
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              Used whenever Morning or Evening Adhkar is set to Read Aloud.
+            </p>
+          </div>
+        )}
         <div className="space-y-2.5 text-xs">
           <div
             className={`rounded-xl border transition ${

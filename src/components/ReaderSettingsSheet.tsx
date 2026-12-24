@@ -165,7 +165,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
     formattedSize: "0 KB",
   });
   const [cachedBreakdown, setCachedBreakdown] = useState<CachedSurahAudioEntry[]>([]);
-  const [cachedTextCount, setCachedTextCount] = useState<number>(6);
+  const [cachedTextCount, setCachedTextCount] = useState<number>(114);
   const [isLoadingStorage, setIsLoadingStorage] = useState<boolean>(false);
 
   // Batch Juz 30 Audio & All-114 Surahs Text Offline Downloaders
@@ -808,9 +808,14 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   </div>
 
                   <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
-                    <div className="text-xs font-bold text-white">All 114 Surahs Text (~6 MB)</div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="text-xs font-bold text-white">All 114 Surahs Text</div>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+                        114/114 Built-In Offline
+                      </span>
+                    </div>
                     <p className="text-[11px] text-slate-400">
-                      Save full Arabic, translation, transliteration &amp; Madani page markers into IndexedDB.
+                      Arabic Uthmani, Saheeh English &amp; Madani pages ship offline. Download below to add transliteration or extra scripts/languages.
                     </p>
                     {allTextProgress.active ? (
                       <div className="space-y-1.5">
@@ -843,11 +848,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                         className="w-full min-h-10 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>
-                          {cachedTextCount >= 114
-                            ? "All 114 Surahs Saved"
-                            : "Download All 114 Text"}
-                        </span>
+                        <span>Download All 114 Text (Extras)</span>
                       </button>
                     )}
                   </div>
