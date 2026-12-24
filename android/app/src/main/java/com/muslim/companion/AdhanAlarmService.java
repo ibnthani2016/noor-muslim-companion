@@ -50,6 +50,7 @@ public class AdhanAlarmService extends Service {
     public static final String MODE_UNINTERRUPTIBLE = "uninterruptible";
     public static final String VOICE_MORNING_ADHKAR = "morning_adhkar";
     public static final String VOICE_EVENING_ADHKAR = "evening_adhkar";
+    public static final String VOICE_SUHOOR_ALARM = "suhoor_alarm";
 
     private static final String LEGACY_CHANNEL_ALARM_V1 = "noor_adhan_alarm_ctrl_v1";
     private static final String LEGACY_CHANNEL_INTERRUPTIBLE_V1 = "noor_adhan_interruptible_ctrl_v1";
@@ -57,6 +58,7 @@ public class AdhanAlarmService extends Service {
     private static final String CHANNEL_INTERRUPTIBLE_ID = "noor_adhan_interruptible_ctrl_v2";
     private static final int FOREGROUND_ID = 90020;
     private static final long MAX_PLAY_MS = 6 * 60 * 1000L; // 6-minute safety cap
+    private static final long SUHOOR_MAX_PLAY_MS = 2 * 60 * 1000L; // 2-minute Suhoor wake-up cap
 
     private static final String[] MORNING_ADHKAR_ARABIC = new String[] {
         "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0635\u0651\u064E\u0628\u064E\u0627\u062D\u0650. \u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064E\u0647\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0650\u064A\u0645\u0650.",
@@ -185,6 +187,10 @@ public class AdhanAlarmService extends Service {
         return isMorningAdhkarVoice(voice) || isEveningAdhkarVoice(voice);
     }
 
+    public static boolean isSuhoorVoice(@Nullable String voice) {
+        return voice != null && voice.startsWith(VOICE_SUHOOR_ALARM);
+    }
+
     public static String extractAdhkarVoicePreset(@Nullable String voice) {
         if (voice == null) return "clear";
         int colon = voice.indexOf(':');
@@ -266,22 +272,27 @@ public class AdhanAlarmService extends Service {
         boolean isMorningAdhkar = isMorningAdhkarVoice(voice);
         boolean isEveningAdhkar = isEveningAdhkarVoice(voice);
         boolean isAdhkarSpeech = isMorningAdhkar || isEveningAdhkar;
+        boolean isSuhoor = isSuhoorVoice(voice);
 
         if (title == null || title.trim().isEmpty()) {
-            title = isEveningAdhkar
-                ? "Evening Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0645\u0633\u0627\u0621"
-                : (isMorningAdhkar
-                    ? "Morning Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0635\u0628\u0627\u062d"
-                    : "Time for Prayer");
+            title = isSuhoor
+                ? "Suhoor Wake-Up \u2022 \u0648\u0642\u062a \u0627\u0644\u0633\u062d\u0648\u0631"
+                : (isEveningAdhkar
+                    ? "Evening Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0645\u0633\u0627\u0621"
+                    : (isMorningAdhkar
+                        ? "Morning Adhkar \u2022 \u0623\u0630\u0643\u0627\u0631 \u0627\u0644\u0635\u0628\u0627\u062d"
+                        : "Time for Prayer"));
         }
         if (body == null || body.trim().isEmpty()) {
-            body = isAdhkarSpeech
-                ? (isEveningAdhkar
-                    ? "Reading Evening Adhkar aloud. Tap Stop Adhkar to silence."
-                    : "Reading Morning Adhkar aloud. Tap Stop Adhkar to silence.")
-                : (isInterruptibleMode
-                    ? "Swipe away or tap Stop Adhan to silence."
-                    : "Tap Stop Adhan to silence.");
+            body = isSuhoor
+                ? "Pre-Fajr Suhoor wake-up alarm. Tap Stop Suhoor to silence."
+                : (isAdhkarSpeech
+                    ? (isEveningAdhkar
+                        ? "Reading Evening Adhkar aloud. Tap Stop Adhkar to silence."
+                        : "Reading Morning Adhkar aloud. Tap Stop Adhkar to silence.")
+                    : (isInterruptibleMode
+                        ? "Swipe away or tap Stop Adhan to silence."
+                        : "Tap Stop Adhan to silence."));
         }
 
         sActiveTitle = title;
@@ -303,7 +314,7 @@ public class AdhanAlarmService extends Service {
         startPlayback(voice, isInterruptibleMode);
 
         safetyHandler.removeCallbacks(safetyStop);
-        safetyHandler.postDelayed(safetyStop, MAX_PLAY_MS);
+        safetyHandler.postDelayed(safetyStop, isSuhoor ? SUHOOR_MAX_PLAY_MS : MAX_PLAY_MS);
         return START_NOT_STICKY;
     }
 
@@ -361,7 +372,8 @@ public class AdhanAlarmService extends Service {
     ) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         boolean isAdhkarVoice = isAnyAdhkarVoice(voice);
-        String stopLabel = isAdhkarVoice ? "STOP ADHKAR" : "STOP ADHAN";
+        boolean isSuhoor = isSuhoorVoice(voice);
+        String stopLabel = isSuhoor ? "STOP SUHOOR" : (isAdhkarVoice ? "STOP ADHKAR" : "STOP ADHAN");
 
         Intent ringIntent = new Intent(this, AdhanRingActivity.class);
         ringIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -407,6 +419,7 @@ public class AdhanAlarmService extends Service {
     }
 
     private int resolveRawResource(String voice) {
+        if (isSuhoorVoice(voice)) return R.raw.athan;
         if ("fajr".equals(voice)) return R.raw.athan_fajr;
         if ("madinah".equals(voice)) return R.raw.athan_madinah;
         if ("aqsa".equals(voice) || "classic".equals(voice)) return R.raw.athan_classic;
@@ -454,7 +467,7 @@ public class AdhanAlarmService extends Service {
             return;
         }
 
-        startRawMediaPlayback(resolveRawResource(voice), attrs);
+        startRawMediaPlayback(resolveRawResource(voice), attrs, isSuhoorVoice(voice));
     }
 
     private void startAdhkarTts(AudioAttributes attrs, boolean isEvening, String adhkarPreset) {
@@ -517,6 +530,10 @@ public class AdhanAlarmService extends Service {
     }
 
     private void startRawMediaPlayback(int resId, AudioAttributes attrs) {
+        startRawMediaPlayback(resId, attrs, false);
+    }
+
+    private void startRawMediaPlayback(int resId, AudioAttributes attrs, boolean loopUntilStopped) {
         try {
             mediaPlayer = MediaPlayer.create(this, resId, attrs, AudioManager.AUDIO_SESSION_ID_GENERATE);
             if (mediaPlayer == null) {
@@ -524,9 +541,13 @@ public class AdhanAlarmService extends Service {
                 return;
             }
             mediaPlayer.setVolume(1.0f, 1.0f);
-            mediaPlayer.setLooping(false);
+            mediaPlayer.setLooping(loopUntilStopped);
             mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mediaPlayer.setOnCompletionListener(mp -> stopAndRelease(true));
+            mediaPlayer.setOnCompletionListener(mp -> {
+                if (!loopUntilStopped) {
+                    stopAndRelease(true);
+                }
+            });
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
                 stopAndRelease(false);
                 return true;

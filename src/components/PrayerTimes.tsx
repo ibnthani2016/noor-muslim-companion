@@ -41,6 +41,7 @@ import {
   Calendar,
   CheckCircle2,
   Building2,
+  Smartphone,
 } from "lucide-react";
 import { SURAH_LIST } from "@/data/surahList";
 import { WorshipHeatmap } from "@/components/WorshipHeatmap";
@@ -50,6 +51,10 @@ import {
   getAthanVoiceMeta,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
+import {
+  isAndroidWidgetSupported,
+  requestPinAndroidPrayerWidget,
+} from "@/utils/notifications";
 
 const FastingTracker = dynamic(
   () => import("@/components/FastingTracker").then((m) => m.FastingTracker)
@@ -680,6 +685,26 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
                   <Calendar className="w-3.5 h-3.5 text-amber-400" />
                   <span>30-Day Table</span>
                 </button>
+
+                {isAndroidWidgetSupported() && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await requestPinAndroidPrayerWidget();
+                      if (res?.pinRequested) {
+                        showToast("Confirm in the system prompt to add Noor Prayer Times to your Home Screen.", "success");
+                      } else if (res && res.activeWidgets > 0) {
+                        showToast("Noor Home Screen Widget is already active and synced.", "info");
+                      } else {
+                        showToast("Long-press your Android Home Screen -> Widgets -> Noor Prayer Times to place it.", "info");
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-3 min-h-10 py-2 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-emerald-200 border border-emerald-500/30 transition active:scale-95"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Home Widget</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -20,10 +20,16 @@ import {
   NotificationSettings,
   DEFAULT_NOTIFICATION_SETTINGS,
   getActiveAdhanPlaybackStatus,
+  getAndroidWidgetAudioState,
   normalizeAdhanMode,
+  NOTIFICATION_SETTINGS_UPDATED_EVENT,
   schedulePrayerNotifications,
   stopAllAthanAudio,
+  syncAndroidPrayerWidget,
+  type WidgetDaySchedule,
 } from "@/utils/notifications";
+import { FASTING_UPDATED_EVENT, toLocalDateKey } from "@/utils/fastingLogs";
+import { getHijriDate } from "@/utils/hijri";
 import {
   getLanguageDirection,
   getTranslations,
@@ -205,6 +211,8 @@ export default function Home() {
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
     DEFAULT_NOTIFICATION_SETTINGS
   );
+  const [fastingLogVersion, setFastingLogVersion] = useState<number>(0);
+  const lastWidgetAudioSyncRef = useRef<number>(0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -280,22 +288,54 @@ export default function Home() {
     }
   }, [effectiveTheme, uiLang, largeTextMode, systemFontScale]);
 
-  // Mirror Android's Display Font Size live on launch and when returning from Settings
+  // Mirror Android's Display Font Size and Home Screen Widget Adhan Mute state on launch & resume
   useEffect(() => {
     let cancelled = false;
-    const syncScale = () => {
+    const syncNativeState = () => {
       getAndroidSystemFontScale().then((scale) => {
         if (!cancelled) setSystemFontScale(scale);
       });
+      getAndroidWidgetAudioState().then((st) => {
+        if (cancelled || !st) return;
+        if (st.toggledAtMs > 0 && st.toggledAtMs > lastWidgetAudioSyncRef.current) {
+          lastWidgetAudioSyncRef.current = st.toggledAtMs;
+          setIsAudioEnabled(st.audioEnabled);
+          try {
+            localStorage.setItem("noor_audio_enabled", String(st.audioEnabled));
+          } catch {
+            // Ignore storage write errors
+          }
+        }
+      });
     };
-    syncScale();
+    syncNativeState();
     const handleVisibility = () => {
-      if (!document.hidden) syncScale();
+      if (!document.hidden) syncNativeState();
+    };
+    const handleFastingChange = () => setFastingLogVersion((v) => v + 1);
+    const handleNotifStorageEvent = () => {
+      try {
+        const raw = localStorage.getItem("noor_notification_settings");
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<NotificationSettings>;
+          setNotificationSettings({
+            ...DEFAULT_NOTIFICATION_SETTINGS,
+            ...parsed,
+            adhanMode: normalizeAdhanMode(parsed.adhanMode),
+          });
+        }
+      } catch {
+        // Ignore malformed storage JSON
+      }
     };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener(FASTING_UPDATED_EVENT, handleFastingChange);
+    window.addEventListener(NOTIFICATION_SETTINGS_UPDATED_EVENT, handleNotifStorageEvent);
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener(FASTING_UPDATED_EVENT, handleFastingChange);
+      window.removeEventListener(NOTIFICATION_SETTINGS_UPDATED_EVENT, handleNotifStorageEvent);
     };
   }, []);
 
@@ -393,6 +433,7 @@ export default function Home() {
 
   const handleToggleAudio = () => {
     const next = !isAudioEnabled;
+    lastWidgetAudioSyncRef.current = Date.now();
     setIsAudioEnabled(next);
     if (!next) {
       void stopAllAthanAudio();
@@ -401,6 +442,13 @@ export default function Home() {
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_audio_enabled", String(next));
     }
+    void syncAndroidPrayerWidget({
+      city: location.city,
+      hijri: hijriDateString,
+      audioEnabled: next,
+      userToggledAudio: true,
+      days: [],
+    });
   };
 
   const handleStopActiveAdhan = () => {
@@ -410,19 +458,75 @@ export default function Home() {
 
   useEffect(() => {
     if (prayers.length > 0 && typeof window !== "undefined") {
-      const futureDays = [1, 2].map((n) => {
+      const futureDays = [1, 2, 3, 4, 5, 6].map((n) => {
         const day = new Date();
         day.setDate(day.getDate() + n);
         return getTimesForDate(day);
       });
-      schedulePrayerNotifications(prayers, notificationSettings, location.city, isAudioEnabled, futureDays);
+      void schedulePrayerNotifications(
+        prayers,
+        notificationSettings,
+        location.city,
+        isAudioEnabled,
+        futureDays,
+        hijriOffset
+      );
+
+      // Build 7-day rolling schedule for the offline Android Home Screen Prayer Widget
+      const fajrToday = prayers.find((p) => p.id === "fajr")?.time;
+      const sunriseToday = prayers.find((p) => p.id === "sunrise")?.time;
+      const dhuhrToday = prayers.find((p) => p.id === "dhuhr")?.time;
+      const asrToday = prayers.find((p) => p.id === "asr")?.time;
+      const maghribToday = prayers.find((p) => p.id === "maghrib")?.time;
+      const ishaToday = prayers.find((p) => p.id === "isha")?.time;
+
+      if (fajrToday && sunriseToday && dhuhrToday && asrToday && maghribToday && ishaToday) {
+        const widgetDays: WidgetDaySchedule[] = [
+          {
+            dateKey: toLocalDateKey(fajrToday),
+            hijri: hijriDateString || getHijriDate(fajrToday, hijriOffset).formattedEn,
+            fajrMs: fajrToday.getTime(),
+            sunriseMs: sunriseToday.getTime(),
+            dhuhrMs: dhuhrToday.getTime(),
+            asrMs: asrToday.getTime(),
+            maghribMs: maghribToday.getTime(),
+            ishaMs: ishaToday.getTime(),
+          },
+          ...futureDays.map((d) => ({
+            dateKey: toLocalDateKey(d.fajr),
+            hijri: getHijriDate(d.fajr, hijriOffset).formattedEn,
+            fajrMs: d.fajr.getTime(),
+            sunriseMs: d.sunrise.getTime(),
+            dhuhrMs: d.dhuhr.getTime(),
+            asrMs: d.asr.getTime(),
+            maghribMs: d.maghrib.getTime(),
+            ishaMs: d.isha.getTime(),
+          })),
+        ];
+        void syncAndroidPrayerWidget({
+          city: location.city,
+          hijri: hijriDateString,
+          audioEnabled: isAudioEnabled,
+          days: widgetDays,
+        });
+      }
     }
-  }, [prayers, notificationSettings, location.city, isAudioEnabled, getTimesForDate]);
+  }, [
+    prayers,
+    notificationSettings,
+    location.city,
+    isAudioEnabled,
+    getTimesForDate,
+    hijriOffset,
+    hijriDateString,
+    fastingLogVersion,
+  ]);
 
   const handleUpdateNotifications = (settings: NotificationSettings) => {
     setNotificationSettings(settings);
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_notification_settings", JSON.stringify(settings));
+      window.dispatchEvent(new Event(NOTIFICATION_SETTINGS_UPDATED_EVENT));
     }
   };
 
@@ -499,24 +603,39 @@ export default function Home() {
       {/* Responsive Navigation Tabs (Desktop pills & mobile bottom bar) */}
       <BottomNav activeTab={activeTab} onChangeTab={handleChangeTab} uiLang={uiLang} />
 
-      {/* Sticky In-App Stop Adhan / Morning Adhkar Banner whenever native or web voice is actively calling */}
+      {/* Sticky In-App Stop Adhan / Suhoor / Adhkar Banner whenever native or web voice is actively calling */}
       {activeAdhanRing.isPlaying && (() => {
-        const isAdhkarCall = (activeAdhanRing.title || "").toLowerCase().includes("adhkar");
+        const lowerTitle = (activeAdhanRing.title || "").toLowerCase();
+        const isSuhoorCall = lowerTitle.includes("suhoor");
+        const isAdhkarCall = !isSuhoorCall && lowerTitle.includes("adhkar");
         return (
           <div
             role="region"
-            aria-label={isAdhkarCall ? "Active Morning Adhkar Recitation" : "Active Adhan Call"}
+            aria-label={
+              isSuhoorCall
+                ? "Active Suhoor Alarm"
+                : isAdhkarCall
+                  ? "Active Adhkar Recitation"
+                  : "Active Adhan Call"
+            }
             className="sticky top-[57px] z-40 bg-rose-950/95 backdrop-blur-xl border-b border-rose-500/50 px-3.5 sm:px-4 py-2.5 shadow-lg"
           >
             <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold text-white truncate">
-                  {activeAdhanRing.title || (isAdhkarCall ? "Morning Adhkar is reading aloud" : "Adhan is calling")}
+                  {activeAdhanRing.title ||
+                    (isSuhoorCall
+                      ? "Suhoor wake-up alarm is ringing"
+                      : isAdhkarCall
+                        ? "Adhkar is reading aloud"
+                        : "Adhan is calling")}
                 </p>
                 <p className="text-[11px] text-rose-200 truncate">
-                  {isAdhkarCall
-                    ? "Tap Stop Adhkar to silence the spoken recitation."
-                    : "Tap Stop Adhan to silence the call to prayer."}
+                  {isSuhoorCall
+                    ? "Tap Stop Suhoor to silence the pre-Fajr wake-up chime."
+                    : isAdhkarCall
+                      ? "Tap Stop Adhkar to silence the spoken recitation."
+                      : "Tap Stop Adhan to silence the call to prayer."}
                 </p>
               </div>
               <button
@@ -524,7 +643,7 @@ export default function Home() {
                 onClick={handleStopActiveAdhan}
                 className="min-h-10 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-md shrink-0 active:scale-95 transition"
               >
-                {isAdhkarCall ? "Stop Adhkar" : "Stop Adhan"}
+                {isSuhoorCall ? "Stop Suhoor" : isAdhkarCall ? "Stop Adhkar" : "Stop Adhan"}
               </button>
             </div>
           </div>

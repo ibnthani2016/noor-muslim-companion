@@ -96,6 +96,12 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
         summary: "Locate nearby mosques around your coordinates and pin your home masjid's Iqamah offsets.",
         howToUse: "Open Nearby Masjids while online to search, and save your local masjid times for quick viewing.",
       },
+      {
+        id: "home-screen-widget",
+        title: "Android Home Screen Prayer Widget",
+        summary: "Offline 4x2 resizable Android home-screen widget displaying today's 5 prayer times, live Next Salah countdown, Hijri date, and a 1-tap Adhan Mute toggle.",
+        howToUse: "On Android, tap Home Widget on the Prayer Times screen (or Add Widget in Settings -> Notifications), or long-press your phone's Home Screen -> Widgets -> Noor Prayer Times.",
+      },
     ],
   },
   {
@@ -253,9 +259,10 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "fasting-qaza",
-        title: "Fasting & Qaza Tracker",
-        summary: "Tags daily fasts as Ramadan, Sunnah (Mon/Thu, White Days), Shawwal, or Qaza make-up fasts with short personal notes.",
-        howToUse: "Set your Qaza owed target, tap a date tag when you fast, and watch remaining make-up days update.",
+        title: "Fasting, Qaza, Pre-Fajr Suhoor & Sunnah Alarms",
+        summary: "Tags daily fasts as Ramadan, Sunnah (Mon/Thu, White Days), Shawwal, or Qaza make-up fasts, with optional Pre-Fajr Suhoor wake-up alarms (20m to 60m before Fajr with a full-screen Stop Suhoor button) and night-before Sunnah fasting reminders.",
+        howToUse: "Set your Qaza target, tap a date tag when you fast, and toggle Pre-Fajr Suhoor Alarm or Night-Before Sunnah Reminders right inside the Fasting card or Settings -> Notifications.",
+        note: "Noor automatically skips voluntary Sunnah fasting alarms on Eid al-Fitr (1 Shawwal), Eid al-Adha (10 Dhul-Hijjah), and the Days of Tashreeq (11 to 13 Dhul-Hijjah).",
       },
       {
         id: "date-converter",
@@ -416,9 +423,9 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "settings-backup",
-        title: "Data & Portable JSON Backup",
-        summary: "Exports and restores all your Noor settings, bookmarks, private notes, fasting logs, Zakat history, and saved library locally with no cloud account.",
-        howToUse: "Export a backup file before switching phones or reinstalling, then import it on the new device.",
+        title: "Data, Portable JSON Backup & In-App Update Checker",
+        summary: "Exports and restores all your Noor settings, bookmarks, private notes, fasting logs, Zakat history, and saved library locally, plus checks GitHub Releases for newer signed Android APK updates.",
+        howToUse: "Export a backup file before switching phones, and tap Check for Update under Settings -> Data & Backup anytime to download the newest signed APK or copy the share link for family and friends.",
       },
     ],
   },

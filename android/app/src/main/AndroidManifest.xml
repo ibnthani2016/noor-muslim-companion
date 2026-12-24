@@ -73,6 +73,18 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".NoorPrayerWidgetProvider"
+            android:label="@string/widget_prayer_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/noor_prayer_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

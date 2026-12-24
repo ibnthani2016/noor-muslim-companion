@@ -50,6 +50,12 @@ import {
   requestPersistentStorage,
 } from "@/utils/offlineDb";
 import {
+  APP_VERSION,
+  checkForNoorUpdate,
+  GITHUB_RELEASES_PAGE,
+  type AppUpdateCheckResult,
+} from "@/utils/appUpdater";
+import {
   getTranslations,
   SUPPORTED_UI_LANGUAGES,
   UiLanguage,
@@ -83,6 +89,8 @@ import {
   Bookmark,
   Trash2,
   Smartphone,
+  RefreshCw,
+  ExternalLink,
 } from "lucide-react";
 
 interface SettingsModalProps {
@@ -205,8 +213,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     typeof window !== "undefined" && "Notification" in window ? Notification.permission : "default"
   );
   const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | "fajr" | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
+  const [updateCheckResult, setUpdateCheckResult] = useState<AppUpdateCheckResult | null>(null);
   const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleCheckForAppUpdate = async () => {
+    if (isCheckingUpdate) return;
+    setIsCheckingUpdate(true);
+    try {
+      const res = await checkForNoorUpdate(APP_VERSION);
+      setUpdateCheckResult(res);
+      if (res.status === "update-available") {
+        showToast(`Noor v${res.latestVersion} is available to download.`, "success");
+      } else if (res.status === "up-to-date") {
+        showToast(`You are on the latest version (v${APP_VERSION}).`, "info");
+      } else if (res.errorMessage) {
+        showToast(res.errorMessage, "error");
+      }
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1525,6 +1553,134 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   Protect
                 </button>
+              </div>
+
+              {/* App Version & GitHub Release Update Checker */}
+              <div className="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                      <span>Noor Companion Updates</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]">
+                        v{APP_VERSION}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Check GitHub Releases for newer signed Android APK updates or share the install link.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCheckForAppUpdate}
+                    disabled={isCheckingUpdate}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? "animate-spin" : ""}`} />
+                    <span>{isCheckingUpdate ? "Checking..." : "Check for Update"}</span>
+                  </button>
+                </div>
+
+                {updateCheckResult && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs space-y-2 ${
+                      updateCheckResult.status === "update-available"
+                        ? "bg-emerald-950/60 border-emerald-400/60 text-emerald-100"
+                        : updateCheckResult.status === "up-to-date"
+                          ? "bg-slate-900/80 border-slate-700 text-slate-200"
+                          : "bg-rose-950/40 border-rose-500/40 text-rose-200"
+                    }`}
+                  >
+                    {updateCheckResult.status === "update-available" && (
+                      <>
+                        <div className="font-bold text-white flex flex-wrap items-center justify-between gap-2">
+                          <span>New Release Available: v{updateCheckResult.latestVersion}</span>
+                          {updateCheckResult.apkSizeMb && (
+                            <span className="text-[10px] font-mono text-emerald-300">
+                              {updateCheckResult.apkSizeMb}
+                            </span>
+                          )}
+                        </div>
+                        {updateCheckResult.notesPreview && (
+                          <p className="text-[11px] text-slate-300 leading-relaxed">
+                            {updateCheckResult.notesPreview}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <a
+                            href={updateCheckResult.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Update APK</span>
+                          </a>
+                          <a
+                            href={updateCheckResult.releasePageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Release Notes</span>
+                          </a>
+                        </div>
+                      </>
+                    )}
+
+                    {updateCheckResult.status === "up-to-date" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-emerald-300">
+                          You are running the latest version (v{APP_VERSION}).
+                        </span>
+                        <a
+                          href={updateCheckResult.downloadUrl || GITHUB_RELEASES_PAGE}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-white underline"
+                        >
+                          <span>Share APK Link</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+
+                    {updateCheckResult.status === "error" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>{updateCheckResult.errorMessage}</span>
+                        <a
+                          href={GITHUB_RELEASES_PAGE}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-rose-200 hover:text-white underline"
+                        >
+                          <span>Open Releases Page</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
+                  <span>Share Noor APK with family &amp; friends:</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const shareUrl = updateCheckResult?.downloadUrl || GITHUB_RELEASES_PAGE;
+                      try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        showToast("Copied Noor APK download link to clipboard.", "success");
+                      } catch {
+                        showToast("Open GitHub Releases to share the APK link.", "info");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold transition"
+                  >
+                    <Share2 className="w-3 h-3" />
+                    <span>Copy APK Link</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

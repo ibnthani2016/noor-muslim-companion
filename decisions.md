@@ -1239,3 +1239,44 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
   - **Positive:** Immediate offline voice variety for prophetic Duas and scheduled Morning/Evening alarms alongside 8 human Qari reciters for Quranic Adhkar, with zero external TTS API keys.
   - **Negative / Risks:** Distinct neural timbres for prophetic Duas depend on how many offline voices the OS TTS engine has installed (pitch/cadence shaping provides audible differentiation on single-voice phones).
 
+
+---
+
+### [DEC-060] Offline Android Home Screen Prayer Widget with Live Chronometer & 1-Tap Adhan Mute (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #android #widget #offline #ux #mobile
+- **Context:** Users had to unlock and open Noor repeatedly throughout the day just to glance at today's 5 Salah times, the countdown to the next prayer, or to quickly mute/unmute Adhan audio before a meeting.
+- **Decision:**
+  - Build a native resizable `4x2` `AppWidgetProvider` ([`NoorPrayerWidgetProvider.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/NoorPrayerWidgetProvider.java), [`widget_noor_prayer.xml`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/res/layout/widget_noor_prayer.xml), [`noor_prayer_widget_info.xml`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/res/xml/noor_prayer_widget_info.xml)) displaying the active city, Hijri date, 5 prayer columns with the upcoming Salah highlighted, a live zero-service `<Chronometer android:countDown="true">` countdown, and a 1-tap `Adhan On` / `Muted` pill.
+  - Precompute and sync a 7-day rolling offline schedule from [`src/app/page.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/app/page.tsx) via `NoorAdhan.syncWidgetData` so the widget reflects exact user calculation methods, madhab, local mosque minute offsets, and Hijri moon-sighting adjustments, with whole-day extrapolation fallback if >7 days pass offline.
+  - Sync widget mute toggles bidirectionally with Noor's top-bar audio mute state (`getWidgetAudioState`) and check `NoorPrayerWidgetProvider.isAudioEnabled` inside [`AdhanAlarmReceiver.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmReceiver.java).
+- **Consequences & Trade-offs:**
+  - **Positive:** Zero background battery drain (Android Launcher renders `Chronometer` natively and prayer boundary refreshes use non-wakeup `AlarmManager.RTC`), 100% parity with user offsets, and instant home-screen mute control.
+  - **Negative / Risks:** Users must open Noor at least once after first install so their chosen city and 7-day schedule populate `SharedPreferences`.
+
+---
+
+### [DEC-061] Pre-Fajr Suhoor Wake-Up Alarm & Sunni-Fiqh-Aware Sunnah Fasting Reminders (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #fasting #alarms #android #fiqh #notifications
+- **Context:** Fasting users needed a reliable pre-Fajr Suhoor wake-up alarm (20 to 60 minutes before Fajr) with the same full-screen Stop button as Fajr Adhan, plus night-before reminders for voluntary Sunnah fasts (Mondays, Thursdays, White Days 13-15 Hijri, Arafah, Ashura).
+- **Decision:**
+  - Create [`src/utils/fastingAlarms.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/fastingAlarms.ts) to evaluate daily fasting qualification across a 7-day rolling window (`futureDays = [1..6]`) while strictly enforcing Sunni fiqh prohibitions against fasting on Eid al-Fitr (`1 Shawwal`), Eid al-Adha (`10 Dhul-Hijjah`), and the Days of Tashreeq (`11-13 Dhul-Hijjah`).
+  - Add `VOICE_SUHOOR_ALARM` (`suhoor_alarm`) in [`AdhanAlarmService.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanAlarmService.java) (looping gentle wake-up chime `R.raw.athan` on `USAGE_ALARM` up to 2 minutes so sleepy users do not confuse pre-Fajr Suhoor with Fajr entry) and full-screen `STOP SUHOOR ALARM` UI in [`AdhanRingActivity.java`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/src/main/java/com/muslim/companion/AdhanRingActivity.java).
+  - Expose synced quick controls inside both [`src/components/FastingTracker.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/FastingTracker.tsx) and [`src/components/SettingsNotificationsTab.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsNotificationsTab.tsx).
+- **Consequences & Trade-offs:**
+  - **Positive:** Seamless pre-Fajr wake-ups during Ramadan, Sunnah fasts, and user-tagged Qaza days without risking prohibited-day alerts or exceeding iOS's 64-notification ceiling (chronologically capped at 60 on iOS).
+  - **Negative / Risks:** If a user leaves Noor completely unopened for more than 7 days, weekly rolling alarms wait until the next app open (or reboot reschedule of remaining future timestamps) to extend another 7 days.
+
+---
+
+### [DEC-062] External Production Release Keystore Signing & Keyless GitHub Release Update Checker (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #release #security #android #distribution
+- **Context:** Distributing debug-signed APKs prevented clean production release signing hygiene, and users installing APKs on family/friend devices had no in-app way to check whether a newer release was available on GitHub.
+- **Decision:**
+  - Store the permanent 2048-bit RSA/PKCS12 Android release signing keystore outside the repository at `~/.noor-keys/noor-release.jks` (`~/.noor-keys/keystore.properties`), block `*.jks`, `*.keystore`, `keystore.properties`, and `*.apk` in [`.gitignore`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/.gitignore) and [`android/.gitignore`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/.gitignore), and load release credentials conditionally in [`android/app/build.gradle`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/android/app/build.gradle) (`versionCode 2`, `versionName "1.1.0"`).
+  - Add a keyless GitHub Releases SemVer update checker in [`src/utils/appUpdater.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/utils/appUpdater.ts) and surface **Check for Update** + **Copy APK Link** in [`src/components/SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx).
+- **Consequences & Trade-offs:**
+  - **Positive:** Private signing keys never touch the git working tree; every future `v1.1.0+` release APK upgrades cleanly in place; family and friends can check and download updates in 1 tap.
+  - **Negative / Risks:** Devices that previously installed a `debug`-signed preview APK must export a JSON backup and uninstall the old debug APK once when switching to the `release`-signed APK track (whereas developers using `adb install -r` on `app-debug.apk` continue upgrading debug builds in place).

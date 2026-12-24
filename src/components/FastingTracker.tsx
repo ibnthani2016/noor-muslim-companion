@@ -18,6 +18,20 @@ import {
 } from "@/utils/fastingLogs";
 import { showToast } from "@/components/ToastHost";
 import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  isNativeNotificationPlatform,
+  normalizeAdhanMode,
+  normalizeSuhoorAlarmMode,
+  normalizeSuhoorAlarmScope,
+  normalizeSuhoorLeadMinutes,
+  NOTIFICATION_SETTINGS_UPDATED_EVENT,
+  NotificationSettings,
+  scheduleTestSuhoorNotification,
+  stopAllAthanAudio,
+  SUHOOR_LEAD_OPTIONS,
+} from "@/utils/notifications";
+import {
+  Bell,
   Moon,
   Sun,
   Utensils,
@@ -51,6 +65,42 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
     qazaOwedTarget: 0,
     notes: {},
   });
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>(
+    DEFAULT_NOTIFICATION_SETTINGS
+  );
+
+  const loadStoredNotifSettings = (): NotificationSettings => {
+    if (typeof window === "undefined") return DEFAULT_NOTIFICATION_SETTINGS;
+    try {
+      const raw = localStorage.getItem("noor_notification_settings");
+      if (!raw) return DEFAULT_NOTIFICATION_SETTINGS;
+      const parsed = JSON.parse(raw) as Partial<NotificationSettings>;
+      return {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...parsed,
+        adhanMode: normalizeAdhanMode(parsed.adhanMode),
+      };
+    } catch {
+      return DEFAULT_NOTIFICATION_SETTINGS;
+    }
+  };
+
+  const updateFastingNotifSettings = (patch: Partial<NotificationSettings>) => {
+    const next: NotificationSettings = {
+      ...notifSettings,
+      ...patch,
+      enabled: patch.suhoorAlarmEnabled || patch.sunnahFastingReminders ? true : notifSettings.enabled,
+    };
+    setNotifSettings(next);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("noor_notification_settings", JSON.stringify(next));
+        window.dispatchEvent(new Event(NOTIFICATION_SETTINGS_UPDATED_EVENT));
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+  };
 
   // Hydrate client clock & stored logs post-mount, then tick every second
   useEffect(() => {
@@ -59,14 +109,18 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
       if (cancelled) return;
       setCurrentTime(new Date());
       setFastingStore(loadUnifiedFastingStore());
+      setNotifSettings(loadStoredNotifSettings());
     });
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     const onFastingSync = () => setFastingStore(loadUnifiedFastingStore());
+    const onNotifSync = () => setNotifSettings(loadStoredNotifSettings());
     window.addEventListener(FASTING_UPDATED_EVENT, onFastingSync);
+    window.addEventListener(NOTIFICATION_SETTINGS_UPDATED_EVENT, onNotifSync);
     return () => {
       cancelled = true;
       clearInterval(timer);
       window.removeEventListener(FASTING_UPDATED_EVENT, onFastingSync);
+      window.removeEventListener(NOTIFICATION_SETTINGS_UPDATED_EVENT, onNotifSync);
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -513,6 +567,163 @@ export const FastingTracker: React.FC<FastingTrackerProps> = ({ prayers, locatio
             <div className="text-[10px] text-slate-500 pt-1 flex justify-between items-center">
               <span>{activeDua.reference}</span>
               <span className="text-emerald-500/80 font-medium">Total Fasted Days: {totalFastedDays}</span>
+            </div>
+          </div>
+
+          {/* Pre-Fajr Suhoor Wake-Up & Sunnah Fasting Alarms Quick Card */}
+          <div className="mt-4 pt-4 border-t border-white/[0.06] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-amber-500/25 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bell className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">Pre-Fajr Suhoor Alarm</div>
+                    <div className="text-[11px] text-slate-400">
+                      {normalizeSuhoorLeadMinutes(notifSettings.suhoorLeadMinutes)}m before Fajr •{" "}
+                      {normalizeSuhoorAlarmScope(notifSettings.suhoorAlarmScope) === "every-day"
+                        ? "Every Day"
+                        : "Fasting Days"}
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Enable Pre-Fajr Suhoor Alarm"
+                  checked={Boolean(notifSettings.suhoorAlarmEnabled)}
+                  onChange={(e) =>
+                    updateFastingNotifSettings({ suhoorAlarmEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-amber-500 cursor-pointer shrink-0"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {SUHOOR_LEAD_OPTIONS.map((mins) => {
+                  const active =
+                    normalizeSuhoorLeadMinutes(notifSettings.suhoorLeadMinutes) === mins;
+                  return (
+                    <button
+                      type="button"
+                      key={mins}
+                      onClick={() => updateFastingNotifSettings({ suhoorLeadMinutes: mins })}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                        active
+                          ? "bg-amber-600 border-amber-400 text-white"
+                          : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {mins}m
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateFastingNotifSettings({
+                      suhoorAlarmScope:
+                        normalizeSuhoorAlarmScope(notifSettings.suhoorAlarmScope) === "every-day"
+                          ? "fasting-days"
+                          : "every-day",
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-emerald-300 text-[11px] font-semibold hover:text-white transition"
+                >
+                  {normalizeSuhoorAlarmScope(notifSettings.suhoorAlarmScope) === "every-day"
+                    ? "Scope: Every Day"
+                    : "Scope: Fasting Days"}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mode = normalizeSuhoorAlarmMode(notifSettings.suhoorAlarmMode);
+                    const mins = normalizeSuhoorLeadMinutes(notifSettings.suhoorLeadMinutes);
+                    const ok = await scheduleTestSuhoorNotification(location.city, 10, mode, mins);
+                    showToast(
+                      ok
+                        ? isNativeNotificationPlatform()
+                          ? "Suhoor Wake-Up Alarm test scheduled in 10s. Tap Stop Suhoor to silence."
+                          : "Suhoor wake-up chime test started."
+                        : "Allow notifications in Settings to test Suhoor alarm.",
+                      ok ? "success" : "error"
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-amber-500/40 bg-slate-900 text-amber-200 hover:text-white text-[11px] font-semibold transition"
+                >
+                  {isNativeNotificationPlatform() ? "Test Suhoor (10s)" : "Test Suhoor"}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await stopAllAthanAudio();
+                    showToast("Stopped active Suhoor / Adhan audio.", "info");
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-950/60 text-rose-200 hover:text-white text-[11px] font-semibold transition"
+                >
+                  Stop
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-emerald-500/25 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">
+                    Sunnah Fasting Night-Before Reminders
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    35m after Maghrib before Sunnah fast days (skips Eid &amp; Tashreeq)
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Enable Sunnah Fasting Night-Before Reminders"
+                  checked={Boolean(notifSettings.sunnahFastingReminders)}
+                  onChange={(e) =>
+                    updateFastingNotifSettings({ sunnahFastingReminders: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-emerald-500 cursor-pointer shrink-0"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateFastingNotifSettings({
+                      sunnahFastingReminders: true,
+                      sunnahMonThuReminder: notifSettings.sunnahMonThuReminder === false,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                    notifSettings.sunnahFastingReminders &&
+                    notifSettings.sunnahMonThuReminder !== false
+                      ? "bg-emerald-950/70 border-emerald-400 text-emerald-200"
+                      : "bg-slate-900 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  Mon &amp; Thu
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateFastingNotifSettings({
+                      sunnahFastingReminders: true,
+                      sunnahWhiteDaysReminder: notifSettings.sunnahWhiteDaysReminder === false,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                    notifSettings.sunnahFastingReminders &&
+                    notifSettings.sunnahWhiteDaysReminder !== false
+                      ? "bg-emerald-950/70 border-emerald-400 text-emerald-200"
+                      : "bg-slate-900 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  White Days (13, 14, 15 Hijri)
+                </button>
+              </div>
             </div>
           </div>
         </div>

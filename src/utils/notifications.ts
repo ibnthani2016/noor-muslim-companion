@@ -24,6 +24,17 @@ import {
   normalizeMorningAdhkarMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
+import {
+  buildDayFastingAlerts,
+  normalizeSuhoorAlarmMode,
+  normalizeSuhoorAlarmScope,
+  normalizeSuhoorLeadMinutes,
+  SUHOOR_LEAD_OPTIONS,
+  type SuhoorAlarmMode,
+  type SuhoorAlarmScope,
+  type SuhoorLeadMinutes,
+} from "@/utils/fastingAlarms";
+import { loadUnifiedFastingStore } from "@/utils/fastingLogs";
 
 export {
   ADHAN_ALERT_MODES,
@@ -37,12 +48,17 @@ export {
   normalizeAdhkarAlertMode,
   normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
+  normalizeSuhoorAlarmMode,
+  normalizeSuhoorAlarmScope,
+  normalizeSuhoorLeadMinutes,
+  SUHOOR_LEAD_OPTIONS,
 };
 export type {
   AdhanModeOption,
   AdhkarVoiceProfile,
   MorningAdhkarModeOption,
 } from "@/utils/athanAudio";
+export type { SuhoorAlarmMode, SuhoorAlarmScope, SuhoorLeadMinutes };
 
 export interface AndroidAlarmVolumeStatus {
   ok: boolean;
@@ -62,6 +78,29 @@ export interface NativeAdhanPlaybackStatus {
 interface NativeSpeechResult {
   completed: boolean;
   reason?: string;
+}
+
+export interface WidgetDaySchedule {
+  dateKey: string;
+  hijri: string;
+  fajrMs: number;
+  sunriseMs: number;
+  dhuhrMs: number;
+  asrMs: number;
+  maghribMs: number;
+  ishaMs: number;
+}
+
+export interface AndroidWidgetAudioState {
+  audioEnabled: boolean;
+  toggledAtMs: number;
+  activeWidgets: number;
+}
+
+export interface AndroidWidgetPinResult {
+  supported: boolean;
+  pinRequested: boolean;
+  activeWidgets: number;
 }
 
 interface NoorAdhanNativePlugin {
@@ -94,6 +133,15 @@ interface NoorAdhanNativePlugin {
   stopSpeech(): Promise<void>;
   getPlaybackStatus(): Promise<NativeAdhanPlaybackStatus>;
   getAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus>;
+  syncWidgetData(options: {
+    city: string;
+    hijri: string;
+    audioEnabled: boolean;
+    userToggledAudio?: boolean;
+    days: WidgetDaySchedule[];
+  }): Promise<{ ok: boolean; activeWidgets: number }>;
+  getWidgetAudioState(): Promise<AndroidWidgetAudioState>;
+  requestPinWidget(): Promise<AndroidWidgetPinResult>;
 }
 
 const NoorAdhan = registerPlugin<NoorAdhanNativePlugin>("NoorAdhan");
@@ -147,6 +195,43 @@ const WEB_EVENING_ADHKAR_PASSAGES: { arabic: string; fallbackText: string }[] = 
 
 function isAndroidNative(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+}
+
+export function isAndroidWidgetSupported(): boolean {
+  return isAndroidNative();
+}
+
+export async function syncAndroidPrayerWidget(options: {
+  city: string;
+  hijri: string;
+  audioEnabled: boolean;
+  userToggledAudio?: boolean;
+  days: WidgetDaySchedule[];
+}): Promise<{ ok: boolean; activeWidgets: number }> {
+  if (!isAndroidNative()) return { ok: false, activeWidgets: 0 };
+  try {
+    return await NoorAdhan.syncWidgetData(options);
+  } catch {
+    return { ok: false, activeWidgets: 0 };
+  }
+}
+
+export async function getAndroidWidgetAudioState(): Promise<AndroidWidgetAudioState | null> {
+  if (!isAndroidNative()) return null;
+  try {
+    return await NoorAdhan.getWidgetAudioState();
+  } catch {
+    return null;
+  }
+}
+
+export async function requestPinAndroidPrayerWidget(): Promise<AndroidWidgetPinResult | null> {
+  if (!isAndroidNative()) return null;
+  try {
+    return await NoorAdhan.requestPinWidget();
+  } catch {
+    return null;
+  }
 }
 
 export async function getAndroidAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus | null> {
@@ -326,6 +411,8 @@ export async function stopAllAthanAudio(): Promise<void> {
   await stopNativeAdhanPlayback();
 }
 
+export const NOTIFICATION_SETTINGS_UPDATED_EVENT = "noor:notification-settings-updated";
+
 export interface NotificationSettings {
   enabled: boolean;
   fajr: boolean;
@@ -342,6 +429,13 @@ export interface NotificationSettings {
   athanVoice?: AthanVoiceId;
   dedicatedFajrAdhan?: boolean;
   adhanMode?: AdhanAlertMode;
+  suhoorAlarmEnabled?: boolean;
+  suhoorLeadMinutes?: SuhoorLeadMinutes;
+  suhoorAlarmScope?: SuhoorAlarmScope;
+  suhoorAlarmMode?: SuhoorAlarmMode;
+  sunnahFastingReminders?: boolean;
+  sunnahMonThuReminder?: boolean;
+  sunnahWhiteDaysReminder?: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -360,6 +454,13 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   athanVoice: "makkah",
   dedicatedFajrAdhan: true,
   adhanMode: "uninterruptible",
+  suhoorAlarmEnabled: false,
+  suhoorLeadMinutes: 45,
+  suhoorAlarmScope: "fasting-days",
+  suhoorAlarmMode: "alarm",
+  sunnahFastingReminders: false,
+  sunnahMonThuReminder: true,
+  sunnahWhiteDaysReminder: true,
 };
 
 let activeWebTimers: ReturnType<typeof setTimeout>[] = [];
@@ -549,7 +650,8 @@ export async function schedulePrayerNotifications(
   settings: NotificationSettings,
   cityName: string,
   isAudioEnabled: boolean = true,
-  futureDays: DayPrayerTimes[] = []
+  futureDays: DayPrayerTimes[] = [],
+  hijriOffset: number = 0
 ) {
   clearWebTimers();
   if (!settings.enabled) {
@@ -566,11 +668,14 @@ export async function schedulePrayerNotifications(
     normalizeAdhkarAlertMode(settings.eveningAdhkarMode) === "read-aloud" && isAudioEnabled;
   const nativeAlarmMode: "interruptible" | "uninterruptible" =
     effectiveMode === "interruptible" ? "interruptible" : "uninterruptible";
+  const fajrItem = prayers.find((p) => p.id === "fajr");
   const sunriseItem = prayers.find((p) => p.id === "sunrise");
   const asrItem = prayers.find((p) => p.id === "asr");
   const maghribItem = prayers.find((p) => p.id === "maghrib");
+  const fastingLogs =
+    typeof window !== "undefined" ? loadUnifiedFastingStore().logs : {};
 
-  // Build unified list of scheduled events (5 prayers + Morning/Evening Adhkar)
+  // Build unified list of scheduled events (5 prayers + Morning/Evening Adhkar + Suhoor/Fasting)
   const eventsToSchedule: {
     id: number;
     title: string;
@@ -578,7 +683,7 @@ export async function schedulePrayerNotifications(
     at: Date;
     playSound: boolean;
     isFajr?: boolean;
-    customVoice?: "morning_adhkar" | "evening_adhkar";
+    customVoice?: "morning_adhkar" | "evening_adhkar" | "suhoor_alarm";
   }[] = [];
 
   const preMins = settings.prePrayerMinutes || 0;
@@ -652,6 +757,29 @@ export async function schedulePrayerNotifications(
     }
   }
 
+  // Today's Pre-Fajr Suhoor Alarm & Tonight's Sunnah Fasting Reminder
+  if (fajrItem && maghribItem) {
+    const tomorrowDay = futureDays[0];
+    const tomorrowDate = tomorrowDay
+      ? tomorrowDay.fajr
+      : new Date(fajrItem.time.getTime() + 24 * 60 * 60 * 1000);
+    const todayFastingAlerts = buildDayFastingAlerts({
+      dayDate: fajrItem.time,
+      fajr: fajrItem.time,
+      maghrib: maghribItem.time,
+      nextDayDate: tomorrowDate,
+      nextDayFajr: tomorrowDay?.fajr,
+      now,
+      cityName,
+      hijriOffset,
+      config: settings,
+      fastingLogs,
+      isAudioEnabled,
+      idOffset: 0,
+    });
+    eventsToSchedule.push(...todayFastingAlerts);
+  }
+
   // Look-ahead: schedule the following days too, so alerts (e.g. tomorrow's Fajr & Morning Adhkar)
   // still fire if the app is not opened again. IDs are offset by 10 per day.
   futureDays.forEach((day, index) => {
@@ -719,6 +847,26 @@ export async function schedulePrayerNotifications(
         });
       }
     }
+
+    const followingDay = futureDays[index + 1];
+    const followingDate = followingDay
+      ? followingDay.fajr
+      : new Date(day.fajr.getTime() + 24 * 60 * 60 * 1000);
+    const futureFastingAlerts = buildDayFastingAlerts({
+      dayDate: day.fajr,
+      fajr: day.fajr,
+      maghrib: day.maghrib,
+      nextDayDate: followingDate,
+      nextDayFajr: followingDay?.fajr,
+      now,
+      cityName,
+      hijriOffset,
+      config: settings,
+      fastingLogs,
+      isAudioEnabled,
+      idOffset: offset,
+    });
+    eventsToSchedule.push(...futureFastingAlerts);
   });
 
   if (Capacitor.isNativePlatform()) {
@@ -741,7 +889,7 @@ export async function schedulePrayerNotifications(
         const adhanEvents = eventsToSchedule.filter((ev) => ev.playSound);
         const reminderEvents = eventsToSchedule.filter((ev) => !ev.playSound);
 
-        // Route prayer-time Adhan calls and read-aloud Morning/Evening Adhkar through native AlarmManager
+        // Route prayer-time Adhan calls, read-aloud Adhkar, and Suhoor wake-up alarms through native AlarmManager
         let scheduledViaNativeAlarm = adhanEvents.length === 0;
         if (adhanEvents.length > 0) {
           try {
@@ -751,10 +899,13 @@ export async function schedulePrayerNotifications(
                 atMs: ev.at.getTime(),
                 title: ev.title,
                 body: ev.body,
-                voice: ev.customVoice
-                  ? `${ev.customVoice}:${adhkarVoicePreset}`
-                  : resolveVoice(ev.isFajr),
-                mode: nativeAlarmMode,
+                voice:
+                  ev.customVoice === "suhoor_alarm"
+                    ? "suhoor_alarm"
+                    : ev.customVoice
+                      ? `${ev.customVoice}:${adhkarVoicePreset}`
+                      : resolveVoice(ev.isFajr),
+                mode: ev.customVoice === "suhoor_alarm" ? "uninterruptible" : nativeAlarmMode,
               })),
             });
             scheduledViaNativeAlarm = true;
@@ -779,15 +930,21 @@ export async function schedulePrayerNotifications(
           });
         }
       } else if (eventsToSchedule.length > 0) {
+        // Keep chronological nearest 60 items on iOS to respect Apple's 64-pending-notification limit
+        const iosSafeBatch = [...eventsToSchedule]
+          .sort((a, b) => a.at.getTime() - b.at.getTime())
+          .slice(0, 60);
         await LocalNotifications.schedule({
-          notifications: eventsToSchedule.map((ev) => ({
+          notifications: iosSafeBatch.map((ev) => ({
             id: ev.id,
             title: ev.title,
             body: ev.body,
             // allowWhileIdle forces setExactAndAllowWhileIdle so Doze does not swallow Fajr.
             schedule: { at: ev.at, allowWhileIdle: true },
             sound: ev.playSound
-              ? ev.customVoice === "morning_adhkar" || ev.customVoice === "evening_adhkar"
+              ? ev.customVoice === "morning_adhkar" ||
+                ev.customVoice === "evening_adhkar" ||
+                ev.customVoice === "suhoor_alarm"
                 ? getNotificationSound("chime")
                 : ev.isFajr && useDedicatedFajr && Capacitor.getPlatform() === "ios"
                   ? "athan_fajr.caf"
@@ -818,6 +975,8 @@ export async function schedulePrayerNotifications(
               void playWebAdhkarAloud("morning");
             } else if (ev.customVoice === "evening_adhkar") {
               void playWebAdhkarAloud("evening");
+            } else if (ev.customVoice === "suhoor_alarm") {
+              playWebAthanAudio("chime");
             } else {
               playWebAthanAudio(chosenVoice);
             }
@@ -1039,6 +1198,93 @@ export async function scheduleTestMorningAdhkarNotification(
   adhanAlertMode: AdhanAlertMode = "uninterruptible"
 ): Promise<boolean> {
   return scheduleTestAdhkarNotification("morning", cityName, delaySeconds, morningMode, adhanAlertMode);
+}
+
+export async function scheduleTestSuhoorNotification(
+  cityName: string = "your city",
+  delaySeconds: number = 10,
+  suhoorMode: SuhoorAlarmMode = "alarm",
+  leadMinutes: SuhoorLeadMinutes = 45
+): Promise<boolean> {
+  const mode = normalizeSuhoorAlarmMode(suhoorMode);
+  const title = "Suhoor Wake-Up • وقت السحور";
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const granted = await requestNotificationPermissions();
+      if (!granted) return false;
+      await ensureAndroidNotificationChannels();
+
+      if (mode === "notification") {
+        const fireAt = new Date(Date.now() + delaySeconds * 1000);
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: TEST_ATHAN_NOTIFICATION_ID,
+              title,
+              body: `Silent Suhoor reminder test (${leadMinutes}m before Fajr in ${cityName}).`,
+              schedule: { at: fireAt, allowWhileIdle: true },
+              sound: undefined,
+              smallIcon: "ic_stat_name",
+              iconColor: "#10B981",
+              channelId: REMINDER_CHANNEL_ID,
+            },
+          ],
+        });
+        return true;
+      }
+
+      if (isAndroidNative()) {
+        const res = await NoorAdhan.testAdhan({
+          voice: "suhoor_alarm",
+          title,
+          body: `Testing pre-Fajr Suhoor alarm (${leadMinutes}m before Fajr in ${cityName}). Tap Stop Suhoor to silence.`,
+          delaySeconds,
+          mode: "uninterruptible",
+        });
+        return Boolean(res?.ok);
+      }
+
+      const fireAt = new Date(Date.now() + delaySeconds * 1000);
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: TEST_ATHAN_NOTIFICATION_ID,
+            title,
+            body: `Pre-Fajr Suhoor reminder (${leadMinutes}m before Fajr in ${cityName}).`,
+            schedule: { at: fireAt, allowWhileIdle: true },
+            sound: getNotificationSound("chime"),
+            smallIcon: "ic_stat_name",
+            iconColor: "#10B981",
+            channelId: getAthanChannel("chime").id,
+          },
+        ],
+      });
+      return true;
+    } catch (e) {
+      console.warn("Failed to schedule test Suhoor notification:", e);
+      return false;
+    }
+  }
+
+  const granted = await requestNotificationPermissions();
+  if (!granted) {
+    if (mode === "alarm") {
+      playWebAthanAudio("chime");
+      return true;
+    }
+    return false;
+  }
+
+  showWebNotification(
+    title,
+    mode === "alarm"
+      ? `Testing pre-Fajr Suhoor wake-up chime (${leadMinutes}m before Fajr in ${cityName}).`
+      : `Silent Suhoor reminder test (${leadMinutes}m before Fajr in ${cityName}).`
+  );
+  if (mode === "alarm") {
+    playWebAthanAudio("chime");
+  }
+  return true;
 }
 
 export async function scheduleTestAthanNotification(

@@ -4,4 +4,6 @@
     <string name="title_activity_main">Noor Companion</string>
     <string name="package_name">com.muslim.companion</string>
     <string name="custom_url_scheme">com.muslim.companion</string>
+    <string name="widget_prayer_label">Noor Prayer Times</string>
+    <string name="widget_prayer_description">Offline 5-prayer timetable, live Next Salah countdown, Hijri date, and 1-tap Adhan mute.</string>
 </resources>

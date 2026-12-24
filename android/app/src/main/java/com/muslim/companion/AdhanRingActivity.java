@@ -76,9 +76,13 @@ public class AdhanRingActivity extends AppCompatActivity {
             voice = AdhanAlarmService.getActiveVoice();
         }
         String lowerTitle = title != null ? title.toLowerCase() : "";
-        boolean isEveningAdhkar = AdhanAlarmService.isEveningAdhkarVoice(voice)
-            || lowerTitle.contains("evening adhkar");
-        boolean isMorningAdhkar = !isEveningAdhkar && (
+        boolean isSuhoorAlarm = AdhanAlarmService.isSuhoorVoice(voice)
+            || lowerTitle.contains("suhoor");
+        boolean isEveningAdhkar = !isSuhoorAlarm && (
+            AdhanAlarmService.isEveningAdhkarVoice(voice)
+            || lowerTitle.contains("evening adhkar")
+        );
+        boolean isMorningAdhkar = !isSuhoorAlarm && !isEveningAdhkar && (
             AdhanAlarmService.isMorningAdhkarVoice(voice)
             || lowerTitle.contains("morning adhkar")
         );
@@ -88,14 +92,18 @@ public class AdhanRingActivity extends AppCompatActivity {
             String activeTitle = AdhanAlarmService.getActiveTitle();
             title = (activeTitle != null && !activeTitle.isEmpty())
                 ? activeTitle
-                : (isEveningAdhkar ? "Evening Adhkar" : (isMorningAdhkar ? "Morning Adhkar" : "Time for Prayer"));
+                : (isSuhoorAlarm
+                    ? "Suhoor Wake-Up"
+                    : (isEveningAdhkar ? "Evening Adhkar" : (isMorningAdhkar ? "Morning Adhkar" : "Time for Prayer")));
         }
         if (body == null || body.trim().isEmpty()) {
-            body = isEveningAdhkar
-                ? "Tap Stop Evening Adhkar below to silence the recitation."
-                : (isMorningAdhkar
-                    ? "Tap Stop Morning Adhkar below to silence the recitation."
-                    : "Tap Stop Adhan below to silence the call to prayer.");
+            body = isSuhoorAlarm
+                ? "Tap Stop Suhoor Alarm below to silence the pre-Fajr wake-up chime."
+                : (isEveningAdhkar
+                    ? "Tap Stop Evening Adhkar below to silence the recitation."
+                    : (isMorningAdhkar
+                        ? "Tap Stop Morning Adhkar below to silence the recitation."
+                        : "Tap Stop Adhan below to silence the call to prayer."));
         }
         boolean isInterruptible = AdhanAlarmService.MODE_INTERRUPTIBLE.equals(mode);
 
@@ -108,11 +116,13 @@ public class AdhanRingActivity extends AppCompatActivity {
 
         TextView badge = new TextView(this);
         badge.setText(
-            isEveningAdhkar
-                ? "NOOR EVENING ADHKAR"
-                : (isMorningAdhkar
-                    ? "NOOR MORNING ADHKAR"
-                    : (isInterruptible ? "NOOR ADHAN ALERT" : "NOOR PRAYER ALARM"))
+            isSuhoorAlarm
+                ? "NOOR SUHOOR ALARM"
+                : (isEveningAdhkar
+                    ? "NOOR EVENING ADHKAR"
+                    : (isMorningAdhkar
+                        ? "NOOR MORNING ADHKAR"
+                        : (isInterruptible ? "NOOR ADHAN ALERT" : "NOOR PRAYER ALARM")))
         );
         badge.setTextColor(Color.parseColor("#6EE7B7"));
         badge.setTextSize(12);
@@ -127,11 +137,13 @@ public class AdhanRingActivity extends AppCompatActivity {
 
         TextView arabic = new TextView(this);
         arabic.setText(
-            isEveningAdhkar
-                ? "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0645\u064E\u0633\u064E\u0627\u0621\u0650"
-                : (isMorningAdhkar
-                    ? "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0635\u0651\u064E\u0628\u064E\u0627\u062D\u0650"
-                    : "\u062D\u064E\u064A\u0651\u064E \u0639\u064E\u0644\u064E\u0649 \u0627\u0644\u0635\u0651\u064E\u0644\u064E\u0627\u0629\u0650")
+            isSuhoorAlarm
+                ? "\u0627\u0644\u0633\u0651\u064F\u062D\u064F\u0648\u0631\u064F \u0628\u064E\u0631\u064E\u0643\u064E\u0629\u064C"
+                : (isEveningAdhkar
+                    ? "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0645\u064E\u0633\u064E\u0627\u0621\u0650"
+                    : (isMorningAdhkar
+                        ? "\u0623\u064E\u0630\u0652\u0643\u064E\u0627\u0631\u064F \u0627\u0644\u0635\u0651\u064E\u0628\u064E\u0627\u062D\u0650"
+                        : "\u062D\u064E\u064A\u0651\u064E \u0639\u064E\u0644\u064E\u0649 \u0627\u0644\u0635\u0651\u064E\u0644\u064E\u0627\u0629\u0650"))
         );
         arabic.setTextColor(Color.parseColor("#A7F3D0"));
         arabic.setTextSize(28);
@@ -156,9 +168,11 @@ public class AdhanRingActivity extends AppCompatActivity {
 
         Button stopBtn = new Button(this);
         stopBtn.setText(
-            isEveningAdhkar
-                ? "STOP EVENING ADHKAR"
-                : (isMorningAdhkar ? "STOP MORNING ADHKAR" : "STOP ADHAN")
+            isSuhoorAlarm
+                ? "STOP SUHOOR ALARM"
+                : (isEveningAdhkar
+                    ? "STOP EVENING ADHKAR"
+                    : (isMorningAdhkar ? "STOP MORNING ADHKAR" : "STOP ADHAN"))
         );
         stopBtn.setAllCaps(false);
         stopBtn.setTextColor(Color.WHITE);
@@ -209,9 +223,11 @@ public class AdhanRingActivity extends AppCompatActivity {
 
         TextView tip = new TextView(this);
         tip.setText(
-            isAnyAdhkar
-                ? "Tip: Press either Volume button to silence Adhkar immediately."
-                : "Tip: Press either Volume button to silence Adhan immediately."
+            isSuhoorAlarm
+                ? "Tip: Press either Volume button to silence Suhoor Alarm immediately."
+                : (isAnyAdhkar
+                    ? "Tip: Press either Volume button to silence Adhkar immediately."
+                    : "Tip: Press either Volume button to silence Adhan immediately.")
         );
         tip.setTextColor(Color.parseColor("#64748B"));
         tip.setTextSize(12);

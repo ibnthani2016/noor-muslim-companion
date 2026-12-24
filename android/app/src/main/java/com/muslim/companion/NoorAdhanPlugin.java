@@ -263,6 +263,52 @@ public class NoorAdhanPlugin extends Plugin {
         call.resolve(buildVolumeResult(getContext(), true));
     }
 
+    @PluginMethod
+    public void syncWidgetData(PluginCall call) {
+        String city = call.getString("city", "");
+        String hijri = call.getString("hijri", "");
+        boolean audioEnabled = call.getBoolean("audioEnabled", true);
+        boolean updateAudioTs = call.getBoolean("userToggledAudio", false);
+        JSArray days = call.getArray("days", new JSArray());
+        try {
+            NoorPrayerWidgetProvider.saveStateAndRefresh(
+                getContext(),
+                city,
+                hijri,
+                audioEnabled,
+                new JSONArray(days.toString()),
+                updateAudioTs
+            );
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            res.put("activeWidgets", NoorPrayerWidgetProvider.getActiveWidgetCount(getContext()));
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to sync Noor prayer widget", e);
+        }
+    }
+
+    @PluginMethod
+    public void getWidgetAudioState(PluginCall call) {
+        Context ctx = getContext();
+        JSObject res = new JSObject();
+        res.put("audioEnabled", NoorPrayerWidgetProvider.isAudioEnabled(ctx));
+        res.put("toggledAtMs", NoorPrayerWidgetProvider.getAudioToggledAtMs(ctx));
+        res.put("activeWidgets", NoorPrayerWidgetProvider.getActiveWidgetCount(ctx));
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void requestPinWidget(PluginCall call) {
+        Context ctx = getContext();
+        boolean requested = NoorPrayerWidgetProvider.requestPinToHomeScreen(ctx);
+        JSObject res = new JSObject();
+        res.put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O);
+        res.put("pinRequested", requested);
+        res.put("activeWidgets", NoorPrayerWidgetProvider.getActiveWidgetCount(ctx));
+        call.resolve(res);
+    }
+
     private JSObject buildVolumeResult(Context context, boolean ok) {
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         int vol = am != null ? am.getStreamVolume(AudioManager.STREAM_ALARM) : 0;

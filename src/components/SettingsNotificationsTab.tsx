@@ -17,19 +17,26 @@ import {
   ADHKAR_ALERT_MODES,
   ADHKAR_VOICE_OPTIONS,
   ADHKAR_VOICE_STORAGE_KEY,
+  isAndroidWidgetSupported,
   isNativeNotificationPlatform,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhkarAlertMode,
   normalizeAdhkarVoiceId,
   normalizeMorningAdhkarMode,
+  normalizeSuhoorAlarmMode,
+  normalizeSuhoorAlarmScope,
+  normalizeSuhoorLeadMinutes,
   NotificationSettings,
+  requestPinAndroidPrayerWidget,
   scheduleTestAdhkarNotification,
   scheduleTestAthanNotification,
   scheduleTestMorningAdhkarNotification,
+  scheduleTestSuhoorNotification,
   stopAllAthanAudio,
+  SUHOOR_LEAD_OPTIONS,
 } from "@/utils/notifications";
 import { showToast } from "@/components/ToastHost";
-import { Bell, Check, Square, Volume2 } from "lucide-react";
+import { Bell, Check, Moon, Smartphone, Square, Volume2 } from "lucide-react";
 
 interface SettingsNotificationsTabProps {
   notificationSettings: NotificationSettings;
@@ -681,6 +688,328 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
           </div>
         </div>
       </div>
+
+      {/* Pre-Fajr Suhoor & Sunnah Fasting Alarms */}
+      <div
+        className={`space-y-2.5 transition-opacity ${
+          notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <Moon className="w-3.5 h-3.5 text-amber-400" />
+          <h4 className="text-xs font-bold text-slate-200">
+            Pre-Fajr Suhoor &amp; Sunnah Fasting Alarms
+          </h4>
+        </div>
+
+        <div
+          className={`rounded-xl border transition text-xs ${
+            notificationSettings.suhoorAlarmEnabled && notificationSettings.enabled
+              ? "bg-amber-950/25 border-amber-500/50"
+              : "bg-slate-950/40 border-slate-800/80"
+          }`}
+        >
+          <button
+            type="button"
+            disabled={!notificationSettings.enabled}
+            onClick={() =>
+              onUpdateNotifications({
+                ...notificationSettings,
+                suhoorAlarmEnabled: !notificationSettings.suhoorAlarmEnabled,
+              })
+            }
+            className="w-full cursor-pointer p-3 flex items-center justify-between transition text-left"
+          >
+            <div>
+              <div className="font-semibold text-white">
+                Pre-Fajr Suhoor Wake-Up Alarm (منبه السحور)
+              </div>
+              <div className="text-[10px] text-slate-300">
+                {normalizeSuhoorLeadMinutes(notificationSettings.suhoorLeadMinutes)}m before Fajr •{" "}
+                {normalizeSuhoorAlarmScope(notificationSettings.suhoorAlarmScope) === "every-day"
+                  ? "Every Day"
+                  : "Fasting Days (Ramadan, Sunnah & Tagged)"}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(notificationSettings.suhoorAlarmEnabled && notificationSettings.enabled)}
+              readOnly
+              tabIndex={-1}
+              className="accent-amber-500 pointer-events-none"
+            />
+          </button>
+
+          {notificationSettings.suhoorAlarmEnabled && notificationSettings.enabled && (
+            <div className="px-3 pb-3 pt-2 border-t border-amber-500/20 space-y-2.5">
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-slate-300">Minutes Before Fajr</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {SUHOOR_LEAD_OPTIONS.map((mins) => {
+                    const active =
+                      normalizeSuhoorLeadMinutes(notificationSettings.suhoorLeadMinutes) === mins;
+                    return (
+                      <button
+                        type="button"
+                        key={mins}
+                        onClick={() =>
+                          onUpdateNotifications({
+                            ...notificationSettings,
+                            suhoorLeadMinutes: mins,
+                          })
+                        }
+                        className={`py-1.5 px-2 rounded-lg border font-semibold transition active:scale-95 ${
+                          active
+                            ? "bg-amber-600 border-amber-400 text-white"
+                            : "bg-slate-950/70 border-slate-800 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {
+                      id: "fasting-days",
+                      label: "Fasting Days Only",
+                      desc: "Ramadan, Mon/Thu, White Days, Arafah, Ashura & tagged fasts",
+                    },
+                    {
+                      id: "every-day",
+                      label: "Every Morning",
+                      desc: "Daily pre-Fajr Suhoor / Tahajjud wake-up (skips Eid & Tashreeq)",
+                    },
+                  ] as const
+                ).map((sc) => {
+                  const isSel =
+                    normalizeSuhoorAlarmScope(notificationSettings.suhoorAlarmScope) === sc.id;
+                  return (
+                    <button
+                      type="button"
+                      key={sc.id}
+                      onClick={() =>
+                        onUpdateNotifications({
+                          ...notificationSettings,
+                          suhoorAlarmScope: sc.id,
+                        })
+                      }
+                      className={`p-2.5 rounded-xl border text-left transition ${
+                        isSel
+                          ? "bg-emerald-950/70 border-emerald-400 text-white"
+                          : "bg-slate-950/70 border-slate-800 text-slate-300"
+                      }`}
+                    >
+                      <div className="font-bold text-[11px] flex items-center justify-between">
+                        <span>{sc.label}</span>
+                        {isSel && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      </div>
+                      <p className="text-[10px] text-slate-300/90 mt-0.5 leading-snug">{sc.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: "alarm", label: "Wake-Up Alarm + Stop Button" },
+                    { id: "notification", label: "Silent Notification Only" },
+                  ] as const
+                ).map((md) => {
+                  const isSel =
+                    normalizeSuhoorAlarmMode(notificationSettings.suhoorAlarmMode) === md.id;
+                  return (
+                    <button
+                      type="button"
+                      key={md.id}
+                      onClick={() =>
+                        onUpdateNotifications({
+                          ...notificationSettings,
+                          suhoorAlarmMode: md.id,
+                        })
+                      }
+                      className={`py-2 px-2.5 rounded-xl border text-[11px] font-semibold transition ${
+                        isSel
+                          ? "bg-amber-600/30 border-amber-400 text-amber-100"
+                          : "bg-slate-950/70 border-slate-800 text-slate-300"
+                      }`}
+                    >
+                      {md.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mode = normalizeSuhoorAlarmMode(notificationSettings.suhoorAlarmMode);
+                    const mins = normalizeSuhoorLeadMinutes(notificationSettings.suhoorLeadMinutes);
+                    const ok = await scheduleTestSuhoorNotification(city, 10, mode, mins);
+                    showToast(
+                      ok
+                        ? isNativeNotificationPlatform()
+                          ? mode === "alarm"
+                            ? "Suhoor Wake-Up Alarm test scheduled in 10s. Tap Stop Suhoor to silence."
+                            : "Silent Suhoor reminder test scheduled in 10s."
+                          : "Suhoor test triggered."
+                        : "Could not start Suhoor alarm test.",
+                      ok ? "success" : "error"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-900 border-amber-500/40 text-amber-200 hover:text-white active:scale-95 transition"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isNativeNotificationPlatform() ? "Test Suhoor (10s)" : "Test Suhoor"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await stopAllAthanAudio();
+                    showToast("Stopped active Suhoor / Adhan audio.", "info");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-rose-950/70 border-rose-500/50 text-rose-200 hover:bg-rose-900 hover:text-white active:scale-95 transition"
+                >
+                  <Square className="w-3 h-3" />
+                  <span>Stop</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Night-Before Sunnah Fasting Reminders */}
+        <div
+          className={`rounded-xl border transition text-xs ${
+            notificationSettings.sunnahFastingReminders && notificationSettings.enabled
+              ? "bg-emerald-950/30 border-emerald-500/50"
+              : "bg-slate-950/40 border-slate-800/80"
+          }`}
+        >
+          <button
+            type="button"
+            disabled={!notificationSettings.enabled}
+            onClick={() =>
+              onUpdateNotifications({
+                ...notificationSettings,
+                sunnahFastingReminders: !notificationSettings.sunnahFastingReminders,
+              })
+            }
+            className="w-full cursor-pointer p-3 flex items-center justify-between transition text-left"
+          >
+            <div>
+              <div className="font-semibold text-white">
+                Night-Before Sunnah Fasting Reminders
+              </div>
+              <div className="text-[10px] text-slate-300">
+                35 mins after Maghrib before Mondays, Thursdays, White Days (13-15 Hijri), Arafah &amp; Ashura
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(
+                notificationSettings.sunnahFastingReminders && notificationSettings.enabled
+              )}
+              readOnly
+              tabIndex={-1}
+              className="accent-emerald-500 pointer-events-none"
+            />
+          </button>
+
+          {notificationSettings.sunnahFastingReminders && notificationSettings.enabled && (
+            <div className="px-3 pb-3 pt-2 border-t border-emerald-500/20 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateNotifications({
+                    ...notificationSettings,
+                    sunnahMonThuReminder: notificationSettings.sunnahMonThuReminder === false,
+                  })
+                }
+                className={`p-2.5 rounded-xl border flex items-center justify-between text-left transition ${
+                  notificationSettings.sunnahMonThuReminder !== false
+                    ? "bg-emerald-950/60 border-emerald-500/60 text-emerald-200"
+                    : "bg-slate-950/60 border-slate-800 text-slate-400"
+                }`}
+              >
+                <span className="font-semibold text-[11px]">Mondays &amp; Thursdays</span>
+                <input
+                  type="checkbox"
+                  checked={notificationSettings.sunnahMonThuReminder !== false}
+                  readOnly
+                  tabIndex={-1}
+                  className="accent-emerald-500 pointer-events-none"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateNotifications({
+                    ...notificationSettings,
+                    sunnahWhiteDaysReminder:
+                      notificationSettings.sunnahWhiteDaysReminder === false,
+                  })
+                }
+                className={`p-2.5 rounded-xl border flex items-center justify-between text-left transition ${
+                  notificationSettings.sunnahWhiteDaysReminder !== false
+                    ? "bg-emerald-950/60 border-emerald-500/60 text-emerald-200"
+                    : "bg-slate-950/60 border-slate-800 text-slate-400"
+                }`}
+              >
+                <span className="font-semibold text-[11px]">White Days (13, 14, 15 Hijri)</span>
+                <input
+                  type="checkbox"
+                  checked={notificationSettings.sunnahWhiteDaysReminder !== false}
+                  readOnly
+                  tabIndex={-1}
+                  className="accent-emerald-500 pointer-events-none"
+                />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Android Home Screen Prayer Widget Helper */}
+      {isAndroidWidgetSupported() && (
+        <div className="p-3.5 rounded-2xl bg-slate-950/65 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold text-white flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Android Home Screen Prayer Widget</span>
+            </div>
+            <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+              Shows 5 daily prayer times, live Next Salah countdown, Hijri date, and 1-tap Adhan mute offline.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await requestPinAndroidPrayerWidget();
+              if (res?.pinRequested) {
+                showToast("Confirm in the system prompt to pin Noor Prayer Times to your Home Screen.", "success");
+              } else if (res && res.activeWidgets > 0) {
+                showToast("Noor Home Screen Widget is already active and synced.", "info");
+              } else {
+                showToast("Long-press your Home Screen -> Widgets -> Noor Prayer Times to add it.", "info");
+              }
+            }}
+            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 active:scale-95 transition"
+          >
+            Add Widget
+          </button>
+        </div>
+      )}
     </div>
   );
 };

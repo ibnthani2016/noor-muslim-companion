@@ -38,6 +38,21 @@ import {
 import { resolveBlockedPackages } from "@/utils/focusGuard";
 import { APP_GUIDE_SECTIONS, filterGuideSections } from "@/data/appGuideData";
 import {
+  buildDayFastingAlerts,
+  evaluateFastingDayStatus,
+  getProhibitedFastingReason,
+  normalizeSuhoorAlarmMode,
+  normalizeSuhoorAlarmScope,
+  normalizeSuhoorLeadMinutes,
+  SUHOOR_LEAD_OPTIONS,
+} from "@/utils/fastingAlarms";
+import {
+  APP_VERSION,
+  compareAppVersions,
+  evaluateGitHubReleasePayload,
+  parseAppVersion,
+} from "@/utils/appUpdater";
+import {
   MEME_LAYOUT_FORMATS,
   MEME_STICKER_OPTIONS,
   MEME_TEXT_SUGGESTIONS,
@@ -1727,5 +1742,289 @@ describe("Built-In 114-Surah (6,236-Verse) Offline Quran Corpus", () => {
     assert.equal(normalizeAdhkarVoiceId("unknown"), "clear");
     assert.ok(getAdhkarVoiceProfile("deep").pitch < getAdhkarVoiceProfile("clear").pitch);
     assert.ok(getAdhkarVoiceProfile("reflective").rate < getAdhkarVoiceProfile("clear").rate);
+  });
+});
+
+
+describe("Android Home Screen Prayer Widget ([DEC-060])", () => {
+  it("wires AppWidgetProvider, RemoteViews Chronometer layout, manifest receiver, and Capacitor sync methods", () => {
+    const manifestSrc = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "AndroidManifest.xml"),
+      "utf8"
+    );
+    assert.ok(manifestSrc.includes(".NoorPrayerWidgetProvider"));
+    assert.ok(manifestSrc.includes("android.appwidget.action.APPWIDGET_UPDATE"));
+    assert.ok(manifestSrc.includes("@xml/noor_prayer_widget_info"));
+
+    const widgetInfoXml = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "res", "xml", "noor_prayer_widget_info.xml"),
+      "utf8"
+    );
+    assert.ok(widgetInfoXml.includes("@layout/widget_noor_prayer"));
+    assert.ok(widgetInfoXml.includes('android:resizeMode="horizontal|vertical"'));
+
+    const widgetLayoutXml = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "res", "layout", "widget_noor_prayer.xml"),
+      "utf8"
+    );
+    assert.ok(widgetLayoutXml.includes("<Chronometer"));
+    assert.ok(widgetLayoutXml.includes('android:countDown="true"'));
+    assert.ok(widgetLayoutXml.includes("widget_mute_btn"));
+    assert.ok(widgetLayoutXml.includes("col_fajr"));
+    assert.ok(widgetLayoutXml.includes("col_isha"));
+
+    const providerJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorPrayerWidgetProvider.java"
+      ),
+      "utf8"
+    );
+    assert.ok(providerJava.includes("ACTION_TOGGLE_MUTE"));
+    assert.ok(providerJava.includes("setChronometerCountDown"));
+    assert.ok(providerJava.includes("requestPinAppWidget"));
+
+    const pluginJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorAdhanPlugin.java"
+      ),
+      "utf8"
+    );
+    assert.ok(pluginJava.includes("public void syncWidgetData("));
+    assert.ok(pluginJava.includes("public void getWidgetAudioState("));
+    assert.ok(pluginJava.includes("public void requestPinWidget("));
+  });
+});
+
+describe("Pre-Fajr Suhoor & Sunnah Fasting Alarms ([DEC-061])", () => {
+  it("enforces Sunni fiqh fasting prohibitions on Eid al-Fitr, Eid al-Adha, and Days of Tashreeq (11-13 Dhul-Hijjah)", () => {
+    assert.equal(getProhibitedFastingReason({ month: 10, day: 1 }), "Eid al-Fitr (1 Shawwal)");
+    assert.equal(getProhibitedFastingReason({ month: 12, day: 10 }), "Eid al-Adha (10 Dhul-Hijjah)");
+    assert.equal(getProhibitedFastingReason({ month: 12, day: 11 }), "Days of Tashreeq (11 Dhul-Hijjah)");
+    assert.equal(getProhibitedFastingReason({ month: 12, day: 13 }), "Days of Tashreeq (13 Dhul-Hijjah)");
+    assert.equal(getProhibitedFastingReason({ month: 12, day: 9 }), null); // Day of Arafah is permitted & recommended
+    assert.equal(getProhibitedFastingReason({ month: 12, day: 14 }), null); // 14 Dhul-Hijjah White Day is permitted
+
+    // Verify 13 Dhul-Hijjah does NOT trigger a White Day fast even though day === 13
+    const tashreeq13 = hijriToGregorian(1447, 12, 13);
+    assert.ok(tashreeq13);
+    const evalTashreeq = evaluateFastingDayStatus(tashreeq13!, 0, {
+      includeMonThu: true,
+      includeWhiteDays: true,
+    });
+    assert.equal(evalTashreeq.isProhibited, true);
+    assert.equal(evalTashreeq.qualifiesForFast, false);
+    assert.equal(evalTashreeq.qualifiesForSunnahReminder, false);
+  });
+
+  it("identifies Ramadan, Arafah, White Days, Mondays/Thursdays, and builds Suhoor + Night-Before alerts", () => {
+    assert.deepEqual(SUHOOR_LEAD_OPTIONS, [20, 30, 45, 60]);
+    assert.equal(normalizeSuhoorLeadMinutes(30), 30);
+    assert.equal(normalizeSuhoorLeadMinutes(99), 45);
+    assert.equal(normalizeSuhoorAlarmScope("every-day"), "every-day");
+    assert.equal(normalizeSuhoorAlarmScope("unknown"), "fasting-days");
+    assert.equal(normalizeSuhoorAlarmMode("notification"), "notification");
+    assert.equal(normalizeSuhoorAlarmMode("unknown"), "alarm");
+
+    const ramadanDay = hijriToGregorian(1447, 9, 5);
+    assert.ok(ramadanDay);
+    const ramadanEval = evaluateFastingDayStatus(ramadanDay!, 0);
+    assert.equal(ramadanEval.qualifiesForFast, true);
+    assert.equal(ramadanEval.reason, "ramadan");
+    assert.equal(ramadanEval.qualifiesForSunnahReminder, false);
+
+    const whiteDay14 = hijriToGregorian(1447, 7, 14);
+    assert.ok(whiteDay14);
+    const whiteEval = evaluateFastingDayStatus(whiteDay14!, 0, { includeWhiteDays: true });
+    assert.equal(whiteEval.qualifiesForFast, true);
+    assert.equal(whiteEval.qualifiesForSunnahReminder, true);
+    assert.equal(whiteEval.reason, "white-day");
+
+    // Schedule test: Sunday evening before a Monday fast, with Suhoor enabled on Monday 45m before Fajr
+    // Pick a known Sunday -> Monday pair outside Eid/Tashreeq (2026-11-01 is Sunday, 2026-11-02 is Monday)
+    const sundayNow = new Date(2026, 10, 1, 10, 0, 0);
+    const sundayFajr = new Date(2026, 10, 1, 5, 15, 0);
+    const sundayMaghrib = new Date(2026, 10, 1, 18, 20, 0);
+    const mondayDate = new Date(2026, 10, 2, 5, 15, 0);
+
+    const sundayAlerts = buildDayFastingAlerts({
+      dayDate: sundayFajr,
+      fajr: sundayFajr,
+      maghrib: sundayMaghrib,
+      nextDayDate: mondayDate,
+      nextDayFajr: mondayDate,
+      now: sundayNow,
+      cityName: "Lagos",
+      config: {
+        suhoorAlarmEnabled: true,
+        suhoorLeadMinutes: 45,
+        suhoorAlarmScope: "fasting-days",
+        suhoorAlarmMode: "alarm",
+        sunnahFastingReminders: true,
+        sunnahMonThuReminder: true,
+        sunnahWhiteDaysReminder: true,
+      },
+      isAudioEnabled: true,
+      idOffset: 0,
+    });
+    // Sunday Fajr already passed, and tomorrow is Monday -> should schedule tonight's Sunnah reminder (82001)
+    assert.equal(sundayAlerts.length, 1);
+    assert.equal(sundayAlerts[0].id, 82001);
+    assert.equal(sundayAlerts[0].playSound, false);
+    assert.ok(sundayAlerts[0].title.includes("Sunnah Fast Tomorrow"));
+
+    const mondayAlerts = buildDayFastingAlerts({
+      dayDate: mondayDate,
+      fajr: mondayDate,
+      maghrib: new Date(2026, 10, 2, 18, 20, 0),
+      nextDayDate: new Date(2026, 10, 3, 5, 15, 0),
+      now: sundayNow,
+      cityName: "Lagos",
+      config: {
+        suhoorAlarmEnabled: true,
+        suhoorLeadMinutes: 45,
+        suhoorAlarmScope: "fasting-days",
+        suhoorAlarmMode: "alarm",
+      },
+      isAudioEnabled: true,
+      idOffset: 10,
+    });
+    assert.ok(mondayAlerts.some((ev) => ev.id === 81011 && ev.customVoice === "suhoor_alarm" && ev.playSound));
+    const suhoorEv = mondayAlerts.find((ev) => ev.id === 81011)!;
+    assert.equal(suhoorEv.at.getTime(), mondayDate.getTime() - 45 * 60 * 1000);
+
+    // Native Android Suhoor ring & service labels
+    const svcSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanAlarmService.java"
+      ),
+      "utf8"
+    );
+    const ringSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanRingActivity.java"
+      ),
+      "utf8"
+    );
+    assert.ok(svcSrc.includes('VOICE_SUHOOR_ALARM = "suhoor_alarm"'));
+    assert.ok(svcSrc.includes('"STOP SUHOOR"'));
+    assert.ok(ringSrc.includes('"STOP SUHOOR ALARM"'));
+  });
+});
+
+describe("Production Release Signing & In-App Update Checker ([DEC-062])", () => {
+  it("parses SemVer tags, orders release > prerelease, extracts APK assets, and protects keystores from git", () => {
+    assert.equal(APP_VERSION, "1.1.0");
+    assert.deepEqual(parseAppVersion("v1.1.0"), {
+      major: 1,
+      minor: 1,
+      patch: 0,
+      prerelease: "",
+    });
+    assert.deepEqual(parseAppVersion("v1.0.0-debug.1"), {
+      major: 1,
+      minor: 0,
+      patch: 0,
+      prerelease: "debug.1",
+    });
+
+    assert.equal(compareAppVersions("1.1.0", "v1.0.0-debug.1"), 1);
+    assert.equal(compareAppVersions("1.0.0", "1.0.0-debug.2"), 1);
+    assert.equal(compareAppVersions("1.1.0", "v1.1.0"), 0);
+    assert.equal(compareAppVersions("1.1.0", "1.2.0"), -1);
+
+    const upToDate = evaluateGitHubReleasePayload(
+      {
+        tag_name: "v1.1.0",
+        name: "Noor Companion v1.1.0",
+        html_url: "https://github.com/ibnthani2016/noor-muslim-companion/releases/tag/v1.1.0",
+        assets: [
+          {
+            name: "noor-companion-v1.1.0-release.apk",
+            browser_download_url:
+              "https://github.com/ibnthani2016/noor-muslim-companion/releases/download/v1.1.0/noor-companion-v1.1.0-release.apk",
+            size: 22544384,
+          },
+        ],
+      },
+      "1.1.0"
+    );
+    assert.equal(upToDate.status, "up-to-date");
+    assert.equal(upToDate.apkName, "noor-companion-v1.1.0-release.apk");
+    assert.equal(upToDate.apkSizeMb, "21.5 MB");
+
+    const newer = evaluateGitHubReleasePayload(
+      {
+        tag_name: "v1.2.0",
+        name: "Noor Companion v1.2.0",
+        body: "# Highlights\n- Hausa and Yoruba Quran translations\nSHA-256: abcdef",
+        assets: [
+          {
+            name: "noor-companion-v1.2.0-release.apk",
+            browser_download_url:
+              "https://github.com/ibnthani2016/noor-muslim-companion/releases/download/v1.2.0/noor-companion-v1.2.0-release.apk",
+            size: 23068672,
+          },
+        ],
+      },
+      "1.1.0"
+    );
+    assert.equal(newer.status, "update-available");
+    assert.equal(newer.latestVersion, "1.2.0");
+    assert.ok(newer.notesPreview.includes("Hausa and Yoruba"));
+    assert.equal(newer.notesPreview.toLowerCase().includes("sha-256"), false);
+
+    // Ensure keystores are excluded from git and loaded externally in build.gradle
+    const rootGitignore = fs.readFileSync(path.join(process.cwd(), ".gitignore"), "utf8");
+    const androidGitignore = fs.readFileSync(
+      path.join(process.cwd(), "android", ".gitignore"),
+      "utf8"
+    );
+    const buildGradle = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "build.gradle"),
+      "utf8"
+    );
+    assert.ok(rootGitignore.includes("*.jks"));
+    assert.ok(rootGitignore.includes("*.keystore"));
+    assert.ok(rootGitignore.includes("keystore.properties"));
+    assert.ok(androidGitignore.includes("*.jks"));
+    assert.equal(androidGitignore.includes("#*.jks"), false);
+    assert.ok(buildGradle.includes(".noor-keys/keystore.properties"));
+    assert.ok(buildGradle.includes('versionName "1.1.0"'));
   });
 });
