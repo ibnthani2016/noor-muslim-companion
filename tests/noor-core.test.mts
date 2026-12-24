@@ -1325,4 +1325,32 @@ describe("Playable Scholar Media Search", () => {
     assert.equal(saved.isCustom, true);
     assert.equal(saved.audioUrl, "https://podcasts.example.com/tafsir-229.mp3");
   });
+
+  it("guards Android external link launches against unexported third-party handlers", () => {
+    const mediaPluginSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorMediaPlugin.java"
+      ),
+      "utf8"
+    );
+    assert.ok(mediaPluginSrc.includes("shouldOverrideLoad"));
+    assert.ok(mediaPluginSrc.includes("com.google.android.youtube"));
+    assert.ok(mediaPluginSrc.includes(".exported"));
+    assert.ok(mediaPluginSrc.includes("SecurityException"));
+    const manifestSrc = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "AndroidManifest.xml"),
+      "utf8"
+    );
+    assert.ok(manifestSrc.includes("<queries>"));
+    assert.ok(manifestSrc.includes("com.google.android.youtube"));
+  });
 });
