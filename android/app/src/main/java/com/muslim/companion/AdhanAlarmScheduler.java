@@ -40,8 +40,9 @@ public final class AdhanAlarmScheduler {
             String title = obj.optString("title", "Time for Prayer");
             String body = obj.optString("body", "");
             String voice = obj.optString("voice", "makkah");
+            String mode = AdhanAlarmService.normalizeMode(obj.optString("mode", AdhanAlarmService.MODE_UNINTERRUPTIBLE));
 
-            if (scheduleOne(context, id, atMs, title, body, voice)) {
+            if (scheduleOne(context, id, atMs, title, body, voice, mode)) {
                 futureToSave.put(obj);
                 scheduledIds.put(id);
             }
@@ -63,7 +64,15 @@ public final class AdhanAlarmScheduler {
             for (int i = 0; i < ids.length(); i++) {
                 int id = ids.optInt(i, -1);
                 if (id <= 0 || id == TEST_ALARM_ID) continue;
-                PendingIntent pi = buildAlarmPendingIntent(context, id, "", "", "makkah", PendingIntent.FLAG_NO_CREATE);
+                PendingIntent pi = buildAlarmPendingIntent(
+                    context,
+                    id,
+                    "",
+                    "",
+                    "makkah",
+                    AdhanAlarmService.MODE_UNINTERRUPTIBLE,
+                    PendingIntent.FLAG_NO_CREATE
+                );
                 if (pi != null) {
                     am.cancel(pi);
                     pi.cancel();
@@ -94,10 +103,14 @@ public final class AdhanAlarmScheduler {
         long atMs,
         String title,
         String body,
-        String voice
+        String voice,
+        String rawMode
     ) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null || atMs <= System.currentTimeMillis()) return false;
+
+        String mode = AdhanAlarmService.normalizeMode(rawMode);
+        boolean isInterruptible = AdhanAlarmService.MODE_INTERRUPTIBLE.equals(mode);
 
         PendingIntent firePi = buildAlarmPendingIntent(
             context,
@@ -105,6 +118,7 @@ public final class AdhanAlarmScheduler {
             title,
             body,
             voice,
+            mode,
             PendingIntent.FLAG_UPDATE_CURRENT
         );
         if (firePi == null) return false;
@@ -120,9 +134,11 @@ public final class AdhanAlarmScheduler {
         }
 
         try {
-            if (canExact) {
+            if (canExact && !isInterruptible) {
                 AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(atMs, showPi);
                 am.setAlarmClock(info, firePi);
+            } else if (canExact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, firePi);
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, firePi);
             }
@@ -143,6 +159,7 @@ public final class AdhanAlarmScheduler {
         String title,
         String body,
         String voice,
+        String mode,
         int baseFlag
     ) {
         Intent intent = new Intent(context, AdhanAlarmReceiver.class);
@@ -150,6 +167,7 @@ public final class AdhanAlarmScheduler {
         intent.putExtra(AdhanAlarmService.EXTRA_TITLE, title);
         intent.putExtra(AdhanAlarmService.EXTRA_BODY, body);
         intent.putExtra(AdhanAlarmService.EXTRA_VOICE, voice);
+        intent.putExtra(AdhanAlarmService.EXTRA_MODE, mode);
         intent.putExtra(AdhanAlarmService.EXTRA_NOTIFICATION_ID, id);
         return PendingIntent.getBroadcast(
             context,

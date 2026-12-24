@@ -22,9 +22,9 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 /**
- * Plays the Adhan on Android's dedicated Alarm audio stream (USAGE_ALARM) with
- * exclusive audio focus and a partial wake lock so incoming notifications cannot
- * duck or interrupt prayer calls and playback stays clearly audible.
+ * Plays the Adhan in either full uninterruptible mode (USAGE_ALARM, exclusive audio focus,
+ * ongoing notification) or interruptible mode (USAGE_NOTIFICATION, yields to calls or other
+ * audio, respects Silent/Vibrate, and stops when swiped away).
  */
 public class AdhanAlarmService extends Service {
     public static final String ACTION_START = "com.muslim.companion.action.START_ADHAN";
@@ -32,9 +32,14 @@ public class AdhanAlarmService extends Service {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_BODY = "body";
     public static final String EXTRA_VOICE = "voice";
+    public static final String EXTRA_MODE = "mode";
     public static final String EXTRA_NOTIFICATION_ID = "notification_id";
 
-    private static final String CHANNEL_ID = "noor_adhan_alarm_ctrl_v1";
+    public static final String MODE_INTERRUPTIBLE = "interruptible";
+    public static final String MODE_UNINTERRUPTIBLE = "uninterruptible";
+
+    private static final String CHANNEL_ALARM_ID = "noor_adhan_alarm_ctrl_v1";
+    private static final String CHANNEL_INTERRUPTIBLE_ID = "noor_adhan_interruptible_ctrl_v1";
     private static final int FOREGROUND_ID = 90020;
     private static final long MAX_PLAY_MS = 5 * 60 * 1000L; // 5-minute safety cap
 
@@ -42,64 +47,110 @@ public class AdhanAlarmService extends Service {
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private PowerManager.WakeLock wakeLock;
+    private boolean isInterruptibleMode = false;
     private final Handler safetyHandler = new Handler(Looper.getMainLooper());
-    private final Runnable safetyStop = this::stopAndRelease;
+    private final Runnable safetyStop = () -> stopAndRelease(true);
 
     private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
-        // Keep playing through short notification ducks; stop only on permanent loss (e.g. phone call takeover).
+        if (isInterruptibleMode) {
+            // Interruptible mode yields right away to calls, media, or incoming notification audio.
+            if (
+                focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+            ) {
+                stopAndRelease(false);
+            }
+            return;
+        }
+        // Full mode keeps playing through short notification ducks; stops only on permanent loss (e.g. phone call).
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-            stopAndRelease();
+            stopAndRelease(false);
         }
     };
+
+    public static String normalizeMode(@Nullable String raw) {
+        return MODE_INTERRUPTIBLE.equals(raw) ? MODE_INTERRUPTIBLE : MODE_UNINTERRUPTIBLE;
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
-            stopAndRelease();
+            stopAndRelease(true);
             return START_NOT_STICKY;
         }
 
         String title = intent.getStringExtra(EXTRA_TITLE);
         String body = intent.getStringExtra(EXTRA_BODY);
         String voice = intent.getStringExtra(EXTRA_VOICE);
+        String mode = normalizeMode(intent.getStringExtra(EXTRA_MODE));
+        isInterruptibleMode = MODE_INTERRUPTIBLE.equals(mode);
         if (title == null || title.trim().isEmpty()) {
             title = "Time for Prayer";
         }
         if (body == null || body.trim().isEmpty()) {
-            body = "Tap Stop Adhan to silence.";
+            body = isInterruptibleMode
+                ? "Swipe away or tap Stop Adhan to silence."
+                : "Tap Stop Adhan to silence.";
         }
 
-        ensureChannel();
-        startForegroundCompat(buildNotification(title, body));
+        ensureChannels();
+        startForegroundCompat(buildNotification(title, body, isInterruptibleMode));
+
+        if (isInterruptibleMode) {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
+                // Respect Silent/Vibrate mode cleanly while keeping the prayer notification visible.
+                stopAndRelease(false);
+                return START_NOT_STICKY;
+            }
+        }
+
         acquireWakeLock();
-        startPlayback(voice);
+        startPlayback(voice, isInterruptibleMode);
 
         safetyHandler.removeCallbacks(safetyStop);
         safetyHandler.postDelayed(safetyStop, MAX_PLAY_MS);
         return START_NOT_STICKY;
     }
 
-    private void ensureChannel() {
+    private void ensureChannels() {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return;
 
-        // Audio comes from MediaPlayer on USAGE_ALARM, so keep the notification channel silent.
-        NotificationChannel channel = new NotificationChannel(
-            CHANNEL_ID,
-            "Active Adhan Alarm",
-            NotificationManager.IMPORTANCE_HIGH
-        );
-        channel.setDescription("High-priority alert with Stop button while the Adhan is playing.");
-        channel.setSound(null, null);
-        channel.enableVibration(true);
-        channel.enableLights(true);
-        channel.setLightColor(0xFF10B981);
-        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        manager.createNotificationChannel(channel);
+        // Audio comes from MediaPlayer, so keep both control channels silent.
+        if (manager.getNotificationChannel(CHANNEL_ALARM_ID) == null) {
+            NotificationChannel alarmChannel = new NotificationChannel(
+                CHANNEL_ALARM_ID,
+                "Active Adhan Alarm",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            alarmChannel.setDescription("High-priority alert with Stop button while Full Adhan is playing.");
+            alarmChannel.setSound(null, null);
+            alarmChannel.enableVibration(true);
+            alarmChannel.enableLights(true);
+            alarmChannel.setLightColor(0xFF10B981);
+            alarmChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            manager.createNotificationChannel(alarmChannel);
+        }
+
+        if (manager.getNotificationChannel(CHANNEL_INTERRUPTIBLE_ID) == null) {
+            NotificationChannel softChannel = new NotificationChannel(
+                CHANNEL_INTERRUPTIBLE_ID,
+                "Interruptible Adhan Alert",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            softChannel.setDescription("Swipe-dismissible alert while Interruptible Adhan is playing.");
+            softChannel.setSound(null, null);
+            softChannel.enableVibration(true);
+            softChannel.enableLights(true);
+            softChannel.setLightColor(0xFF10B981);
+            softChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            manager.createNotificationChannel(softChannel);
+        }
     }
 
-    private Notification buildNotification(String title, String body) {
+    private Notification buildNotification(String title, String body, boolean interruptible) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -110,17 +161,20 @@ public class AdhanAlarmService extends Service {
         stopIntent.setAction(ACTION_STOP);
         PendingIntent stopPendingIntent = PendingIntent.getService(this, 102, stopIntent, piFlags);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        return new NotificationCompat.Builder(
+                this,
+                interruptible ? CHANNEL_INTERRUPTIBLE_ID : CHANNEL_ALARM_ID
+            )
             .setSmallIcon(R.drawable.ic_stat_name)
             .setColor(0xFF10B981)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(interruptible ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_MAX)
+            .setCategory(interruptible ? NotificationCompat.CATEGORY_EVENT : NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setAutoCancel(false)
+            .setOngoing(!interruptible)
+            .setAutoCancel(interruptible)
             .setSilent(true)
             .setContentIntent(contentIntent)
             .setDeleteIntent(stopPendingIntent)
@@ -136,26 +190,34 @@ public class AdhanAlarmService extends Service {
         return R.raw.athan_makkah;
     }
 
-    private void startPlayback(String voice) {
+    private void startPlayback(String voice, boolean interruptible) {
         releasePlayer();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
 
         AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .setUsage(interruptible ? AudioAttributes.USAGE_NOTIFICATION : AudioAttributes.USAGE_ALARM)
+            .setContentType(interruptible ? AudioAttributes.CONTENT_TYPE_SONIFICATION : AudioAttributes.CONTENT_TYPE_MUSIC)
             .build();
 
         if (audioManager != null) {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            int focusGain = interruptible
+                ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                : AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
+            focusRequest = new AudioFocusRequest.Builder(focusGain)
                 .setAudioAttributes(attrs)
-                .setWillPauseWhenDucked(false)
+                .setWillPauseWhenDucked(interruptible)
                 .setAcceptsDelayedFocusGain(false)
                 .setOnAudioFocusChangeListener(focusListener)
                 .build();
             try {
-                audioManager.requestAudioFocus(focusRequest);
+                int focusResult = audioManager.requestAudioFocus(focusRequest);
+                if (interruptible && focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    // Leave the reminder notification visible without interrupting ongoing audio/calls.
+                    stopAndRelease(false);
+                    return;
+                }
             } catch (Exception ignored) {
-                // Proceed even if OEM denies focus request
+                // Proceed if OEM throws on focus API
             }
         }
 
@@ -163,20 +225,20 @@ public class AdhanAlarmService extends Service {
             int resId = resolveRawResource(voice);
             mediaPlayer = MediaPlayer.create(this, resId, attrs, AudioManager.AUDIO_SESSION_ID_GENERATE);
             if (mediaPlayer == null) {
-                stopAndRelease();
+                stopAndRelease(false);
                 return;
             }
             mediaPlayer.setVolume(1.0f, 1.0f);
             mediaPlayer.setLooping(false);
             mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mediaPlayer.setOnCompletionListener(mp -> stopAndRelease());
+            mediaPlayer.setOnCompletionListener(mp -> stopAndRelease(true));
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                stopAndRelease();
+                stopAndRelease(false);
                 return true;
             });
             mediaPlayer.start();
         } catch (Exception e) {
-            stopAndRelease();
+            stopAndRelease(false);
         }
     }
 
@@ -225,7 +287,7 @@ public class AdhanAlarmService extends Service {
         }
     }
 
-    private void stopAndRelease() {
+    private void stopAndRelease(boolean removeNotification) {
         safetyHandler.removeCallbacks(safetyStop);
         releasePlayer();
         try {
@@ -234,7 +296,7 @@ public class AdhanAlarmService extends Service {
             }
         } catch (Exception ignored) {}
         try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopForeground(removeNotification ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
         } catch (Exception ignored) {}
         stopSelf();
     }

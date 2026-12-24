@@ -19,7 +19,9 @@ import {
 import {
   NotificationSettings,
   DEFAULT_NOTIFICATION_SETTINGS,
+  normalizeAdhanMode,
   schedulePrayerNotifications,
+  stopWebAthanAudio,
 } from "@/utils/notifications";
 import {
   getLanguageDirection,
@@ -219,9 +221,11 @@ export default function Home() {
       }
       const savedNotif = localStorage.getItem("noor_notification_settings");
       if (savedNotif) {
+        const parsed = JSON.parse(savedNotif) as Partial<NotificationSettings>;
         setNotificationSettings({
           ...DEFAULT_NOTIFICATION_SETTINGS,
-          ...JSON.parse(savedNotif),
+          ...parsed,
+          adhanMode: normalizeAdhanMode(parsed.adhanMode),
         });
       }
 
@@ -355,6 +359,9 @@ export default function Home() {
   const handleToggleAudio = () => {
     const next = !isAudioEnabled;
     setIsAudioEnabled(next);
+    if (!next) {
+      stopWebAthanAudio();
+    }
     if (typeof window !== "undefined") {
       localStorage.setItem("noor_audio_enabled", String(next));
     }

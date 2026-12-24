@@ -1,6 +1,51 @@
-import type { AthanVoiceId } from "@/types";
+import type { AdhanAlertMode, AthanVoiceId } from "@/types";
 
 export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
+
+export interface AdhanModeOption {
+  id: AdhanAlertMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const ADHAN_ALERT_MODES: AdhanModeOption[] = [
+  {
+    id: "notification",
+    label: "1. Notification Only",
+    shortLabel: "Notification",
+    description: "Standard banner and default alert tone with no Adhan audio.",
+  },
+  {
+    id: "interruptible",
+    label: "2. Interruptible Adhan",
+    shortLabel: "Interruptible",
+    description:
+      "Plays the Adhan on Notification volume, obeys Silent or Vibrate, yields to calls or other audio, and stops if swiped away.",
+  },
+  {
+    id: "uninterruptible",
+    label: "3. Full Uninterruptible",
+    shortLabel: "Full Alarm",
+    description:
+      "Plays loudly on Alarm volume and ignores notification chimes. Stops on Stop Adhan, the 5-minute cap, or a phone call.",
+  },
+];
+
+export function normalizeAdhanMode(mode: unknown): AdhanAlertMode {
+  if (mode === "notification" || mode === "interruptible" || mode === "uninterruptible") {
+    return mode;
+  }
+  return "uninterruptible";
+}
+
+export function getEffectiveAdhanMode(
+  mode: unknown,
+  isAudioEnabled: boolean = true
+): AdhanAlertMode {
+  if (!isAudioEnabled) return "notification";
+  return normalizeAdhanMode(mode);
+}
 
 export interface AthanVoiceOption {
   id: AthanVoiceId;

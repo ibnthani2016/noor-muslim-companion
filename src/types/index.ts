@@ -256,6 +256,7 @@ export interface QuranJumpRequest {
 
 // Phase 7: Muezzin Athan Voices, Sunnah Prayers, Custom Tasbih & Home Masjid Iqamah
 export type AthanVoiceId = "makkah" | "madinah" | "aqsa" | "chime";
+export type AdhanAlertMode = "notification" | "interruptible" | "uninterruptible";
 
 export interface DailySunnahRecord {
   duha: boolean;

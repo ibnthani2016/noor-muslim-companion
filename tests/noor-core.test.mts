@@ -84,7 +84,13 @@ import {
 } from "@/utils/qibla";
 import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
-import { ATHAN_VOICES, DEDICATED_FAJR_ATHAN } from "@/utils/athanAudio";
+import {
+  ADHAN_ALERT_MODES,
+  ATHAN_VOICES,
+  DEDICATED_FAJR_ATHAN,
+  getEffectiveAdhanMode,
+  normalizeAdhanMode,
+} from "@/utils/athanAudio";
 import {
   findNearestOfflineCity,
   parseCoordinateInput,
@@ -1169,5 +1175,49 @@ describe("Quran Sleep Timer helpers", () => {
     assert.equal(computeFadeVolume(3_000, 6_000), 0.5);
     assert.equal(computeFadeVolume(100, 6_000), 0.05);
     assert.equal(computeFadeVolume(0, 6_000), 0);
+  });
+});
+
+describe("Adhan Alert Modes", () => {
+  it("exposes notification, interruptible, and uninterruptible options in order with safe fallbacks", () => {
+    assert.deepEqual(
+      ADHAN_ALERT_MODES.map((m) => m.id),
+      ["notification", "interruptible", "uninterruptible"]
+    );
+    assert.equal(normalizeAdhanMode("notification"), "notification");
+    assert.equal(normalizeAdhanMode("interruptible"), "interruptible");
+    assert.equal(normalizeAdhanMode("uninterruptible"), "uninterruptible");
+    assert.equal(normalizeAdhanMode(undefined), "uninterruptible");
+    assert.equal(normalizeAdhanMode("unknown-mode"), "uninterruptible");
+
+    assert.equal(getEffectiveAdhanMode("uninterruptible", true), "uninterruptible");
+    assert.equal(getEffectiveAdhanMode("interruptible", true), "interruptible");
+    assert.equal(getEffectiveAdhanMode("notification", true), "notification");
+    assert.equal(getEffectiveAdhanMode("uninterruptible", false), "notification");
+    assert.equal(getEffectiveAdhanMode("interruptible", false), "notification");
+  });
+
+  it("wires interruptible and full uninterruptible modes into Android AdhanAlarmService", () => {
+    const serviceSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanAlarmService.java"
+      ),
+      "utf8"
+    );
+    assert.ok(serviceSrc.includes("AudioAttributes.USAGE_NOTIFICATION"));
+    assert.ok(serviceSrc.includes("AudioAttributes.USAGE_ALARM"));
+    assert.ok(serviceSrc.includes("AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK"));
+    assert.ok(serviceSrc.includes("AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE"));
+    assert.ok(serviceSrc.includes("RINGER_MODE_NORMAL"));
+    assert.ok(serviceSrc.includes("STOP_FOREGROUND_DETACH"));
   });
 });

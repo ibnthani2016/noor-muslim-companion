@@ -47,6 +47,7 @@ public class NoorAdhanPlugin extends Plugin {
         String voice = call.getString("voice", "makkah");
         String title = call.getString("title", "Test Adhan");
         String body = call.getString("body", "Testing Adhan on Alarm volume.");
+        String mode = AdhanAlarmService.normalizeMode(call.getString("mode", AdhanAlarmService.MODE_UNINTERRUPTIBLE));
         int delaySeconds = call.getInt("delaySeconds", 10);
 
         if (delaySeconds <= 0) {
@@ -55,6 +56,7 @@ public class NoorAdhanPlugin extends Plugin {
             svc.putExtra(AdhanAlarmService.EXTRA_TITLE, title);
             svc.putExtra(AdhanAlarmService.EXTRA_BODY, body);
             svc.putExtra(AdhanAlarmService.EXTRA_VOICE, voice);
+            svc.putExtra(AdhanAlarmService.EXTRA_MODE, mode);
             ContextCompat.startForegroundService(context, svc);
             call.resolve(buildVolumeResult(context, true));
             return;
@@ -67,7 +69,8 @@ public class NoorAdhanPlugin extends Plugin {
             atMs,
             title,
             body,
-            voice
+            voice,
+            mode
         );
         call.resolve(buildVolumeResult(context, ok));
     }

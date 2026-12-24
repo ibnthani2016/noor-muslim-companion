@@ -24,6 +24,7 @@ public class AdhanAlarmReceiver extends BroadcastReceiver {
             svc.putExtra(AdhanAlarmService.EXTRA_TITLE, intent.getStringExtra(AdhanAlarmService.EXTRA_TITLE));
             svc.putExtra(AdhanAlarmService.EXTRA_BODY, intent.getStringExtra(AdhanAlarmService.EXTRA_BODY));
             svc.putExtra(AdhanAlarmService.EXTRA_VOICE, intent.getStringExtra(AdhanAlarmService.EXTRA_VOICE));
+            svc.putExtra(AdhanAlarmService.EXTRA_MODE, intent.getStringExtra(AdhanAlarmService.EXTRA_MODE));
             svc.putExtra(
                 AdhanAlarmService.EXTRA_NOTIFICATION_ID,
                 intent.getIntExtra(AdhanAlarmService.EXTRA_NOTIFICATION_ID, 70001)

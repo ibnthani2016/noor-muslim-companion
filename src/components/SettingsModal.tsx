@@ -9,13 +9,16 @@ import {
   HighLatitudeRuleKey,
   AppTheme,
   ThemeScheduleMode,
+  AdhanAlertMode,
   AthanVoiceId,
 } from "@/types";
 import {
+  ADHAN_ALERT_MODES,
   ATHAN_VOICES,
   cacheAthanVoice,
   DEDICATED_FAJR_ATHAN,
   getAthanVoiceMeta,
+  normalizeAdhanMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
 import {
@@ -365,6 +368,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateNotifications(updated);
   };
 
+  const selectedAdhanMode: AdhanAlertMode = normalizeAdhanMode(
+    notificationSettings.adhanMode
+  );
+
+  const handleSelectAdhanMode = (mode: AdhanAlertMode) => {
+    onUpdateNotifications({ ...notificationSettings, adhanMode: mode });
+    const meta = ADHAN_ALERT_MODES.find((m) => m.id === mode) || ADHAN_ALERT_MODES[2];
+    showToast(`Prayer alert mode set to ${meta.shortLabel}.`, "success");
+  };
+
   const handleSelectAthanVoice = async (voiceId: AthanVoiceId) => {
     onUpdateNotifications({ ...notificationSettings, athanVoice: voiceId });
     const meta = getAthanVoiceMeta(voiceId);
@@ -418,23 +431,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const ok = await scheduleTestAthanNotification(
           notificationSettings.athanVoice || "makkah",
           location.city,
-          10
+          10,
+          selectedAdhanMode
         );
         if (ok) {
-          const vol = await getAndroidAlarmVolumeStatus();
-          if (vol && vol.alarmPercent < 80) {
+          if (selectedAdhanMode === "notification") {
             showToast(
-              `Test Athan scheduled in 10s on Alarm volume (${vol.alarmPercent}%). Raise your phone's Alarm slider for maximum loudness.`,
-              "info"
-            );
-          } else {
-            showToast(
-              "Test Athan scheduled in 10s on Alarm volume. Lock your screen to test.",
+              "Test prayer notification scheduled in 10s (no Adhan audio).",
               "success"
             );
+          } else if (selectedAdhanMode === "interruptible") {
+            showToast(
+              "Test interruptible Adhan scheduled in 10s on Notification volume. Swipe away or tap Stop Adhan to silence.",
+              "success"
+            );
+          } else {
+            const vol = await getAndroidAlarmVolumeStatus();
+            if (vol && vol.alarmPercent < 80) {
+              showToast(
+                `Test Athan scheduled in 10s on Alarm volume (${vol.alarmPercent}%). Raise your phone's Alarm slider for maximum loudness.`,
+                "info"
+              );
+            } else {
+              showToast(
+                "Test Athan scheduled in 10s on Alarm volume. Lock your screen to test.",
+                "success"
+              );
+            }
           }
         } else {
-          showToast("Could not schedule test Athan. Check app notification settings.", "error");
+          showToast("Could not schedule test alert. Check app notification settings.", "error");
         }
       } else {
         showToast("Notification permissions enabled.", "success");
@@ -1381,7 +1407,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <h4 className="font-bold text-sm text-white">Prayer & Adhkar Reminders</h4>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {isNativeNotificationPlatform()
-                        ? "Uses exact wake-up alarms with your chosen Muezzin voice."
+                        ? selectedAdhanMode === "notification"
+                          ? "Sends prayer-time notifications without Adhan audio."
+                          : selectedAdhanMode === "interruptible"
+                          ? "Plays Adhan on Notification volume and yields to calls or other audio."
+                          : "Uses exact wake-up alarms on Alarm volume with your chosen Muezzin voice."
                         : notifPermission === "granted"
                         ? "Browser alerts are enabled for open tabs."
                         : notifPermission === "denied"
@@ -1394,7 +1424,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow shrink-0 active:scale-95 transition"
                   >
                     {isNativeNotificationPlatform()
-                      ? "Test Athan (10s)"
+                      ? selectedAdhanMode === "notification"
+                        ? "Test Notification (10s)"
+                        : "Test Athan (10s)"
                       : notifPermission === "granted"
                       ? "Test Alert"
                       : "Allow Alerts"}
@@ -1423,6 +1455,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={() => toggleNotificationItem("enabled")}
                   className="w-5 h-5 accent-emerald-500 cursor-pointer"
                 />
+              </div>
+
+              {/* Prayer Alert Mode: Notification Only / Interruptible / Full Uninterruptible */}
+              <div className={`space-y-2 transition-opacity ${notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-200">Prayer Alert Mode</h4>
+                  <span className="text-[10px] text-emerald-300 font-semibold">
+                    {ADHAN_ALERT_MODES.find((m) => m.id === selectedAdhanMode)?.shortLabel}
+                  </span>
+                </div>
+                <div className="space-y-2 text-xs" role="radiogroup" aria-label="Prayer Alert Mode">
+                  {ADHAN_ALERT_MODES.map((mode) => {
+                    const isSelected = selectedAdhanMode === mode.id;
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        key={mode.id}
+                        disabled={!notificationSettings.enabled}
+                        onClick={() => handleSelectAdhanMode(mode.id)}
+                        className={`w-full p-3 rounded-xl border text-left transition active:scale-[0.99] flex items-start justify-between gap-3 ${
+                          isSelected
+                            ? "bg-emerald-950/50 border-emerald-500 text-emerald-100"
+                            : "bg-slate-950/50 border-slate-800 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-bold text-white flex items-center gap-1.5">
+                            <span>{mode.label}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </div>
+                          <p className="text-[11px] text-slate-300/90 leading-snug">
+                            {mode.description}
+                          </p>
+                        </div>
+                        <span
+                          className={`mt-1 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                            isSelected ? "border-emerald-400" : "border-slate-600"
+                          }`}
+                        >
+                          {isSelected && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  On iPhone, Apple caps local prayer sounds at 30 seconds and obeys the Silent switch.
+                </p>
               </div>
 
               {/* Pre-Prayer Reminder Lead Time */}
@@ -1456,8 +1538,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Selectable Muezzin Athan Voice (Offline Cached) */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-200">Muezzin Athan Voice</h4>
+              <div className={`space-y-2 transition-opacity ${selectedAdhanMode === "notification" ? "opacity-65" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-200">Muezzin Athan Voice</h4>
+                  {selectedAdhanMode === "notification" && (
+                    <span className="text-[10px] text-amber-300">
+                      Preview only in Notification Only mode
+                    </span>
+                  )}
+                </div>
                 <div className="space-y-2 text-xs">
                   {ATHAN_VOICES.map((voice) => {
                     const isSelected = (notificationSettings.athanVoice || "makkah") === voice.id;
@@ -1546,21 +1635,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     >
                       {previewingVoice === "fajr" ? "Stop Preview" : "Preview Fajr"}
                     </button>
-                    {isNativeNotificationPlatform() && (
+                    {isNativeNotificationPlatform() && selectedAdhanMode !== "notification" && (
                       <button
                         type="button"
                         onClick={async () => {
-                          const ok = await scheduleTestAthanNotification("fajr", location.city, 10);
+                          const ok = await scheduleTestAthanNotification(
+                            "fajr",
+                            location.city,
+                            10,
+                            selectedAdhanMode
+                          );
                           showToast(
                             ok
-                              ? "Test Fajr Adhan scheduled in 10s on Alarm volume."
+                              ? selectedAdhanMode === "interruptible"
+                                ? "Test interruptible Fajr Adhan scheduled in 10s on Notification volume."
+                                : "Test Fajr Adhan scheduled in 10s on Alarm volume."
                               : "Could not schedule test Fajr Adhan.",
                             ok ? "success" : "error"
                           );
                         }}
                         className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-800 border-emerald-500/40 text-emerald-200 hover:text-white transition"
                       >
-                        Test Fajr Alarm (10s)
+                        {selectedAdhanMode === "interruptible"
+                          ? "Test Fajr Adhan (10s)"
+                          : "Test Fajr Alarm (10s)"}
                       </button>
                     )}
                   </div>
