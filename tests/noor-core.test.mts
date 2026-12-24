@@ -2026,5 +2026,20 @@ describe("Production Release Signing & In-App Update Checker ([DEC-062])", () =>
     assert.equal(androidGitignore.includes("#*.jks"), false);
     assert.ok(buildGradle.includes(".noor-keys/keystore.properties"));
     assert.ok(buildGradle.includes('versionName "1.1.0"'));
+
+    // Verify in-app App Guide (?) explainers and ROADMAP.md plan coverage
+    const widgetGuide = filterGuideSections(APP_GUIDE_SECTIONS, "Home Screen Prayer Widget");
+    assert.ok(widgetGuide.some((sec) => sec.subsections.some((sub) => sub.id === "home-screen-widget")));
+    const suhoorGuide = filterGuideSections(APP_GUIDE_SECTIONS, "STOP SUHOOR ALARM");
+    assert.ok(suhoorGuide.some((sec) => sec.subsections.some((sub) => sub.id === "suhoor-sunnah-alarms")));
+    const updateGuide = filterGuideSections(APP_GUIDE_SECTIONS, "Check for Update");
+    assert.ok(updateGuide.some((sec) => sec.subsections.some((sub) => sub.id === "settings-updates")));
+
+    const roadmapMd = fs.readFileSync(path.join(process.cwd(), "ROADMAP.md"), "utf8");
+    assert.ok(roadmapMd.includes("Automatic Mosque Silence Window"));
+    assert.ok(roadmapMd.includes("Hausa & Yoruba"));
+    assert.ok(roadmapMd.includes("Friday (Jumu'ah) Sunnah Companion Card"));
+    assert.ok(roadmapMd.includes("40 Hadith Nawawi"));
+    assert.ok(roadmapMd.includes("99 Names of Allah"));
   });
 });

@@ -99,8 +99,12 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       {
         id: "home-screen-widget",
         title: "Android Home Screen Prayer Widget",
-        summary: "Offline 4x2 resizable Android home-screen widget displaying today's 5 prayer times, live Next Salah countdown, Hijri date, and a 1-tap Adhan Mute toggle.",
-        howToUse: "On Android, tap Home Widget on the Prayer Times screen (or Add Widget in Settings -> Notifications), or long-press your phone's Home Screen -> Widgets -> Noor Prayer Times.",
+        summary:
+          "Offline 4x2 resizable Android home-screen card displaying your active city, today's Hijri date, all 5 daily Salah times with the upcoming prayer highlighted, a live second-by-second countdown, and a 1-tap Adhan On / Muted pill.",
+        howToUse:
+          "On Android, tap Home Widget on the Prayer Times screen (or Add Widget under Settings -> Notifications) and confirm the system prompt. You can also long-press any empty space on your phone's Home Screen, tap Widgets, and drag Noor Prayer Times onto your screen. Long-press the placed widget anytime to resize it horizontally or vertically. Tap Adhan On / Muted on the widget to silence or restore Adhan calls immediately without opening Noor, or tap anywhere else on the card to open Noor.",
+        note:
+          "Noor pre-syncs 7 full days of your exact calculation method, Madhab, local mosque minute offsets, and Hijri moon-sighting adjustments into the widget, and uses Android's built-in launcher timer for zero background battery drain.",
       },
     ],
   },
@@ -259,10 +263,21 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "fasting-qaza",
-        title: "Fasting, Qaza, Pre-Fajr Suhoor & Sunnah Alarms",
-        summary: "Tags daily fasts as Ramadan, Sunnah (Mon/Thu, White Days), Shawwal, or Qaza make-up fasts, with optional Pre-Fajr Suhoor wake-up alarms (20m to 60m before Fajr with a full-screen Stop Suhoor button) and night-before Sunnah fasting reminders.",
-        howToUse: "Set your Qaza target, tap a date tag when you fast, and toggle Pre-Fajr Suhoor Alarm or Night-Before Sunnah Reminders right inside the Fasting card or Settings -> Notifications.",
-        note: "Noor automatically skips voluntary Sunnah fasting alarms on Eid al-Fitr (1 Shawwal), Eid al-Adha (10 Dhul-Hijjah), and the Days of Tashreeq (11 to 13 Dhul-Hijjah).",
+        title: "Fasting & Qaza Tracker",
+        summary:
+          "Tags daily fasts as Ramadan, Sunnah (Mon/Thu, White Days), Shawwal, or Qaza make-up fasts with short personal notes and live Imsak (-10m) and Iftar countdowns.",
+        howToUse:
+          "Set your Qaza owed target, tap a date tag when you fast, and watch remaining make-up days update automatically.",
+      },
+      {
+        id: "suhoor-sunnah-alarms",
+        title: "Pre-Fajr Suhoor Wake-Up & Sunnah Fasting Alarms",
+        summary:
+          "Wakes you before Fajr (20m, 30m, 45m, or 60m lead time) with a gentle wake-up chime loop and a full-screen red STOP SUHOOR ALARM button, plus optional evening reminders (35m after Maghrib) on the night before Mondays, Thursdays, White Days (13th, 14th, 15th Hijri), Arafah (9 Dhul-Hijjah), and Ashura (9 & 10 Muharram).",
+        howToUse:
+          "Toggle Pre-Fajr Suhoor Alarm or Sunnah Fasting Night-Before Reminders directly inside the Fasting card (or under Settings -> Notifications). Choose Fasting Days Only (rings automatically on Ramadan days, enabled Sunnah fast days, and any date you pre-tagged in Fasting Tracker) or Every Morning (daily pre-Fajr Suhoor / Tahajjud wake-up), pick Wake-Up Alarm + Stop Button or Silent Notification Only, and tap Test Suhoor (10s) to preview.",
+        note:
+          "Suhoor uses a distinct gentle chime loop so a sleepy person never confuses an early Suhoor wake-up with Fajr entry. Noor also enforces Sunni fiqh rules by automatically skipping voluntary fasting alarms on Eid al-Fitr (1 Shawwal), Eid al-Adha (10 Dhul-Hijjah), and the Days of Tashreeq (11, 12, and 13 Dhul-Hijjah).",
       },
       {
         id: "date-converter",
@@ -416,16 +431,31 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "settings-notifications",
-        title: "3-Mode Prayer Alerts, Morning & Evening Adhkar Read-Aloud & Stop Controls",
-        summary: "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, full-screen Stop Adhan screen). Includes 3 open-license Adhan voices, gentle chime, dedicated Malmö Mosque Fajr Adhan, and optional Morning and Evening Adhkar Read-Aloud (30m after Sunrise and 30m after Asr) with one-tap Stop buttons.",
-        howToUse: "Set your prayer alert mode, choose whether Morning and Evening Adhkar are Not Read Aloud (silent reminder) or Read Aloud with a Stop button, and run the 10-second Test buttons to preview.",
-        note: "On Android phones like Infinix, Tecno, Xiaomi, and Samsung, set Noor's Battery setting to Unrestricted. You can silence an active Adhan or Morning/Evening Adhkar call from the lockscreen Stop button, heads-up banner, in-app red Stop bar, or either Volume key.",
+        title: "3-Mode Prayer Alerts, Suhoor Wake-Up, Morning & Evening Adhkar Read-Aloud & Stop Controls",
+        summary:
+          "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, full-screen Stop Adhan screen). Includes 3 open-license Adhan voices, gentle chime, dedicated Malmö Mosque Fajr Adhan, optional Morning and Evening Adhkar Read-Aloud (30m after Sunrise and 30m after Asr) with 4 alternate spoken voices, Pre-Fajr Suhoor wake-up alarms, Night-Before Sunnah fasting reminders, and Android Home Screen Widget pinning.",
+        howToUse:
+          "Set your prayer alert mode, choose whether Morning and Evening Adhkar are Not Read Aloud or Read Aloud, configure optional Suhoor and Sunnah fasting alarms, and run the 10-second Test buttons to preview.",
+        note:
+          "On Android phones like Infinix, Tecno, Xiaomi, and Samsung, set Noor's Battery setting to Unrestricted. You can silence any active Adhan, Suhoor alarm, or Morning/Evening Adhkar call from the lockscreen Stop button, heads-up banner, in-app red Stop bar, Home Screen Widget Mute pill, or either Volume key.",
       },
       {
         id: "settings-backup",
-        title: "Data, Portable JSON Backup & In-App Update Checker",
-        summary: "Exports and restores all your Noor settings, bookmarks, private notes, fasting logs, Zakat history, and saved library locally, plus checks GitHub Releases for newer signed Android APK updates.",
-        howToUse: "Export a backup file before switching phones, and tap Check for Update under Settings -> Data & Backup anytime to download the newest signed APK or copy the share link for family and friends.",
+        title: "Data & Portable JSON Backup",
+        summary:
+          "Exports and restores all your Noor settings, bookmarks, private notes, Salah streaks, fasting logs, Zakat history, and saved scholar library locally with no cloud account required.",
+        howToUse:
+          "Open Settings -> Data & Backup and tap Download Backup (.json) or Share Backup to Cloud before switching phones, then tap Import on your new device.",
+      },
+      {
+        id: "settings-updates",
+        title: "In-App Update Checker & Sharing Signed Release APKs",
+        summary:
+          "Checks Noor's official GitHub Releases page for newer signed Android APK versions (v1.1.0+) and gives you a 1-tap share link for family and friends.",
+        howToUse:
+          "Open Settings -> Data & Backup and tap Check for Update under Noor Companion Updates. When a newer release is published, tap Download Update APK to install it directly on top of your existing app, or tap Copy APK Link anytime to share Noor on WhatsApp or Telegram.",
+        note:
+          "If another phone previously installed an older v1.0.0-debug preview APK, export a JSON backup once, uninstall the old debug preview, install the signed v1.1.0+ Release APK, and import the backup. Every future v1.1.0+ release upgrades directly in place without uninstalling.",
       },
     ],
   },

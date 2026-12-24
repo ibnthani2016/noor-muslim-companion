@@ -1280,3 +1280,15 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
 - **Consequences & Trade-offs:**
   - **Positive:** Private signing keys never touch the git working tree; every future `v1.1.0+` release APK upgrades cleanly in place; family and friends can check and download updates in 1 tap.
   - **Negative / Risks:** Devices that previously installed a `debug`-signed preview APK must export a JSON backup and uninstall the old debug APK once when switching to the `release`-signed APK track (whereas developers using `adb install -r` on `app-debug.apk` continue upgrading debug builds in place).
+
+---
+
+### [DEC-063] Deferred v1.2.0 & v1.3.0 Feature Roadmap (`ROADMAP.md`) (2026-12-24)
+- **Status:** Accepted
+- **Tags:** #roadmap #planning #architecture
+- **Context:** After shipping `#1` (Android Home Screen Prayer Widget), `#2` (Pre-Fajr Suhoor & Sunnah Fasting Alarms), and `#8` (Production Release APK + In-App Update Checker) in `v1.1.0`, the remaining five recommended features (`#3` Mosque Auto-Silence DND, `#4` Hausa & Yoruba Offline Quran Translation Packs, `#5` Offline 40 Hadith Nawawi & Riyad as-Salihin Reader, `#6` 99 Names of Allah Deck & Quiz, and `#7` Friday Jumu'ah Sunnah Companion Card) plus the iOS physical build pass were deferred for future updates.
+- **Decision:**
+  - Persist the complete technical scope, target files, and Sunni fiqh guardrails for all deferred features in [`ROADMAP.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/ROADMAP.md) and link it from [`SESSION_STATE.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/SESSION_STATE.md), organized into two clean update waves (`v1.2.0` and `v1.3.0`).
+- **Consequences & Trade-offs:**
+  - **Positive:** Keeps `v1.1.0` stable and verified today while preserving exact architectural blueprints in version control so any future session can resume without re-scoping.
+  - **Negative / Risks:** Roadmap items remain planned documentation until explicitly scheduled for implementation.
