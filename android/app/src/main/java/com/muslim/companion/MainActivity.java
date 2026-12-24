@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NoorMediaPlugin.class);
         registerPlugin(NoorAdhanPlugin.class);
+        registerPlugin(NoorFocusGuardPlugin.class);
         super.onCreate(savedInstanceState);
         applyWebViewDisplayPrefs();
     }

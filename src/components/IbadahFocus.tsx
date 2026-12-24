@@ -20,6 +20,16 @@ import {
   saveFocusConfig,
   verifyFocusPin,
 } from "@/utils/focusLock";
+import {
+  FocusGuardStatus,
+  getFocusGuardStatus,
+  isAndroidFocusGuardSupported,
+  openOverlaySettings,
+  openUsageAccessSettings,
+  resolveBlockedPackages,
+  startAndroidFocusGuard,
+  stopAndroidFocusGuard,
+} from "@/utils/focusGuard";
 import { showToast } from "@/components/ToastHost";
 import {
   ShieldCheck,
@@ -72,7 +82,8 @@ const FOCUS_REMINDERS = [
   },
 ];
 
-type PinModalMode = "enable" | "disable" | "change" | "exit-session" | null;
+const FOCUS_GUARD_AUTO_KEY = "noor_focus_guard_auto_v1";
+type PinModalMode = "enable" | "disable" | "change" | "exit-session" | "stop-guard" | null;
 
 export const IbadahFocus: React.FC<IbadahFocusProps> = ({
   prayers,
@@ -85,6 +96,24 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
   const [isAmbientMuted, setIsAmbientMuted] = useState(false);
   const [customAppInput, setCustomAppInput] = useState("");
   const [nowMs, setNowMs] = useState<number>(0);
+  const [isAndroidNative, setIsAndroidNative] = useState<boolean>(false);
+  const [autoBlockEnabled, setAutoBlockEnabled] = useState<boolean>(true);
+  const [guardStatus, setGuardStatus] = useState<FocusGuardStatus>({
+    supported: false,
+    hasUsageAccess: false,
+    hasOverlayPermission: false,
+    isRunning: false,
+    endAtMs: 0,
+    packageCount: 0,
+  });
+
+  const refreshGuardStatus = useCallback(async () => {
+    const supported = isAndroidFocusGuardSupported();
+    setIsAndroidNative(supported);
+    if (!supported) return;
+    const status = await getFocusGuardStatus();
+    setGuardStatus(status);
+  }, []);
 
   // PIN modal state
   const [pinModalMode, setPinModalMode] = useState<PinModalMode>(null);
@@ -120,11 +149,21 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
         setConfig(loaded);
       }
       setHydrated(true);
+      const savedAuto = localStorage.getItem(FOCUS_GUARD_AUTO_KEY);
+      if (savedAuto !== null) setAutoBlockEnabled(savedAuto === "true");
+      void refreshGuardStatus();
     });
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshGuardStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [refreshGuardStatus]);
 
   const persistConfig = useCallback((updater: (prev: FocusLockConfig) => FocusLockConfig) => {
     setConfig((prev) => {
@@ -266,6 +305,7 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
         const finishedMins = config.activeSession.durationMinutes;
         stopAmbientAudio();
         playGentleChime(true);
+        void stopAndroidFocusGuard().then(() => refreshGuardStatus());
         persistConfig((prev) => ({
           ...prev,
           activeSession: null,
@@ -276,7 +316,7 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [config.activeSession, persistConfig, playGentleChime, stopAmbientAudio]);
+  }, [config.activeSession, persistConfig, playGentleChime, refreshGuardStatus, stopAmbientAudio]);
 
   // Close PIN modal on Escape (except never bypass an active locked focus session!)
   useEffect(() => {
@@ -374,9 +414,21 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
           return;
         }
         stopAmbientAudio();
+        await stopAndroidFocusGuard();
+        await refreshGuardStatus();
         persistConfig((prev) => ({ ...prev, activeSession: null }));
         setPinModalMode(null);
         showToast("Focus session ended.", "info");
+      } else if (pinModalMode === "stop-guard") {
+        const ok = await verifyFocusPin(currentPinInput, config);
+        if (!ok) {
+          setPinError("Incorrect PIN. App guard remains active.");
+          return;
+        }
+        await stopAndroidFocusGuard();
+        await refreshGuardStatus();
+        setPinModalMode(null);
+        showToast("Android App Blocking Guard stopped.", "info");
       }
     } finally {
       setIsVerifyingPin(false);
@@ -396,6 +448,27 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
         ambientMode,
       },
     }));
+    if (isAndroidNative && autoBlockEnabled) {
+      void startAndroidFocusGuard({
+        lockedAppIds: config.lockedApps,
+        endAtMs: endAt,
+        label: "Ibadah Focus",
+      }).then((res) => {
+        void refreshGuardStatus();
+        if (res.started) {
+          showToast(
+            `Started ${selectedDuration} min session with Android app blocking (${res.packageCount} package(s)).`,
+            "success"
+          );
+        } else if (res.reason === "permissions_missing") {
+          showToast(
+            "Session started. Grant Usage Access and Display Over Apps below to block other apps.",
+            "info"
+          );
+        }
+      });
+      return;
+    }
     showToast(`Started ${selectedDuration} min Ibadah Focus session.`, "success");
   };
 
@@ -404,9 +477,50 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
       openPinModal("exit-session");
     } else {
       stopAmbientAudio();
+      void stopAndroidFocusGuard().then(() => refreshGuardStatus());
       persistConfig((prev) => ({ ...prev, activeSession: null }));
       showToast("Focus session ended.", "info");
     }
+  };
+
+  const handleToggleAutoBlock = () => {
+    const next = !autoBlockEnabled;
+    setAutoBlockEnabled(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(FOCUS_GUARD_AUTO_KEY, String(next));
+    }
+  };
+
+  const handleManualStartGuard = async () => {
+    const endAt = config.activeSession?.endAt || 0;
+    const res = await startAndroidFocusGuard({
+      lockedAppIds: config.lockedApps,
+      endAtMs: endAt,
+      label: config.activeSession ? "Ibadah Focus" : "Scheduled Focus",
+    });
+    await refreshGuardStatus();
+    if (res.started) {
+      showToast(
+        `App guard active for ${res.packageCount} selected app package(s).`,
+        "success"
+      );
+    } else if (res.reason === "permissions_missing") {
+      showToast("Grant both Usage Access and Display Over Apps first.", "error");
+    } else if (res.reason === "no_packages") {
+      showToast("Select at least one app below (or enter a package like com.reddit.frontpage).", "info");
+    } else {
+      showToast("Could not start Android App Blocking Guard.", "error");
+    }
+  };
+
+  const handleManualStopGuard = async () => {
+    if (config.enabled) {
+      openPinModal("stop-guard");
+      return;
+    }
+    await stopAndroidFocusGuard();
+    await refreshGuardStatus();
+    showToast("Android App Blocking Guard stopped.", "info");
   };
 
   const toggleDistractionApp = (appId: string) => {
@@ -548,12 +662,119 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
       <div className="rounded-2xl bg-slate-900/70 border border-amber-500/30 p-3.5 flex items-start gap-2.5 text-xs text-slate-300">
         <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="text-amber-200">How blocking works:</strong> On web browsers and PWAs,
-          Ibadah Focus locks this full-screen worship timer with your PIN and keeps your screen awake.
-          Blocking external OS apps (TikTok, Instagram, games) requires native Android Usage Access /
-          Overlay or iOS Screen Time permissions inside a native store build.
+          <strong className="text-amber-200">How blocking works:</strong>{" "}
+          {isAndroidNative
+            ? "On Android, grant Usage Access and Display Over Apps below so Noor can show a calm focus shield whenever you open selected distracting apps during a session. System Settings, calls, SMS, and your home screen are never blocked."
+            : "On web browsers and iOS Safari, Ibadah Focus locks this full-screen worship timer with your PIN and keeps your screen awake. For OS-level app blocking on iPhone, pair it with Apple Focus Mode or Screen Time."}
         </p>
       </div>
+
+      {/* Native Android App Blocking Guard Card */}
+      {isAndroidNative && (
+        <div className="rounded-3xl bg-slate-900/85 border border-emerald-500/35 p-5 space-y-4 shadow-xl">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Android App Blocking Guard</span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Uses Android Usage Access to detect app launches and Display Over Apps to place a calm Noor reminder shield over paused apps. Never reads messages or blocks calls.
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                guardStatus.isRunning
+                  ? "bg-emerald-500/20 border border-emerald-400/50 text-emerald-200"
+                  : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              {guardStatus.isRunning ? "Guard Active" : "Guard Idle"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-white">Usage Access</div>
+                <div className="text-[10px] text-slate-400">
+                  {guardStatus.hasUsageAccess ? "Permission granted" : "Needed to detect paused apps"}
+                </div>
+              </div>
+              {guardStatus.hasUsageAccess ? (
+                <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold text-[10px]">
+                  Granted
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void openUsageAccessSettings()}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] transition shrink-0"
+                >
+                  Grant
+                </button>
+              )}
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-white">Display Over Apps</div>
+                <div className="text-[10px] text-slate-400">
+                  {guardStatus.hasOverlayPermission ? "Permission granted" : "Needed to show focus shield"}
+                </div>
+              </div>
+              {guardStatus.hasOverlayPermission ? (
+                <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold text-[10px]">
+                  Granted
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void openOverlaySettings()}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] transition shrink-0"
+                >
+                  Grant
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoBlockEnabled}
+                onChange={handleToggleAutoBlock}
+                className="w-4 h-4 accent-emerald-500"
+              />
+              <span>Auto-start blocking when I begin a focus session</span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">
+                {resolveBlockedPackages(config.lockedApps).length} package(s) ready
+              </span>
+              {guardStatus.isRunning ? (
+                <button
+                  type="button"
+                  onClick={() => void handleManualStopGuard()}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-bold transition"
+                >
+                  {config.enabled ? "Stop Guard (PIN)" : "Stop Guard"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleManualStartGuard()}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition"
+                >
+                  Start Guard Now
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Start Worship Session Card */}
       <div className="rounded-3xl bg-slate-900/85 border border-slate-800 p-5 sm:p-6 space-y-5 shadow-xl">
@@ -841,8 +1062,8 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
             type="text"
             value={customAppInput}
             onChange={(e) => setCustomAppInput(e.target.value)}
-            placeholder="Add another distracting app or site (e.g. Reddit, Games)..."
-            maxLength={32}
+            placeholder="Add app name or Android package (e.g. com.reddit.frontpage)..."
+            maxLength={64}
             className="flex-1 min-h-10 rounded-xl bg-slate-950 border border-slate-700 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
           />
           <button
@@ -970,6 +1191,8 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
                   ? "Change Focus PIN"
                   : pinModalMode === "disable"
                   ? "Disable PIN Lock"
+                  : pinModalMode === "stop-guard"
+                  ? "Enter PIN to Stop App Guard"
                   : "Enter PIN to Exit Early"}
               </h4>
               <p className="text-xs text-slate-400">
@@ -981,7 +1204,8 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
 
             {(pinModalMode === "disable" ||
               pinModalMode === "change" ||
-              pinModalMode === "exit-session") && (
+              pinModalMode === "exit-session" ||
+              pinModalMode === "stop-guard") && (
               <input
                 type="password"
                 inputMode="numeric"
@@ -1054,6 +1278,8 @@ export const IbadahFocus: React.FC<IbadahFocusProps> = ({
                   ? "Checking..."
                   : pinModalMode === "exit-session"
                   ? "Unlock & Exit"
+                  : pinModalMode === "stop-guard"
+                  ? "Stop Guard"
                   : pinModalMode === "disable"
                   ? "Disable"
                   : "Save PIN"}

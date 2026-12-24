@@ -35,6 +35,7 @@ import {
   isWithinFocusSchedule,
   formatFocusTimer,
 } from "@/utils/focusLock";
+import { resolveBlockedPackages } from "@/utils/focusGuard";
 import {
   MEME_LAYOUT_FORMATS,
   MEME_STICKER_OPTIONS,
@@ -1436,5 +1437,52 @@ describe("Playable Scholar Media Search", () => {
     );
     assert.equal(dmList.length, 1);
     assert.equal(dmList[0].kind, "dailymotion");
+  });
+
+  it("maps Ibadah Focus distraction IDs to Android packages and configures FocusGuardService safely", () => {
+    const pkgs = resolveBlockedPackages([
+      "tiktok",
+      "facebook",
+      "custom:com.reddit.frontpage",
+      "custom:com.muslim.companion",
+      "custom:Not A Package",
+    ]);
+    assert.ok(pkgs.includes("com.zhiliaoapp.musically"));
+    assert.ok(pkgs.includes("com.ss.android.ugc.trill"));
+    assert.ok(pkgs.includes("com.facebook.katana"));
+    assert.ok(pkgs.includes("com.facebook.lite"));
+    assert.ok(pkgs.includes("com.reddit.frontpage"));
+    assert.equal(pkgs.includes("com.muslim.companion"), false);
+    assert.equal(pkgs.includes("Not A Package"), false);
+
+    const guardSrc = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "FocusGuardService.java"
+      ),
+      "utf8"
+    );
+    assert.ok(guardSrc.includes("OPSTR_GET_USAGE_STATS"));
+    assert.ok(guardSrc.includes("canDrawOverlays"));
+    assert.ok(guardSrc.includes("com.android.settings"));
+    assert.ok(guardSrc.includes("com.google.android.dialer"));
+
+    const manifestSrc = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "AndroidManifest.xml"),
+      "utf8"
+    );
+    assert.ok(manifestSrc.includes("PACKAGE_USAGE_STATS"));
+    assert.ok(manifestSrc.includes("SYSTEM_ALERT_WINDOW"));
+    assert.ok(manifestSrc.includes("FOREGROUND_SERVICE_SPECIAL_USE"));
+    assert.ok(manifestSrc.includes(".FocusGuardService"));
+    assert.ok(manifestSrc.includes(".FocusBlockActivity"));
   });
 });
