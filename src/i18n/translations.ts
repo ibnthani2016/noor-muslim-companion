@@ -1,10 +1,10 @@
 /**
  * Lightweight Offline Localization Engine (`noor_ui_lang`)
- * Supports English (LTR), Arabic (RTL), and French (LTR), structured for easy extension
- * (Urdu, Indonesian, Turkish plug directly into UI_DICTIONARIES).
+ * Supports English (LTR), Arabic (RTL), French (LTR), Urdu (RTL),
+ * Indonesian (LTR), and Turkish (LTR).
  */
 
-export type UiLanguage = "en" | "ar" | "fr";
+export type UiLanguage = "en" | "ar" | "fr" | "ur" | "id" | "tr";
 
 export const UI_LANG_STORAGE_KEY = "noor_ui_lang";
 export const LARGE_TEXT_STORAGE_KEY = "noor_large_text_mode";
@@ -20,6 +20,9 @@ export const SUPPORTED_UI_LANGUAGES: UiLanguageMeta[] = [
   { code: "en", nativeLabel: "English", englishLabel: "English", dir: "ltr" },
   { code: "ar", nativeLabel: "العربية", englishLabel: "Arabic (RTL)", dir: "rtl" },
   { code: "fr", nativeLabel: "Français", englishLabel: "French", dir: "ltr" },
+  { code: "ur", nativeLabel: "اردو", englishLabel: "Urdu", dir: "rtl" },
+  { code: "id", nativeLabel: "Bahasa Indonesia", englishLabel: "Indonesian", dir: "ltr" },
+  { code: "tr", nativeLabel: "Türkçe", englishLabel: "Turkish", dir: "ltr" },
 ];
 
 export interface TranslationDictionary {
@@ -200,10 +203,142 @@ export const UI_DICTIONARIES: Record<UiLanguage, TranslationDictionary> = {
     prayerMaghrib: "Maghrib",
     prayerIsha: "Isha",
   },
+  ur: {
+    appName: "نور",
+    navPrayer: "نماز",
+    navQuran: "قرآن",
+    navAdhkar: "اذکار",
+    navQibla: "قبلہ",
+    navMore: "مزید",
+    navCalendar: "کیلنڈر",
+    navZakat: "زکوٰۃ",
+    navCards: "اسٹوڈیو",
+    navMedia: "میڈیا",
+    navFocus: "عبادت",
+    moreToolsTitle: "مزید اوزار اور میڈیا",
+    calendarLabel: "ہجری کیلنڈر",
+    calendarDesc: "ماہانہ جدول اور سنت روزے",
+    zakatLabel: "زکوٰۃ و فطرہ",
+    zakatDesc: "نصاب، مال اور فطرہ",
+    cardsLabel: "کارڈ اسٹوڈیو",
+    cardsDesc: "آیت کے پوسٹر بنائیں اور شیئر کریں",
+    mediaLabel: "میڈیا ہب",
+    mediaDesc: "لیکچر، تفسیر اور نعتیں",
+    focusLabel: "عبادت فوکس",
+    focusDesc: "پن لاک، روزے کے اوقات اور خاموش ٹائمر",
+    settingsTitle: "ترتیبات اور پسندیدگیاں",
+    tabLocation: "مقام",
+    tabCalculation: "حساب",
+    tabThemeOffsets: "تھیم اور رعایتی فرق",
+    tabAlarms: "الارمز",
+    tabDataBackup: "ڈیٹا اور بیک اپ",
+    languageSection: "ایپ کی زبان اور سمت",
+    languageHelp: "نیویگیشن، نمازوں کے نام اور ترتیبات کا ترجمہ۔ عربی منتخب کرنے پر سمت دائیں سے بائیں ہو جاتی ہے۔",
+    largeTextTitle: "بڑے متن والا موڈ (بزرگوں کے لیے)",
+    largeTextDesc: "پوری ایپ میں متن کا سائز، کاؤنٹ ڈاؤن کی وضاحت اور بٹن بڑے کر دیتا ہے۔",
+    displayTheme: "ڈسپلے تھیم",
+    setupCityTitle: "اپنے نماز کا شہر مقرر کریں",
+    setupCityAction: "شہر منتخب کریں",
+    setupCitySkip: "چھوڑ دیں",
+    prayerFajr: "فجر",
+    prayerSunrise: "طلوع آفتاب",
+    prayerDhuhr: "ظہر",
+    prayerAsr: "عصر",
+    prayerMaghrib: "مغرب",
+    prayerIsha: "عشاء",
+  },
+  id: {
+    appName: "Noor",
+    navPrayer: "Shalat",
+    navQuran: "Al-Qur'an",
+    navAdhkar: "Dzikir",
+    navQibla: "Kiblat",
+    navMore: "Lainnya",
+    navCalendar: "Kalender",
+    navZakat: "Zakat",
+    navCards: "Studio",
+    navMedia: "Media",
+    navFocus: "Fokus",
+    moreToolsTitle: "Alat & Media Lainnya",
+    calendarLabel: "Kalender Hijriah",
+    calendarDesc: "Grid bulanan & puasa sunnah",
+    zakatLabel: "Zakat & Fitrah",
+    zakatDesc: "Nisab, harta & Fitrah",
+    cardsLabel: "Studio Kartu",
+    cardsDesc: "Desain & bagikan poster ayat",
+    mediaLabel: "Pusat Media",
+    mediaDesc: "Ceramah, Tafsir & Nasyid",
+    focusLabel: "Fokus Ibadah",
+    focusDesc: "Kunci PIN, jam puasa & timer senyap",
+    settingsTitle: "Pengaturan & Preferensi",
+    tabLocation: "Lokasi",
+    tabCalculation: "Perhitungan",
+    tabThemeOffsets: "Tema & Offset",
+    tabAlarms: "Alarm",
+    tabDataBackup: "Data & Cadangan",
+    languageSection: "Bahasa Aplikasi & Arah Tampilan",
+    languageHelp: "Menerjemahkan navigasi, nama shalat, dan Pengaturan. Arab mengubah tampilan menjadi RTL.",
+    largeTextTitle: "Mode Teks Besar / Lansia",
+    largeTextDesc: "Memperbesar teks, hitung mundur, dan target sentuhan di seluruh aplikasi.",
+    displayTheme: "Tema Tampilan",
+    setupCityTitle: "Atur kota shalat Anda",
+    setupCityAction: "Pilih Kota",
+    setupCitySkip: "Lewati",
+    prayerFajr: "Subuh",
+    prayerSunrise: "Terbit",
+    prayerDhuhr: "Dzuhur",
+    prayerAsr: "Ashar",
+    prayerMaghrib: "Maghrib",
+    prayerIsha: "Isya",
+  },
+  tr: {
+    appName: "Noor",
+    navPrayer: "Namaz",
+    navQuran: "Kur'an",
+    navAdhkar: "Zikir",
+    navQibla: "Kıble",
+    navMore: "Daha Fazla",
+    navCalendar: "Takvim",
+    navZakat: "Zekât",
+    navCards: "Stüdyo",
+    navMedia: "Medya",
+    navFocus: "İbadet",
+    moreToolsTitle: "Diğer Araçlar ve Medya",
+    calendarLabel: "Hicrî Takvim",
+    calendarDesc: "Aylık görünüm ve sünnet oruçları",
+    zakatLabel: "Zekât ve Fıtır",
+    zakatDesc: "Nisab, mal ve fıtır sadakası",
+    cardsLabel: "Kart Stüdyosu",
+    cardsDesc: "Ayet posterleri tasarlayın ve paylaşın",
+    mediaLabel: "Medya Merkezi",
+    mediaDesc: "Dersler, Tefsir ve İlahiler",
+    focusLabel: "İbadet Odak",
+    focusDesc: "PIN kilidi, oruç saatleri ve sessiz sayaç",
+    settingsTitle: "Ayarlar ve Tercihler",
+    tabLocation: "Konum",
+    tabCalculation: "Hesaplama",
+    tabThemeOffsets: "Tema ve Ayarlamalar",
+    tabAlarms: "Alarmlar",
+    tabDataBackup: "Veri ve Yedek",
+    languageSection: "Uygulama Dili ve Yönü",
+    languageHelp: "Gezinme, namaz adları ve Ayarlar çevrilir. Arapça seçildiğinde düzen sağdan sola döner.",
+    largeTextTitle: "Büyük Yazı Modu (Yaşlılar için)",
+    largeTextDesc: "Uygulama genelinde yazı boyunu, geri sayımı ve dokunma hedeflerini büyütür.",
+    displayTheme: "Görünüm Teması",
+    setupCityTitle: "Namaz şehrinizi ayarlayın",
+    setupCityAction: "Şehir Seç",
+    setupCitySkip: "Atla",
+    prayerFajr: "İmsak",
+    prayerSunrise: "Güneş",
+    prayerDhuhr: "Öğle",
+    prayerAsr: "İkindi",
+    prayerMaghrib: "Akşam",
+    prayerIsha: "Yatsı",
+  },
 };
 
 export function isSupportedUiLanguage(val: string | null | undefined): val is UiLanguage {
-  return val === "en" || val === "ar" || val === "fr";
+  return val === "en" || val === "ar" || val === "fr" || val === "ur" || val === "id" || val === "tr";
 }
 
 export function getTranslations(lang: UiLanguage): TranslationDictionary {
@@ -211,5 +346,5 @@ export function getTranslations(lang: UiLanguage): TranslationDictionary {
 }
 
 export function getLanguageDirection(lang: UiLanguage): "ltr" | "rtl" {
-  return lang === "ar" ? "rtl" : "ltr";
+  return lang === "ar" || lang === "ur" ? "rtl" : "ltr";
 }

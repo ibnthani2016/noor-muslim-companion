@@ -98,6 +98,12 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
           </div>
         </div>
 
+        {(media.youtubeId || media.embedUrl) && (
+          <p className="px-4 md:px-6 -mt-1 mb-1 text-[10px] text-slate-500">
+            External content from {media.youtubeId ? "YouTube" : "a third-party platform"} —
+            Noor does not control or endorse third-party media.
+          </p>
+        )}
         {/* Video Player Embed (keeps YouTube iframe visible enough for mobile playback & controls even in Focus Listen mode) */}
         <div className="px-4 md:px-6">
           <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black shadow-inner border border-white/[0.08]">
@@ -107,6 +113,7 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
                   <iframe
                     src={`https://www.youtube-nocookie.com/embed/${media.youtubeId}?rel=0&modestbranding=1`}
                     title={media.title}
+                    referrerPolicy="strict-origin-when-cross-origin"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                     className={`w-full h-full border-0 transition-opacity duration-300 ${
@@ -132,6 +139,7 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
                 <iframe
                   src={media.embedUrl}
                   title={media.title}
+                  referrerPolicy="strict-origin-when-cross-origin"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                   className={`w-full h-full border-0 transition-opacity duration-300 ${

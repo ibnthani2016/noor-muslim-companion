@@ -774,11 +774,14 @@ describe("Phase 9 Lifestyle Tools, Creative Studio, Media & Localization", () =>
     }
   });
 
-  it("provides English, Arabic (RTL), and French UI dictionaries with matching keys", () => {
-    assert.equal(SUPPORTED_UI_LANGUAGES.length, 3);
+  it("provides six UI dictionaries (en/ar/fr/ur/id/tr) with matching keys", () => {
+    assert.equal(SUPPORTED_UI_LANGUAGES.length, 6);
     assert.equal(getLanguageDirection("ar"), "rtl");
+    assert.equal(getLanguageDirection("ur"), "rtl");
     assert.equal(getLanguageDirection("en"), "ltr");
     assert.equal(getLanguageDirection("fr"), "ltr");
+    assert.equal(getLanguageDirection("id"), "ltr");
+    assert.equal(getLanguageDirection("tr"), "ltr");
 
     const en = getTranslations("en");
     const ar = getTranslations("ar");
@@ -787,6 +790,13 @@ describe("Phase 9 Lifestyle Tools, Creative Studio, Media & Localization", () =>
     assert.equal(fr.navPrayer, "Prière");
     assert.deepEqual(Object.keys(en).sort(), Object.keys(ar).sort());
     assert.deepEqual(Object.keys(en).sort(), Object.keys(fr).sort());
+    for (const lang of ["ur", "id", "tr"] as const) {
+      assert.deepEqual(
+        Object.keys(getTranslations(lang)).sort(),
+        Object.keys(en).sort(),
+        `${lang} dictionary key mismatch`
+      );
+    }
   });
 
   it("exposes 4 scholarly English Tafsir editions and cleans raw Tafsir HTML cleanly", () => {

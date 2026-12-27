@@ -256,6 +256,9 @@ export function parsePlayableMediaLink(rawInput: string): ParsedPlayableLink | n
     return null;
   }
   if (parsed.protocol !== "https:") return null;
+  // Reject credential-embedded URLs (https://user:pass@host/…) — they have no
+  // legitimate use here and can mask phishing or leak secrets into embeds.
+  if (parsed.username || parsed.password) return null;
   const host = parsed.hostname.toLowerCase();
   const pathname = parsed.pathname;
 
