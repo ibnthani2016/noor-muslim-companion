@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/noor-core.test.mts"
+    "test": "node --import tsx --import ./tests/register-alias.mjs --test \"tests/*.test.mts\""
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -33,6 +33,7 @@
     "eslint-config-next": "^16.5.3",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }
