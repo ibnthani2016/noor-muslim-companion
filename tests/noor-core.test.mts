@@ -117,14 +117,20 @@ import {
   DEDICATED_FAJR_ATHAN,
   DEFAULT_ADHKAR_VOICE_ID,
   extractDeviceVoiceName,
+  FAJR_ATHAN_VOICES,
   formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
+  getEffectivePrayerAdhanMode,
+  getFajrAthanMeta,
   isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarVoiceId,
+  normalizeFajrAthanVoiceId,
   normalizeMorningAdhkarMode,
+  resolveAnyAthanVoiceMeta,
+  WORKDAY_SMART_PRAYER_MODES,
 } from "@/utils/athanAudio";
 import {
   findNearestOfflineCity,
@@ -559,12 +565,12 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
     assert.ok(quranRefCount >= 5, `Expected >= 5 Quranic Adhkar items with audio refs, got ${quranRefCount}`);
   });
 
-  it("exposes verified open-license bundled Athan voices plus an offline synthesized chime fallback", () => {
-    assert.equal(ATHAN_VOICES.length, 4);
+  it("exposes verified open-license bundled Athan voices, extended Muezzin library, and offline synthesized chime fallback", () => {
+    assert.equal(ATHAN_VOICES.length, 11);
     const chime = ATHAN_VOICES.find((v) => v.id === "chime");
-    assert.ok(chime && chime.url === null);
-    const bundledVoices = ATHAN_VOICES.filter((v) => v.url !== null);
-    assert.equal(bundledVoices.length, 3);
+    assert.ok(chime && chime.url === null && chime.isBundledOffline);
+    const bundledVoices = ATHAN_VOICES.filter((v) => v.isBundledOffline && v.url !== null);
+    assert.equal(bundledVoices.length, 4);
     for (const v of bundledVoices) {
       assert.match(v.url || "", /^\.\/audio\/athan_[a-z]+\.m4a$/);
       const fileName = path.basename(v.url || "");
@@ -576,6 +582,11 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
         fs.existsSync(path.join(process.cwd(), "android", "app", "src", "main", "res", "raw", fileName)),
         `Missing Android raw audio file: android/app/src/main/res/raw/${fileName}`
       );
+    }
+    const extendedVoices = ATHAN_VOICES.filter((v) => !v.isBundledOffline);
+    assert.equal(extendedVoices.length, 6);
+    for (const v of extendedVoices) {
+      assert.match(v.url || "", /^https:\/\/archive\.org\/download\/.+/);
     }
     assert.equal(DEDICATED_FAJR_ATHAN.url, "./audio/athan_fajr.m4a");
     assert.ok(fs.existsSync(path.join(process.cwd(), "public", "audio", "athan_fajr.m4a")));
@@ -595,6 +606,7 @@ describe("Phase 7 Daily Worship Core (Monthly Timetable, Solar Qibla, Hisn Adhka
       "athan_classic.caf",
       "athan_fajr.caf",
       "athan_chime.caf",
+      "athan_takbir.caf",
     ]) {
       assert.ok(
         fs.existsSync(path.join(iosAppDir, iosClip)),
@@ -2175,5 +2187,138 @@ describe("Multi-Voice Adhkar Engine: 8 Human Sheikhs, 267 Hisn Studio Clips & Ne
     assert.ok(pluginJava.includes("public void openTtsVoiceSettings("));
     assert.ok(pluginJava.includes("public void cacheSheikhAdhkar("));
     assert.ok(pluginJava.includes("public void getCachedSheikhStatus("));
+  });
+});
+
+describe("Expanded Muezzin Library, Optional Per-Prayer Alert Modes & Cloudflare Workers Deploy ([DEC-065])", () => {
+  it("supports 11 Muezzin voices (including 10.5s Short Takbir) and 3 Dedicated Fajr Adhan options", () => {
+    assert.equal(ATHAN_VOICES.length, 11);
+    assert.equal(FAJR_ATHAN_VOICES.length, 3);
+
+    const takbir = resolveAnyAthanVoiceMeta("takbir");
+    assert.equal(takbir.id, "takbir");
+    assert.equal(takbir.url, "./audio/athan_takbir.m4a");
+    assert.equal(takbir.isBundledOffline, true);
+
+    assert.equal(normalizeFajrAthanVoiceId("fajr_makkah"), "fajr_makkah");
+    assert.equal(normalizeFajrAthanVoiceId("fajr_alafasy"), "fajr_alafasy");
+    assert.equal(normalizeFajrAthanVoiceId("invalid"), "fajr");
+    assert.equal(getFajrAthanMeta("fajr").isBundledOffline, true);
+    assert.match(getFajrAthanMeta("fajr_makkah").url, /^https:\/\/archive\.org\/download\/.+/);
+    assert.match(getFajrAthanMeta("fajr_alafasy").url, /^https:\/\/archive\.org\/download\/.+/);
+    assert.equal(resolveAnyAthanVoiceMeta("fajr_alafasy").id, "fajr_alafasy");
+  });
+
+  it("resolves global vs optional per-prayer alert modes cleanly and preserves Workday Smart Preset", () => {
+    assert.equal(WORKDAY_SMART_PRAYER_MODES.fajr, "uninterruptible");
+    assert.equal(WORKDAY_SMART_PRAYER_MODES.dhuhr, "notification");
+    assert.equal(WORKDAY_SMART_PRAYER_MODES.asr, "notification");
+    assert.equal(WORKDAY_SMART_PRAYER_MODES.maghrib, "interruptible");
+    assert.equal(WORKDAY_SMART_PRAYER_MODES.isha, "interruptible");
+
+    // Global mode (usePerPrayerModes = false): ignores perPrayerModes overrides
+    assert.equal(
+      getEffectivePrayerAdhanMode({
+        prayerKey: "dhuhr",
+        globalMode: "uninterruptible",
+        usePerPrayerModes: false,
+        perPrayerModes: WORKDAY_SMART_PRAYER_MODES,
+        isAudioEnabled: true,
+      }),
+      "uninterruptible"
+    );
+
+    // Per-prayer mode (usePerPrayerModes = true): applies each prayer's chosen mode
+    assert.equal(
+      getEffectivePrayerAdhanMode({
+        prayerKey: "dhuhr",
+        globalMode: "uninterruptible",
+        usePerPrayerModes: true,
+        perPrayerModes: WORKDAY_SMART_PRAYER_MODES,
+        isAudioEnabled: true,
+      }),
+      "notification"
+    );
+    assert.equal(
+      getEffectivePrayerAdhanMode({
+        prayerKey: "isha",
+        globalMode: "uninterruptible",
+        usePerPrayerModes: true,
+        perPrayerModes: WORKDAY_SMART_PRAYER_MODES,
+        isAudioEnabled: true,
+      }),
+      "interruptible"
+    );
+    assert.equal(
+      getEffectivePrayerAdhanMode({
+        prayerKey: "fajr",
+        globalMode: "notification",
+        usePerPrayerModes: true,
+        perPrayerModes: WORKDAY_SMART_PRAYER_MODES,
+        isAudioEnabled: true,
+      }),
+      "uninterruptible"
+    );
+
+    // When global audio is muted, every prayer downgrades safely to notification-only
+    assert.equal(
+      getEffectivePrayerAdhanMode({
+        prayerKey: "fajr",
+        globalMode: "uninterruptible",
+        usePerPrayerModes: true,
+        perPrayerModes: WORKDAY_SMART_PRAYER_MODES,
+        isAudioEnabled: false,
+      }),
+      "notification"
+    );
+  });
+
+  it("wires Android remote Muezzin offline caching and root Cloudflare Workers deployment config", () => {
+    const svcJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanAlarmService.java"
+      ),
+      "utf8"
+    );
+    const pluginJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorAdhanPlugin.java"
+      ),
+      "utf8"
+    );
+    assert.ok(svcJava.includes("resolveRemoteAthanUrl"));
+    assert.ok(svcJava.includes("getAthanCacheFile"));
+    assert.ok(svcJava.includes("startRemoteAthanPlayback"));
+    assert.ok(svcJava.includes("R.raw.athan_takbir"));
+    assert.ok(pluginJava.includes("public void cacheAthanVoiceNative("));
+    assert.ok(pluginJava.includes("public void getCachedAthanVoicesNative("));
+
+    const cfConfig = fs.readFileSync(path.join(process.cwd(), "cloudflare.config.ts"), "utf8");
+    assert.ok(cfConfig.includes('name: "noor"'));
+    assert.ok(cfConfig.includes("observability:"));
+    assert.ok(cfConfig.includes("traces:"));
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    assert.equal(pkg.scripts?.["deploy:cf"], "npm run build && npx cf deploy ./out");
   });
 });

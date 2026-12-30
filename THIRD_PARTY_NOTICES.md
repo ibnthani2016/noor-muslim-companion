@@ -67,14 +67,23 @@ from open-licensed recordings hosted on Wikimedia Commons:
    - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
    - Modifications: Audio extracted, trimmed (`00:05.05` to `03:56.60`, removing opening cough and trailing Salawat), mixed to mono, faded smoothly at edges, remastered for phone speakers (`highpass=f=180`, compression, `-10 LUFS`, limiter), encoded as 44.1 kHz 56 kbps AAC `.m4a`.
 
+5. **`athan_takbir.m4a`** — Short 10.5-second Opening Takbir ("Allahu Akbar, Allahu Akbar") derived from item #1 (`athan_makkah.m4a`, **Seyfula Islam**, **CC BY 3.0**)
+   - Source: https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm
+   - License: **CC BY 3.0** (https://creativecommons.org/licenses/by/3.0/)
+   - Modifications: First `10.5` seconds trimmed with smooth fade-in and fade-out edges, mono 44.1 kHz 56 kbps AAC `.m4a` (`public/audio/athan_takbir.m4a` and `android/app/src/main/res/raw/athan_takbir.m4a`).
+
 The previous `islamcan.com` preview copies (`azan1.mp3`, `azan2.mp3`, `azan3.mp3` / `athan_aqsa.m4a`)
 were removed on 2026-12-23 so all bundled Adhan audio carries verified redistribution rights.
+
+## On-demand Extended Muezzin & Dedicated Fajr Library
+
+Additional renowned Muezzin calls (Mishary Rashid Alafasy, Sheikh Ali Ahmed Mulla, Sheikh Essam Bukhari / Madinah Surayhi, Nasser Al-Qatami, Abdulnasser Harak of Egypt, Naji Al-Qazzaz of Al-Aqsa, plus Makkah Haramain Fajr and Alafasy Fajr) are NOT bundled inside the repository or APK. They stream on demand from public Internet Archive collections (`archive.org/download/...`) and cache locally on the user's device only when played or saved offline.
 
 ## Bundled iOS notification sounds
 
 The files in `ios/App/App/*.caf` (`athan_makkah.caf`, `athan_madinah.caf`, `athan_classic.caf`,
-and `athan_fajr.caf`) are 29.5-second opening excerpts trimmed from the same four verified
-Wikimedia Commons recordings above, encoded as mono 22.05 kHz IMA4 ADPCM `.caf` with smooth
+`athan_fajr.caf`, and `athan_takbir.caf`) are opening excerpts trimmed from the same verified
+Wikimedia Commons recordings above, encoded as mono 22.05 kHz `.caf` with smooth
 fade-in/fade-out edges to satisfy Apple's 30-second local notification sound limit.
 
 `ios/App/App/athan_chime.caf` (2.64 seconds, mono 22.05 kHz IMA4 ADPCM `.caf`) is an original

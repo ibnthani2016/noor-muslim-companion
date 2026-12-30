@@ -6,13 +6,18 @@ import {
   AdhkarAlertMode,
   AdhkarVoiceId,
   AthanVoiceId,
+  FajrAthanVoiceId,
   MorningAdhkarAlertMode,
+  PrayerAlertKey,
 } from "@/types";
 import { isHumanSheikhVoiceId } from "@/data/adhkarAudioMap";
 import {
   ADHAN_ALERT_MODES,
   ATHAN_VOICES,
-  DEDICATED_FAJR_ATHAN,
+  cacheAthanVoice,
+  FAJR_ATHAN_VOICES,
+  isAthanVoiceCached,
+  normalizeFajrAthanVoiceId,
 } from "@/utils/athanAudio";
 import {
   createAdhkarAudioController,
@@ -23,8 +28,11 @@ import {
   ADHKAR_ALERT_MODES,
   ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_STORAGE_KEY,
+  cacheNativeAthanVoice,
   cacheNativeSheikhAlarmAudio,
   getAdhkarVoiceProfile,
+  getEffectivePrayerAdhanMode,
+  getNativeCachedAthanVoices,
   getNativeSheikhAlarmCacheStatus,
   isAndroidNativePlatform,
   isAndroidWidgetSupported,
@@ -46,6 +54,7 @@ import {
   scheduleTestSuhoorNotification,
   stopAllAthanAudio,
   SUHOOR_LEAD_OPTIONS,
+  WORKDAY_SMART_PRAYER_MODES,
   type DiscoveredDeviceVoice,
 } from "@/utils/notifications";
 import { showToast } from "@/components/ToastHost";
@@ -56,13 +65,13 @@ interface SettingsNotificationsTabProps {
   onUpdateNotifications: (settings: NotificationSettings) => void;
   selectedAdhanMode: AdhanAlertMode;
   notifPermission: string;
-  previewingVoice: AthanVoiceId | "fajr" | null;
+  previewingVoice: AthanVoiceId | FajrAthanVoiceId | null;
   city: string;
   onRequestPermission: () => void;
   onToggleNotificationItem: (key: keyof NotificationSettings) => void;
   onSelectAdhanMode: (mode: AdhanAlertMode) => void;
   onSelectAthanVoice: (voiceId: AthanVoiceId) => void;
-  onPreviewVoice: (voiceId: AthanVoiceId | "fajr") => void;
+  onPreviewVoice: (voiceId: AthanVoiceId | FajrAthanVoiceId) => void;
 }
 
 export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> = ({
@@ -82,23 +91,70 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
   const [isPreviewingAdhkarVoice, setIsPreviewingAdhkarVoice] = useState(false);
   const [cachedSheikhMap, setCachedSheikhMap] = useState<Record<string, boolean>>({});
   const [isSavingSheikhAlarm, setIsSavingSheikhAlarm] = useState(false);
+  const [cachedAthanMap, setCachedAthanMap] = useState<Record<string, boolean>>({});
+  const [savingAthanId, setSavingAthanId] = useState<string | null>(null);
   const adhkarPreviewCtrlRef = useRef<AdhkarAudioController | null>(null);
 
   const selectedAdhkarVoice = normalizeAdhkarVoiceId(notificationSettings.adhkarVoice);
   const selectedAdhkarProfile = getAdhkarVoiceProfile(selectedAdhkarVoice);
   const sheikhAlarmCached = Boolean(cachedSheikhMap[selectedAdhkarVoice]);
+  const selectedFajrVoice = normalizeFajrAthanVoiceId(notificationSettings.fajrAdhanVoice);
+  const usePerPrayerModes = Boolean(notificationSettings.usePerPrayerModes);
 
   useEffect(() => {
     let cancelled = false;
     void listAvailableAdhkarDeviceVoices().then((list) => {
       if (!cancelled) setDeviceVoices(list);
     });
+    // Check offline cache status for extended Muezzin & Fajr voices
+    void (async () => {
+      const nextMap: Record<string, boolean> = {};
+      const nativeCached = await getNativeCachedAthanVoices();
+      const nativeSet = new Set(nativeCached);
+      const remoteVoices: (AthanVoiceId | FajrAthanVoiceId)[] = [
+        ...ATHAN_VOICES.filter((v) => !v.isBundledOffline).map((v) => v.id),
+        ...FAJR_ATHAN_VOICES.filter((v) => !v.isBundledOffline).map((v) => v.id),
+      ];
+      for (const vid of remoteVoices) {
+        const webOk = await isAthanVoiceCached(vid);
+        nextMap[vid] = isAndroidNativePlatform() ? nativeSet.has(vid) : webOk;
+      }
+      if (!cancelled) setCachedAthanMap(nextMap);
+    })();
     return () => {
       cancelled = true;
       adhkarPreviewCtrlRef.current?.stop();
       adhkarPreviewCtrlRef.current = null;
     };
   }, []);
+
+  const handleSaveAthanVoiceOffline = async (voiceId: AthanVoiceId | FajrAthanVoiceId) => {
+    if (savingAthanId) return;
+    setSavingAthanId(voiceId);
+    const [webOk, nativeOk] = await Promise.all([
+      cacheAthanVoice(voiceId),
+      cacheNativeAthanVoice(voiceId),
+    ]);
+    setSavingAthanId(null);
+    const ok = isAndroidNativePlatform() ? nativeOk || webOk : webOk;
+    if (ok) {
+      setCachedAthanMap((prev) => ({ ...prev, [voiceId]: true }));
+      showToast("Muezzin Adhan saved for 100% offline playback.", "success");
+    } else {
+      showToast("Connect to the internet once to save this Muezzin offline.", "error");
+    }
+  };
+
+  const handleSetSinglePrayerMode = (prayerKey: PrayerAlertKey, mode: AdhanAlertMode) => {
+    onUpdateNotifications({
+      ...notificationSettings,
+      usePerPrayerModes: true,
+      perPrayerModes: {
+        ...(notificationSettings.perPrayerModes || {}),
+        [prayerKey]: mode,
+      },
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -210,7 +266,7 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
         />
       </div>
 
-      {/* Prayer Alert Mode: Notification Only / Interruptible / Full Uninterruptible */}
+      {/* Prayer Alert Mode: Same for all 5 prayers OR Choose different mode per prayer */}
       <div
         className={`space-y-2 transition-opacity ${
           notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"
@@ -219,44 +275,128 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-xs font-bold text-slate-200">Prayer Alert Mode</h4>
           <span className="text-[10px] text-emerald-300 font-semibold">
-            {ADHAN_ALERT_MODES.find((m) => m.id === selectedAdhanMode)?.shortLabel}
+            {usePerPrayerModes
+              ? "Custom per prayer"
+              : ADHAN_ALERT_MODES.find((m) => m.id === selectedAdhanMode)?.shortLabel}
           </span>
         </div>
-        <div className="space-y-2 text-xs" role="radiogroup" aria-label="Prayer Alert Mode">
-          {ADHAN_ALERT_MODES.map((mode) => {
-            const isSelected = selectedAdhanMode === mode.id;
-            return (
+
+        <div
+          className="grid grid-cols-2 gap-1.5 text-[11px]"
+          role="radiogroup"
+          aria-label="Prayer Alert Scope"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!usePerPrayerModes}
+            disabled={!notificationSettings.enabled}
+            onClick={() =>
+              onUpdateNotifications({
+                ...notificationSettings,
+                usePerPrayerModes: false,
+              })
+            }
+            className={`py-2 px-2.5 rounded-xl border font-semibold transition active:scale-[0.99] ${
+              !usePerPrayerModes
+                ? "bg-emerald-600 border-emerald-400 text-white"
+                : "bg-slate-950/60 border-slate-800 text-slate-300 hover:text-white"
+            }`}
+          >
+            Same for all 5 prayers
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={usePerPrayerModes}
+            disabled={!notificationSettings.enabled}
+            onClick={() =>
+              onUpdateNotifications({
+                ...notificationSettings,
+                usePerPrayerModes: true,
+                perPrayerModes: {
+                  fajr: notificationSettings.perPrayerModes?.fajr || selectedAdhanMode,
+                  dhuhr: notificationSettings.perPrayerModes?.dhuhr || selectedAdhanMode,
+                  asr: notificationSettings.perPrayerModes?.asr || selectedAdhanMode,
+                  maghrib: notificationSettings.perPrayerModes?.maghrib || selectedAdhanMode,
+                  isha: notificationSettings.perPrayerModes?.isha || selectedAdhanMode,
+                },
+              })
+            }
+            className={`py-2 px-2.5 rounded-xl border font-semibold transition active:scale-[0.99] ${
+              usePerPrayerModes
+                ? "bg-emerald-600 border-emerald-400 text-white"
+                : "bg-slate-950/60 border-slate-800 text-slate-300 hover:text-white"
+            }`}
+          >
+            Choose per prayer
+          </button>
+        </div>
+
+        {usePerPrayerModes ? (
+          <div className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-500/35 space-y-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-slate-200 leading-snug">
+                Pick <strong>Notification</strong>, <strong>Interruptible</strong>, or{" "}
+                <strong>Full Alarm</strong> individually for each Salah in the 5-prayer list below.
+              </span>
               <button
                 type="button"
-                role="radio"
-                aria-checked={isSelected}
-                key={mode.id}
                 disabled={!notificationSettings.enabled}
-                onClick={() => onSelectAdhanMode(mode.id)}
-                className={`w-full p-3 rounded-xl border text-left transition active:scale-[0.99] flex items-start justify-between gap-3 ${
-                  isSelected
-                    ? "bg-emerald-950/50 border-emerald-500 text-emerald-100"
-                    : "bg-slate-950/50 border-slate-800 text-slate-300 hover:border-slate-700"
-                }`}
+                onClick={() => {
+                  onUpdateNotifications({
+                    ...notificationSettings,
+                    usePerPrayerModes: true,
+                    perPrayerModes: { ...WORKDAY_SMART_PRAYER_MODES },
+                  });
+                  showToast(
+                    "Workday preset applied: Fajr Full Alarm, Dhuhr & Asr Notification, Maghrib & Isha Interruptible.",
+                    "success"
+                  );
+                }}
+                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 font-semibold hover:text-white active:scale-95 transition"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <span>{mode.label}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                  </div>
-                  <p className="text-[11px] text-slate-300/90 leading-snug">{mode.description}</p>
-                </div>
-                <span
-                  className={`mt-1 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                    isSelected ? "border-emerald-400" : "border-slate-600"
+                Apply Workday Preset
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2 text-xs" role="radiogroup" aria-label="Prayer Alert Mode">
+            {ADHAN_ALERT_MODES.map((mode) => {
+              const isSelected = selectedAdhanMode === mode.id;
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  key={mode.id}
+                  disabled={!notificationSettings.enabled}
+                  onClick={() => onSelectAdhanMode(mode.id)}
+                  className={`w-full p-3 rounded-xl border text-left transition active:scale-[0.99] flex items-start justify-between gap-3 ${
+                    isSelected
+                      ? "bg-emerald-950/50 border-emerald-500 text-emerald-100"
+                      : "bg-slate-950/50 border-slate-800 text-slate-300 hover:border-slate-700"
                   }`}
                 >
-                  {isSelected && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-bold text-white flex items-center gap-1.5">
+                      <span>{mode.label}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                    </div>
+                    <p className="text-[11px] text-slate-300/90 leading-snug">{mode.description}</p>
+                  </div>
+                  <span
+                    className={`mt-1 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                      isSelected ? "border-emerald-400" : "border-slate-600"
+                    }`}
+                  >
+                    {isSelected && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <p className="text-[10px] text-slate-400 leading-snug">
           On iPhone, Apple caps local prayer sounds at 30 seconds and obeys the Silent switch.
         </p>
@@ -296,62 +436,110 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
         </div>
       </div>
 
-      {/* Selectable Muezzin Athan Voice (Offline Cached) */}
+      {/* Selectable Muezzin Athan Library (5 Bundled Offline + 6 Extended Renowned Muezzins + 3 Fajr Voices) */}
       <div
-        className={`space-y-2 transition-opacity ${
-          selectedAdhanMode === "notification" ? "opacity-65" : ""
+        className={`space-y-2.5 transition-opacity ${
+          !usePerPrayerModes && selectedAdhanMode === "notification" ? "opacity-65" : ""
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <h4 className="text-xs font-bold text-slate-200">Muezzin Athan Voice</h4>
-          {selectedAdhanMode === "notification" && (
+          <h4 className="text-xs font-bold text-slate-200">
+            Muezzin Athan Library ({ATHAN_VOICES.length} Voices)
+          </h4>
+          {!usePerPrayerModes && selectedAdhanMode === "notification" && (
             <span className="text-[10px] text-amber-300">
               Preview only in Notification Only mode
             </span>
           )}
         </div>
-        <div className="space-y-2 text-xs">
-          {ATHAN_VOICES.map((voice) => {
-            const isSelected = (notificationSettings.athanVoice || "makkah") === voice.id;
-            const isPlaying = previewingVoice === voice.id;
-            return (
-              <div
-                key={voice.id}
-                className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition ${
-                  isSelected
-                    ? "bg-emerald-950/50 border-emerald-500 text-emerald-200"
-                    : "bg-slate-950/50 border-slate-800 text-slate-300"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectAthanVoice(voice.id)}
-                  className="text-left flex-1 min-w-0"
-                >
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <span className="truncate">{voice.name}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">{voice.subtitle}</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onPreviewVoice(voice.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 active:scale-95 transition ${
-                    isPlaying
-                      ? "bg-rose-600 border-rose-500 text-white"
-                      : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
-                  }`}
-                >
-                  {isPlaying ? "Stop" : "Test"}
-                </button>
-              </div>
-            );
-          })}
-        </div>
 
-        {/* Dedicated Fajr Adhan Option (includes As-salatu khayrun min an-nawm) */}
-        <div className="p-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 space-y-2 text-xs">
+        {(["bundled", "library"] as const).map((groupKey) => {
+          const groupVoices = ATHAN_VOICES.filter((v) => v.group === groupKey);
+          return (
+            <div key={groupKey} className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 pt-0.5">
+                {groupKey === "bundled"
+                  ? "Built-In Offline Muezzins & Short Takbir"
+                  : "Extended Muezzin Library (Stream or Save Offline)"}
+              </div>
+              {groupVoices.map((voice) => {
+                const isSelected = (notificationSettings.athanVoice || "makkah") === voice.id;
+                const isPlaying = previewingVoice === voice.id;
+                const isSaved = voice.isBundledOffline || Boolean(cachedAthanMap[voice.id]);
+                const isSavingThis = savingAthanId === voice.id;
+                return (
+                  <div
+                    key={voice.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 transition ${
+                      isSelected
+                        ? "bg-emerald-950/50 border-emerald-500 text-emerald-200"
+                        : "bg-slate-950/50 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectAthanVoice(voice.id)}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="font-bold text-white flex items-center gap-1.5">
+                        <span className="truncate">{voice.name}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{voice.subtitle}</div>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!voice.isBundledOffline && (
+                        <button
+                          type="button"
+                          disabled={Boolean(savingAthanId)}
+                          onClick={() => {
+                            void handleSaveAthanVoiceOffline(voice.id);
+                          }}
+                          title="Save this Muezzin locally for 100% offline prayer alarms"
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold border inline-flex items-center gap-1 active:scale-95 transition ${
+                            isSaved
+                              ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
+                              : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          {isSavingThis ? (
+                            <span>...</span>
+                          ) : isSaved ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              <span>Offline</span>
+                            </>
+                          ) : (
+                            <>
+                              <Download className="w-3 h-3 text-emerald-400" />
+                              <span>Save</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onPreviewVoice(voice.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 active:scale-95 transition ${
+                          isPlaying
+                            ? "bg-rose-600 border-rose-500 text-white"
+                            : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
+                        }`}
+                      >
+                        {isPlaying ? "Stop" : "Test"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+
+        {/* Dedicated Fajr Adhan Choices (includes As-salatu khayrun min an-nawm) */}
+        <div className="p-3 rounded-xl border border-emerald-500/35 bg-emerald-950/25 space-y-2.5 text-xs">
           <div className="flex items-start justify-between gap-2">
             <button
               type="button"
@@ -364,13 +552,13 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
               className="text-left flex-1 min-w-0"
             >
               <div className="font-bold text-white flex items-center gap-1.5">
-                <span>Dedicated Fajr Adhan</span>
+                <span>Dedicated Fajr Adhan ({FAJR_ATHAN_VOICES.length} Voices)</span>
                 {notificationSettings.dedicatedFajrAdhan !== false && (
                   <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 )}
               </div>
               <div className="text-[10px] text-slate-300 leading-snug">
-                {DEDICATED_FAJR_ATHAN.name}: {DEDICATED_FAJR_ATHAN.subtitle}
+                Includes &ldquo;As-salatu khayrun min an-nawm&rdquo; (Prayer is better than sleep).
               </div>
             </button>
             <input
@@ -386,44 +574,114 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
               className="accent-emerald-500 mt-0.5 shrink-0"
             />
           </div>
+
+          {notificationSettings.dedicatedFajrAdhan !== false && (
+            <div className="space-y-1.5">
+              {FAJR_ATHAN_VOICES.map((fv) => {
+                const active = selectedFajrVoice === fv.id;
+                const playing = previewingVoice === fv.id;
+                const saved = fv.isBundledOffline || Boolean(cachedAthanMap[fv.id]);
+                const saving = savingAthanId === fv.id;
+                return (
+                  <div
+                    key={fv.id}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
+                      active
+                        ? "bg-emerald-950/60 border-emerald-400 text-emerald-100"
+                        : "bg-slate-950/60 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateNotifications({
+                          ...notificationSettings,
+                          fajrAdhanVoice: fv.id,
+                        });
+                        if (!fv.isBundledOffline) {
+                          void handleSaveAthanVoiceOffline(fv.id);
+                        }
+                      }}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="font-semibold text-white flex items-center gap-1.5">
+                        <span className="truncate">{fv.name}</span>
+                        {active && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">{fv.subtitle}</div>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!fv.isBundledOffline && (
+                        <button
+                          type="button"
+                          disabled={Boolean(savingAthanId)}
+                          onClick={() => {
+                            void handleSaveAthanVoiceOffline(fv.id);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-semibold border inline-flex items-center gap-1 ${
+                            saved
+                              ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
+                              : "bg-slate-900 border-slate-700 text-slate-300"
+                          }`}
+                        >
+                          {saving ? "..." : saved ? "Offline" : "Save"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onPreviewVoice(fv.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                          playing
+                            ? "bg-rose-600 border-rose-500 text-white"
+                            : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
+                        }`}
+                      >
+                        {playing ? "Stop" : "Preview"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onPreviewVoice("fajr")}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                previewingVoice === "fajr"
-                  ? "bg-rose-600 border-rose-500 text-white"
-                  : "bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"
-              }`}
-            >
-              {previewingVoice === "fajr" ? "Stop Preview" : "Preview Fajr"}
-            </button>
-            {isNativeNotificationPlatform() && selectedAdhanMode !== "notification" && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await scheduleTestAthanNotification(
-                    "fajr",
-                    city,
-                    10,
-                    selectedAdhanMode
-                  );
-                  showToast(
-                    ok
-                      ? selectedAdhanMode === "interruptible"
-                        ? "Test interruptible Fajr Adhan scheduled in 10s on Notification volume."
-                        : "Test Fajr Adhan scheduled in 10s on Alarm volume."
-                      : "Could not schedule test Fajr Adhan.",
-                    ok ? "success" : "error"
-                  );
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-800 border-emerald-500/40 text-emerald-200 hover:text-white transition"
-              >
-                {selectedAdhanMode === "interruptible"
-                  ? "Test Fajr Adhan (10s)"
-                  : "Test Fajr Alarm (10s)"}
-              </button>
-            )}
+            {isNativeNotificationPlatform() &&
+              getEffectivePrayerAdhanMode({
+                globalMode: selectedAdhanMode,
+                usePerPrayerModes,
+                perPrayerModes: notificationSettings.perPrayerModes,
+                prayerKey: "fajr",
+              }) !== "notification" && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const fajrEffectiveMode = getEffectivePrayerAdhanMode({
+                      globalMode: selectedAdhanMode,
+                      usePerPrayerModes,
+                      perPrayerModes: notificationSettings.perPrayerModes,
+                      prayerKey: "fajr",
+                    });
+                    const ok = await scheduleTestAthanNotification(
+                      selectedFajrVoice,
+                      city,
+                      10,
+                      fajrEffectiveMode
+                    );
+                    showToast(
+                      ok
+                        ? fajrEffectiveMode === "interruptible"
+                          ? "Test interruptible Fajr Adhan scheduled in 10s on Notification volume."
+                          : "Test Fajr Adhan scheduled in 10s on Alarm volume."
+                        : "Could not schedule test Fajr Adhan.",
+                      ok ? "success" : "error"
+                    );
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-800 border-emerald-500/40 text-emerald-200 hover:text-white transition"
+                >
+                  Test Selected Fajr (10s)
+                </button>
+              )}
           </div>
         </div>
       </div>
@@ -433,39 +691,91 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
           notificationSettings.enabled ? "" : "opacity-50 pointer-events-none"
         }`}
       >
-        <h4 className="text-xs font-bold text-slate-200">Individual Prayer Alarms</h4>
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          {[
-            { key: "fajr", name: "Fajr (الفجر)" },
-            { key: "dhuhr", name: "Dhuhr (الظهر)" },
-            { key: "asr", name: "Asr (العصر)" },
-            { key: "maghrib", name: "Maghrib (المغرب)" },
-            { key: "isha", name: "Isha (العشاء)" },
-          ].map((p) => {
-            const isChecked = notificationSettings[
-              p.key as keyof NotificationSettings
-            ] as boolean;
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-bold text-slate-200">Individual Prayer Alarms</h4>
+          {usePerPrayerModes && (
+            <span className="text-[10px] text-emerald-300 font-semibold">
+              Tap Notif / Soft / Full per Salah
+            </span>
+          )}
+        </div>
+        <div className={usePerPrayerModes ? "space-y-2 text-xs" : "grid grid-cols-2 gap-2 text-xs"}>
+          {(
+            [
+              { key: "fajr", name: "Fajr (الفجر)" },
+              { key: "dhuhr", name: "Dhuhr (الظهر)" },
+              { key: "asr", name: "Asr (العصر)" },
+              { key: "maghrib", name: "Maghrib (المغرب)" },
+              { key: "isha", name: "Isha (العشاء)" },
+            ] as { key: PrayerAlertKey; name: string }[]
+          ).map((p) => {
+            const isChecked = notificationSettings[p.key];
+            const activePrayerMode = getEffectivePrayerAdhanMode({
+              globalMode: selectedAdhanMode,
+              usePerPrayerModes,
+              perPrayerModes: notificationSettings.perPrayerModes,
+              prayerKey: p.key,
+            });
             return (
-              <button
-                type="button"
+              <div
                 key={p.key}
-                disabled={!notificationSettings.enabled}
-                onClick={() => onToggleNotificationItem(p.key as keyof NotificationSettings)}
-                className={`cursor-pointer p-3 rounded-xl border flex items-center justify-between transition text-left ${
+                className={`rounded-xl border transition ${
                   isChecked && notificationSettings.enabled
                     ? "bg-emerald-950/40 border-emerald-500/60 text-emerald-300"
                     : "bg-slate-950/40 border-slate-800/80 text-slate-400"
                 }`}
               >
-                <span className="font-semibold text-white">{p.name}</span>
-                <input
-                  type="checkbox"
-                  checked={isChecked && notificationSettings.enabled}
-                  readOnly
-                  tabIndex={-1}
-                  className="accent-emerald-500 pointer-events-none"
-                />
-              </button>
+                <button
+                  type="button"
+                  disabled={!notificationSettings.enabled}
+                  onClick={() => onToggleNotificationItem(p.key)}
+                  className="w-full cursor-pointer p-3 flex items-center justify-between text-left"
+                >
+                  <span className="font-semibold text-white">{p.name}</span>
+                  <input
+                    type="checkbox"
+                    checked={isChecked && notificationSettings.enabled}
+                    readOnly
+                    tabIndex={-1}
+                    className="accent-emerald-500 pointer-events-none"
+                  />
+                </button>
+
+                {usePerPrayerModes && isChecked && (
+                  <div
+                    className="px-3 pb-2.5 grid grid-cols-3 gap-1 text-[10px]"
+                    role="radiogroup"
+                    aria-label={`${p.name} alert mode`}
+                  >
+                    {(
+                      [
+                        { id: "notification", label: "Notification" },
+                        { id: "interruptible", label: "Interruptible" },
+                        { id: "uninterruptible", label: "Full Alarm" },
+                      ] as { id: AdhanAlertMode; label: string }[]
+                    ).map((opt) => {
+                      const chosen = activePrayerMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={chosen}
+                          disabled={!notificationSettings.enabled}
+                          onClick={() => handleSetSinglePrayerMode(p.key, opt.id)}
+                          className={`py-1.5 px-1.5 rounded-lg font-semibold border transition active:scale-95 ${
+                            chosen
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-slate-950/70 border-slate-800 text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>

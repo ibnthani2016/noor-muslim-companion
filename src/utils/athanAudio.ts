@@ -4,6 +4,9 @@ import type {
   AdhkarVoiceId,
   AthanVoiceId,
   BuiltInAdhkarVoiceId,
+  FajrAthanVoiceId,
+  PerPrayerAdhanModes,
+  PrayerAlertKey,
 } from "@/types";
 
 export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
@@ -383,11 +386,50 @@ export function getEffectiveAdhanMode(
   return normalizeAdhanMode(mode);
 }
 
+export const WORKDAY_SMART_PRAYER_MODES: Record<PrayerAlertKey, AdhanAlertMode> = {
+  fajr: "uninterruptible",
+  dhuhr: "notification",
+  asr: "notification",
+  maghrib: "interruptible",
+  isha: "interruptible",
+};
+
+export function getEffectivePrayerAdhanMode(options: {
+  globalMode?: unknown;
+  usePerPrayerModes?: boolean;
+  perPrayerModes?: PerPrayerAdhanModes;
+  prayerKey: PrayerAlertKey;
+  isAudioEnabled?: boolean;
+}): AdhanAlertMode {
+  if (options.isAudioEnabled === false) return "notification";
+  if (options.usePerPrayerModes && options.perPrayerModes) {
+    const specific = options.perPrayerModes[options.prayerKey];
+    if (
+      specific === "notification" ||
+      specific === "interruptible" ||
+      specific === "uninterruptible"
+    ) {
+      return specific;
+    }
+  }
+  return normalizeAdhanMode(options.globalMode);
+}
+
 export interface AthanVoiceOption {
   id: AthanVoiceId;
   name: string;
   subtitle: string;
   url: string | null; // null = synthesized 100% offline Web Audio gentle chime
+  isBundledOffline: boolean;
+  group: "bundled" | "library";
+}
+
+export interface FajrAthanVoiceOption {
+  id: FajrAthanVoiceId;
+  name: string;
+  subtitle: string;
+  url: string;
+  isBundledOffline: boolean;
 }
 
 export const ATHAN_VOICES: AthanVoiceOption[] = [
@@ -396,44 +438,148 @@ export const ATHAN_VOICES: AthanVoiceOption[] = [
     name: "Makkah (Masjid al-Haram)",
     subtitle: "Live Haramain recording (CC BY 3.0, offline-bundled)",
     url: "./audio/athan_makkah.m4a",
+    isBundledOffline: true,
+    group: "bundled",
   },
   {
     id: "madinah",
     name: "Madinah (Al-Masjid an-Nabawi)",
     subtitle: "Live Prophet's Mosque recording (CC BY 3.0, offline-bundled)",
     url: "./audio/athan_madinah.m4a",
+    isBundledOffline: true,
+    group: "bundled",
   },
   {
     id: "aqsa",
     name: "Classic Adhan (Aaqib Azeez)",
     subtitle: "Clear CC0 public-domain recording (offline-bundled)",
     url: "./audio/athan_classic.m4a",
+    isBundledOffline: true,
+    group: "bundled",
+  },
+  {
+    id: "takbir",
+    name: 'Short Takbir ("Allahu Akbar")',
+    subtitle: "10-second opening Takbir for work or quiet settings (offline-bundled)",
+    url: "./audio/athan_takbir.m4a",
+    isBundledOffline: true,
+    group: "bundled",
   },
   {
     id: "chime",
     name: "Gentle Offline Chime",
     subtitle: "100% offline synthesized soft bell (no audio file)",
     url: null,
+    isBundledOffline: true,
+    group: "bundled",
+  },
+  {
+    id: "alafasy",
+    name: "Sheikh Mishary Rashid Alafasy",
+    subtitle: "Kuwait • Clear melodious Adhan (Save Offline ready)",
+    url: "https://archive.org/download/AthanAlafasyHighQuality/Athan%20Alafasy-High%20Quality.mp3",
+    isBundledOffline: false,
+    group: "library",
+  },
+  {
+    id: "ali_mulla",
+    name: "Sheikh Ali Ahmad Mulla (Makkah)",
+    subtitle: "Chief Muezzin of Masjid al-Haram (Save Offline ready)",
+    url: "https://archive.org/download/alfirdwsiy1356856856835683535683_gmail/%D8%B9%D9%84%D9%8A%20%D8%A3%D8%AD%D9%85%D8%AF%20%D9%85%D9%84%D8%A7%20-%20%D8%A7%D8%B3%D8%AA%D9%85%D8%A7%D8%B9%20%D9%88%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86%20%D8%A7%D9%84%D9%83%D8%B1%D9%8A%D9%85%20-%20%D8%AA%D9%8A%20%D9%81%D9%8A%20%D9%82%D8%B1%D8%A2%D9%86.MP3",
+    isBundledOffline: false,
+    group: "library",
+  },
+  {
+    id: "surayhi",
+    name: "Sheikh Abdul Majeed Al-Suraihi (Madinah)",
+    subtitle: "Al-Masjid an-Nabawi Muezzin (Save Offline ready)",
+    url: "https://archive.org/download/MadinahAsrAdhan2913SheikhSurayhi/Madinah%20Asr%20Adhan%202-9-13%20Sheikh%20Surayhi.mp3",
+    isBundledOffline: false,
+    group: "library",
+  },
+  {
+    id: "qatami",
+    name: "Sheikh Nasser Al-Qatami (Riyadh)",
+    subtitle: "Warm, resonant Saudi Adhan (Save Offline ready)",
+    url: "https://archive.org/download/azan-by-nasir-al-qatami/Azan%20by%20Nasir%20Al%20Qatami.mp3",
+    isBundledOffline: false,
+    group: "library",
+  },
+  {
+    id: "egypt",
+    name: "Sheikh Abdulnasser Harak (Cairo, Egypt)",
+    subtitle: "Classic Egyptian Maqam Adhan (Save Offline ready)",
+    url: "https://archive.org/download/adhan-from-egypt-abdulnasser-harak/Adhan%20from%20Egypt%20Abdulnasser%20Harak.mp3",
+    isBundledOffline: false,
+    group: "library",
+  },
+  {
+    id: "quds",
+    name: "Masjid al-Aqsa, Jerusalem (Naji Al-Qazzaz)",
+    subtitle: "Live Al-Aqsa call to prayer (Save Offline ready)",
+    url: "https://archive.org/download/24-1445-9-10-2023/%D8%A3%D8%B0%D8%A7%D9%86%20%D8%A7%D9%84%D9%85%D8%BA%D8%B1%D8%A8%20%D9%8A%D8%B1%D9%81%D8%B9%D9%87%20%D9%86%D8%A7%D8%AC%D9%8A%20%D8%A7%D9%84%D9%82%D8%B2%D8%A7%D8%B2%20%D9%85%D9%86%20%D8%A7%D9%84%D9%85%D8%B3%D8%AC%D8%AF%20%D8%A7%D9%84%D8%A3%D9%82%D8%B5%D9%89%20%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D8%B1%D9%83%20%20%D8%A7%D9%84%D8%A5%D8%AB%D9%86%D9%8A%D9%86%2024%20%D8%B1%D8%A8%D9%8A%D8%B9%20%D8%A7%D9%84%D8%A3%D9%88%D9%84%201445%D9%87%D8%AC%D8%B1%D9%8A%209%2010%202023%D9%85.mp3",
+    isBundledOffline: false,
+    group: "library",
   },
 ];
 
-export const DEDICATED_FAJR_ATHAN = {
-  id: "fajr" as const,
-  name: "Malmö Mosque (Fajr)",
-  subtitle: 'Includes "As-salatu khayrun min an-nawm" (CC BY 3.0, offline-bundled)',
-  url: "./audio/athan_fajr.m4a",
-};
+export const FAJR_ATHAN_VOICES: FajrAthanVoiceOption[] = [
+  {
+    id: "fajr",
+    name: "Malmö Mosque (Fajr)",
+    subtitle: 'Includes "As-salatu khayrun min an-nawm" (CC BY 3.0, offline-bundled)',
+    url: "./audio/athan_fajr.m4a",
+    isBundledOffline: true,
+  },
+  {
+    id: "fajr_makkah",
+    name: "Makkah Masjid al-Haram (Fajr)",
+    subtitle: 'Haramain dawn Adhan with "As-salatu khayrun min an-nawm" (Save Offline ready)',
+    url: "https://archive.org/download/AzanFajrPrayerFromTheHolyMosqueInMecca/wma.mp3",
+    isBundledOffline: false,
+  },
+  {
+    id: "fajr_alafasy",
+    name: "Sheikh Mishary Alafasy (Fajr)",
+    subtitle: 'Alafasy dawn Adhan with "As-salatu khayrun min an-nawm" (Save Offline ready)',
+    url: "https://archive.org/download/AthanAl-fajirMuhammediezanMisharyRashedAlafasy/AthanAl-fajirMuhammediezanMisharyRashedAlafasy.mp3",
+    isBundledOffline: false,
+  },
+];
+
+export const DEDICATED_FAJR_ATHAN = FAJR_ATHAN_VOICES[0];
+
+export function normalizeFajrAthanVoiceId(raw?: unknown): FajrAthanVoiceId {
+  if (raw === "fajr" || raw === "fajr_makkah" || raw === "fajr_alafasy") {
+    return raw;
+  }
+  return "fajr";
+}
+
+export function getFajrAthanMeta(id?: unknown): FajrAthanVoiceOption {
+  const normalized = normalizeFajrAthanVoiceId(id);
+  return FAJR_ATHAN_VOICES.find((v) => v.id === normalized) || FAJR_ATHAN_VOICES[0];
+}
 
 export function getAthanVoiceMeta(id: AthanVoiceId | undefined): AthanVoiceOption {
   return ATHAN_VOICES.find((v) => v.id === id) || ATHAN_VOICES[0];
 }
 
+export function resolveAnyAthanVoiceMeta(
+  id: AthanVoiceId | FajrAthanVoiceId | undefined
+): { id: AthanVoiceId | FajrAthanVoiceId; name: string; subtitle: string; url: string | null; isBundledOffline: boolean } {
+  if (id === "fajr" || id === "fajr_makkah" || id === "fajr_alafasy") {
+    return getFajrAthanMeta(id);
+  }
+  return getAthanVoiceMeta(id);
+}
+
 /**
- * Cache a bundled local Athan audio file into `noor-athan-audio-v2` so Service Worker
- * playback works offline across Web, PWA, and GitHub Pages.
+ * Cache an Athan audio file (bundled or remote library Muezzin) into CacheStorage so
+ * Web, PWA, and Cloudflare playback works offline after first download.
  */
-export async function cacheAthanVoice(voiceId: AthanVoiceId): Promise<boolean> {
-  const voice = getAthanVoiceMeta(voiceId);
+export async function cacheAthanVoice(voiceId: AthanVoiceId | FajrAthanVoiceId): Promise<boolean> {
+  const voice = resolveAnyAthanVoiceMeta(voiceId);
   if (!voice.url) return true;
   if (typeof window === "undefined" || !("caches" in window)) return false;
 
@@ -443,7 +589,8 @@ export async function cacheAthanVoice(voiceId: AthanVoiceId): Promise<boolean> {
     const existing = await cache.match(resolvedUrl);
     if (existing) return true;
 
-    const res = await fetch(resolvedUrl);
+    const isRemote = /^https?:\/\//i.test(voice.url);
+    const res = await fetch(resolvedUrl, isRemote ? { mode: "cors" } : undefined);
     if (res && res.ok) {
       await cache.put(resolvedUrl, res);
       return true;
@@ -454,8 +601,10 @@ export async function cacheAthanVoice(voiceId: AthanVoiceId): Promise<boolean> {
   }
 }
 
-export async function isAthanVoiceCached(voiceId: AthanVoiceId): Promise<boolean> {
-  const voice = getAthanVoiceMeta(voiceId);
+export async function isAthanVoiceCached(
+  voiceId: AthanVoiceId | FajrAthanVoiceId
+): Promise<boolean> {
+  const voice = resolveAnyAthanVoiceMeta(voiceId);
   if (!voice.url) return true;
   if (typeof window === "undefined" || !("caches" in window)) return false;
   try {
@@ -466,6 +615,26 @@ export async function isAthanVoiceCached(voiceId: AthanVoiceId): Promise<boolean
   } catch {
     return false;
   }
+}
+
+export async function getCachedAthanPlaybackUrl(
+  voiceId: AthanVoiceId | FajrAthanVoiceId
+): Promise<string | null> {
+  const voice = resolveAnyAthanVoiceMeta(voiceId);
+  if (!voice.url) return null;
+  if (typeof window === "undefined" || !("caches" in window)) return voice.url;
+  try {
+    const cache = await caches.open(ATHAN_CACHE_NAME);
+    const resolvedUrl = new URL(voice.url, window.location.href).href;
+    const hit = await cache.match(resolvedUrl);
+    if (hit) {
+      const blob = await hit.blob();
+      return URL.createObjectURL(blob);
+    }
+  } catch {
+    // Fall back to direct URL
+  }
+  return voice.url;
 }
 
 /**

@@ -257,9 +257,23 @@ export interface QuranJumpRequest {
   nonce: number;
 }
 
-// Phase 7: Muezzin Athan Voices, Sunnah Prayers, Custom Tasbih & Home Masjid Iqamah
-export type AthanVoiceId = "makkah" | "madinah" | "aqsa" | "chime";
+// Phase 7+: Muezzin Athan Voices, Per-Prayer Alert Modes, Sunnah Prayers, Custom Tasbih & Home Masjid Iqamah
+export type AthanVoiceId =
+  | "makkah"
+  | "madinah"
+  | "aqsa"
+  | "takbir"
+  | "chime"
+  | "alafasy"
+  | "ali_mulla"
+  | "surayhi"
+  | "qatami"
+  | "egypt"
+  | "quds";
+export type FajrAthanVoiceId = "fajr" | "fajr_makkah" | "fajr_alafasy";
+export type PrayerAlertKey = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
 export type AdhanAlertMode = "notification" | "interruptible" | "uninterruptible";
+export type PerPrayerAdhanModes = Partial<Record<PrayerAlertKey, AdhanAlertMode>>;
 export type AdhkarAlertMode = "notification" | "read-aloud";
 export type MorningAdhkarAlertMode = AdhkarAlertMode;
 export type BuiltInAdhkarVoiceId =

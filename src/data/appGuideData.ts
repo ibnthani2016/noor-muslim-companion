@@ -435,11 +435,11 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: "settings-notifications",
-        title: "3-Mode Prayer Alerts, Suhoor Wake-Up, Morning & Evening Adhkar Read-Aloud & Stop Controls",
+        title: "Per-Prayer Alert Modes, 11-Voice Muezzin Library, Multi-Voice Adhkar & Stop Controls",
         summary:
-          "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, full-screen Stop Adhan screen). Includes 3 open-license Adhan voices, gentle chime, dedicated Malmö Mosque Fajr Adhan, optional Morning and Evening Adhkar Read-Aloud (30m after Sunrise and 30m after Asr) with 4 alternate spoken voices, Pre-Fajr Suhoor wake-up alarms, Night-Before Sunnah fasting reminders, and Android Home Screen Widget pinning.",
+          "Pick between 1. Notification Only, 2. Interruptible Adhan (Notification volume, yields to calls/audio, swipe-dismissible), and 3. Full Uninterruptible (loud Alarm volume, full-screen Stop Adhan screen). Choose either one global mode for all 5 prayers or a different alert mode for each individual prayer (with a 1-tap Workday Smart Preset). Includes 5 built-in offline Adhan options (Makkah, Madinah, Classic, 10s Short Takbir, Gentle Chime), 6 extended offline-cacheable Muezzins (Alafasy, Ali Mulla, Madinah Surayhi, Nasser Al-Qatami, Egypt Harak, Al-Aqsa Qazzaz), 3 Dedicated Fajr Adhan choices (Malmö Mosque built-in offline, Makkah Haramain Fajr, and Alafasy Fajr), 15 Morning/Evening Adhkar voice options (8 Human Sheikhs + neural Arabic/English speakers + installed phone voices), Pre-Fajr Suhoor wake-up alarms, Night-Before Sunnah fasting reminders, and Android Home Screen Widget pinning.",
         howToUse:
-          "Set your prayer alert mode, choose whether Morning and Evening Adhkar are Not Read Aloud or Read Aloud, configure optional Suhoor and Sunnah fasting alarms, and run the 10-second Test buttons to preview.",
+          "Choose Same for all 5 prayers or Choose per prayer (or tap Apply Workday Preset), pick your Muezzin and Dedicated Fajr Adhan with optional Save Offline caching, set Morning and Evening Adhkar Read-Aloud preferences, and run the 10-second Test buttons to preview.",
         note:
           "On Android phones like Infinix, Tecno, Xiaomi, and Samsung, set Noor's Battery setting to Unrestricted. You can silence any active Adhan, Suhoor alarm, or Morning/Evening Adhkar call from the lockscreen Stop button, heads-up banner, in-app red Stop bar, Home Screen Widget Mute pill, or either Volume key.",
       },

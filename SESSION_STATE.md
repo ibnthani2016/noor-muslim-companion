@@ -3,7 +3,7 @@
 **Date:** 2026-12-30  
 **Project:** Noor Companion (`muslim-companion`)  
 **Location:** `C:\Users\HP\.gemini\antigravity\scratch\muslim-companion`  
-**Current State:** `v1.1.0+` Multi-Voice Human Sheikh & Neural Adhkar Engine Verified, Live on GitHub Pages + Cloudflare Worker  
+**Current State:** `v1.1.0+` Expanded 11-Voice Muezzin Library, Optional Per-Prayer Alert Modes & Full-App Cloudflare Workers Deployment Verified, Live on Cloudflare Workers (`noor.ibnthani2018.workers.dev`) + GitHub Pages  
 
 ---
 
@@ -38,3 +38,4 @@ All decisions are detailed in [`decisions.md`](file:///C:/Users/HP/.gemini/antig
 - **[DEC-060]** through **[DEC-062]**: `v1.1.0` Offline Android Home Screen Prayer Widget, Pre-Fajr Suhoor & Sunni-Fiqh-Aware Sunnah Fasting Alarms, External Production Release Keystore Signing, and Keyless GitHub Release Update Checker (2026-12-24).
 - **[DEC-063]**: Deferred `v1.2.0` / `v1.3.0` Feature Roadmap stored in [`ROADMAP.md`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/ROADMAP.md) (Mosque Auto-Silence DND, Hausa & Yoruba Offline Quran Packs, Jumu'ah Sunnah Card, Offline 40 Hadith Nawawi & Riyad as-Salihin, 99 Names of Allah, and iOS Physical Build Pass).
 - **[DEC-064]**: Multi-Voice Adhkar Engine: 8 Human Sheikh Reciters, Per-Dua Studio Audio Across All 132 Hisn al-Muslim Chapters (`267` supplications), Distinct Male/Female Neural Speaker Unlocks, Bilingual Arabic+English Mode, Live Installed Device Voice Picker, 1-Tap Preview, and Offline Sheikh Caching (2026-12-30).
+- **[DEC-065]**: Expanded 11-Voice Muezzin Adhan Library (5 Built-In Offline Including 10.5s Short Takbir + 6 Extended Archive.org Muezzins + 3 Dedicated Fajr Adhan Voices), Optional Per-Prayer Alert Modes (`Same for all 5` vs `Choose per prayer` + Workday Smart Preset), and Full-App Cloudflare Workers Static Assets Deployment (`https://noor.ibnthani2018.workers.dev` via `cf deploy ./out`) (2026-12-30).

@@ -49,6 +49,7 @@ import { showToast } from "@/components/ToastHost";
 import {
   cacheAthanVoice,
   getAthanVoiceMeta,
+  getCachedAthanPlaybackUrl,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
 import {
@@ -190,6 +191,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
 }) => {
   const [isPlayingAthan, setIsPlayingAthan] = useState(false);
   const athanAudioRef = useRef<HTMLAudioElement | null>(null);
+  const athanBlobUrlRef = useRef<string | null>(null);
   const [heroMode, setHeroMode] = useState<"prayer" | "fasting">("prayer");
   const [liveCountdown, setLiveCountdown] = useState<string>(timeRemaining || "00:00:00");
   const [isMasjidsOpen, setIsMasjidsOpen] = useState(false);
@@ -317,6 +319,10 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
         athanAudioRef.current.pause();
         athanAudioRef.current.currentTime = 0;
         athanAudioRef.current = null;
+      }
+      if (athanBlobUrlRef.current) {
+        URL.revokeObjectURL(athanBlobUrlRef.current);
+        athanBlobUrlRef.current = null;
       }
     };
   }, []);
@@ -469,15 +475,22 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
     return streak;
   }, [salahHistory, todayKey]);
 
-  const toggleAthanAudio = () => {
+  const toggleAthanAudio = async () => {
     if (!isAudioEnabled) {
       return;
     }
+    const revokeBlob = () => {
+      if (athanBlobUrlRef.current) {
+        URL.revokeObjectURL(athanBlobUrlRef.current);
+        athanBlobUrlRef.current = null;
+      }
+    };
     if (isPlayingAthan) {
       if (athanAudioRef.current) {
         athanAudioRef.current.pause();
         athanAudioRef.current.currentTime = 0;
       }
+      revokeBlob();
       setIsPlayingAthan(false);
       return;
     }
@@ -490,8 +503,14 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       return;
     }
 
+    const cachedBlobUrl = await getCachedAthanPlaybackUrl(athanVoice);
+    if (cachedBlobUrl) {
+      revokeBlob();
+      athanBlobUrlRef.current = cachedBlobUrl;
+    }
+
     const ATHAN_SOURCES = [
-      voiceMeta.url,
+      cachedBlobUrl || voiceMeta.url,
       "./audio/athan_makkah.m4a",
       "./audio/athan_madinah.m4a",
     ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
@@ -502,27 +521,34 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
       athanAudioRef.current.currentTime = 0;
     }
 
-    // Cache selected Athan MP3 quietly in CacheStorage for offline reuse
-    cacheAthanVoice(athanVoice);
+    // Cache selected Athan audio quietly in CacheStorage for offline reuse
+    if (!cachedBlobUrl) {
+      void cacheAthanVoice(athanVoice);
+    }
 
     const audio = new Audio(ATHAN_SOURCES[0]);
     athanAudioRef.current = audio;
 
-    audio.onended = () => setIsPlayingAthan(false);
+    audio.onended = () => {
+      revokeBlob();
+      setIsPlayingAthan(false);
+    };
     audio.onerror = () => {
       sourceIdx += 1;
       if (sourceIdx < ATHAN_SOURCES.length && athanAudioRef.current === audio) {
         audio.src = ATHAN_SOURCES[sourceIdx];
         audio.load();
         audio.play().catch(() => {
+          revokeBlob();
           setIsPlayingAthan(false);
         });
         return;
       }
+      revokeBlob();
       setIsPlayingAthan(false);
       showToast(
         typeof navigator !== "undefined" && !navigator.onLine
-          ? "Athan voice not cached yet. Switch to Gentle Offline Chime in Settings or play once online."
+          ? "Athan voice not cached yet. Save it offline in Settings or switch to a built-in Muezzin."
           : "Could not load Athan audio stream right now.",
         "error"
       );
@@ -531,6 +557,7 @@ export const PrayerTimes: React.FC<PrayerTimesProps> = ({
     setIsPlayingAthan(true);
     audio.play().catch((e) => {
       console.warn("Audio play prevented:", e);
+      revokeBlob();
       setIsPlayingAthan(false);
     });
   };

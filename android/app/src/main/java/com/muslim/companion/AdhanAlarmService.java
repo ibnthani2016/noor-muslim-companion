@@ -766,9 +766,50 @@ public class AdhanAlarmService extends Service {
         return builder.build();
     }
 
+    @Nullable
+    public static String resolveRemoteAthanUrl(@Nullable String voiceRaw) {
+        if (voiceRaw == null) return null;
+        String voice = voiceRaw.trim().toLowerCase(Locale.US);
+        switch (voice) {
+            case "alafasy":
+                return "https://archive.org/download/AthanAlafasyHighQuality/Athan%20Alafasy-High%20Quality.mp3";
+            case "ali_mulla":
+                return "https://archive.org/download/alfirdwsiy1356856856835683535683_gmail/%D8%B9%D9%84%D9%8A%20%D8%A3%D8%AD%D9%85%D8%AF%20%D9%85%D9%84%D8%A7%20-%20%D8%A7%D8%B3%D8%AA%D9%85%D8%A7%D8%B9%20%D9%88%D8%AA%D8%AD%D9%85%D9%8A%D9%84%20%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86%20%D8%A7%D9%84%D9%83%D8%B1%D9%8A%D9%85%20-%20%D8%AA%D9%8A%20%D9%81%D9%8A%20%D9%82%D8%B1%D8%A2%D9%86.MP3";
+            case "surayhi":
+                return "https://archive.org/download/MadinahAsrAdhan2913SheikhSurayhi/Madinah%20Asr%20Adhan%202-9-13%20Sheikh%20Surayhi.mp3";
+            case "qatami":
+                return "https://archive.org/download/azan-by-nasir-al-qatami/Azan%20by%20Nasir%20Al%20Qatami.mp3";
+            case "egypt":
+                return "https://archive.org/download/adhan-from-egypt-abdulnasser-harak/Adhan%20from%20Egypt%20Abdulnasser%20Harak.mp3";
+            case "quds":
+                return "https://archive.org/download/24-1445-9-10-2023/%D8%A3%D8%B0%D8%A7%D9%86%20%D8%A7%D9%84%D9%85%D8%BA%D8%B1%D8%A8%20%D9%8A%D8%B1%D9%81%D8%B9%D9%87%20%D9%86%D8%A7%D8%AC%D9%8A%20%D8%A7%D9%84%D9%82%D8%B2%D8%A7%D8%B2%20%D9%85%D9%86%20%D8%A7%D9%84%D9%85%D8%B3%D8%AC%D8%AF%20%D8%A7%D9%84%D8%A3%D9%82%D8%B5%D9%89%20%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D8%B1%D9%83%20%20%D8%A7%D9%84%D8%A5%D8%AB%D9%86%D9%8A%D9%86%2024%20%D8%B1%D8%A8%D9%8A%D8%B9%20%D8%A7%D9%84%D8%A3%D9%88%D9%84%201445%D9%87%D8%AC%D8%B1%D9%8A%209%2010%202023%D9%85.mp3";
+            case "fajr_makkah":
+                return "https://archive.org/download/AzanFajrPrayerFromTheHolyMosqueInMecca/wma.mp3";
+            case "fajr_alafasy":
+                return "https://archive.org/download/AthanAl-fajirMuhammediezanMisharyRashedAlafasy/AthanAl-fajirMuhammediezanMisharyRashedAlafasy.mp3";
+            default:
+                return null;
+        }
+    }
+
+    public static File getAthanCacheFile(Context context, String voiceRaw) {
+        String safe = (voiceRaw == null ? "makkah" : voiceRaw.trim().toLowerCase(Locale.US))
+            .replaceAll("[^a-z0-9_]", "");
+        if (safe.isEmpty()) safe = "makkah";
+        File dir = new File(context.getFilesDir(), "athan_voices");
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return new File(dir, safe + ".mp3");
+    }
+
     private int resolveRawResource(String voice) {
         if (isSuhoorVoice(voice)) return R.raw.athan;
-        if ("fajr".equals(voice)) return R.raw.athan_fajr;
+        if ("fajr".equals(voice) || "fajr_makkah".equals(voice) || "fajr_alafasy".equals(voice)) {
+            return R.raw.athan_fajr;
+        }
+        if ("takbir".equals(voice)) return R.raw.athan_takbir;
         if ("madinah".equals(voice)) return R.raw.athan_madinah;
         if ("aqsa".equals(voice) || "classic".equals(voice)) return R.raw.athan_classic;
         if ("chime".equals(voice)) return R.raw.athan;
@@ -823,7 +864,112 @@ public class AdhanAlarmService extends Service {
             return;
         }
 
+        String remoteAthanUrl = resolveRemoteAthanUrl(voice);
+        if (remoteAthanUrl != null) {
+            startRemoteAthanPlayback(voice, remoteAthanUrl, attrs);
+            return;
+        }
+
         startRawMediaPlayback(resolveRawResource(voice), attrs, isSuhoorVoice(voice));
+    }
+
+    private void startRemoteAthanPlayback(String voice, String remoteUrl, AudioAttributes attrs) {
+        sIsPlaying = true;
+        final int fallbackRaw = resolveRawResource(voice);
+        File cachedFile = getAthanCacheFile(this, voice);
+        if (cachedFile.exists() && cachedFile.length() > 16384L) {
+            try {
+                MediaPlayer mp = new MediaPlayer();
+                mediaPlayer = mp;
+                mp.setAudioAttributes(attrs);
+                mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+                mp.setDataSource(cachedFile.getAbsolutePath());
+                mp.setVolume(1.0f, 1.0f);
+                mp.setOnCompletionListener(player -> stopAndRelease(true));
+                mp.setOnErrorListener((player, what, extra) -> {
+                    startRawMediaPlayback(fallbackRaw, attrs, false);
+                    return true;
+                });
+                mp.prepare();
+                mp.start();
+                sIsPlaying = true;
+                return;
+            } catch (Exception e) {
+                try {
+                    if (mediaPlayer != null) mediaPlayer.release();
+                } catch (Exception ignored) {}
+                mediaPlayer = null;
+            }
+        }
+
+        if (!isNetworkAvailable(this)) {
+            startRawMediaPlayback(fallbackRaw, attrs, false);
+            return;
+        }
+
+        final AdhanAlarmService owner = this;
+        try {
+            final MediaPlayer mp = new MediaPlayer();
+            mediaPlayer = mp;
+            mp.setAudioAttributes(attrs);
+            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setDataSource(remoteUrl);
+            mp.setVolume(1.0f, 1.0f);
+
+            pendingStreamFallback = () -> {
+                if (!sIsPlaying || sActiveInstance != owner || mediaPlayer != mp) return;
+                try {
+                    if (!mp.isPlaying()) {
+                        try {
+                            mp.release();
+                        } catch (Exception ignored) {}
+                        mediaPlayer = null;
+                        startRawMediaPlayback(fallbackRaw, attrs, false);
+                    }
+                } catch (Exception e) {
+                    mediaPlayer = null;
+                    startRawMediaPlayback(fallbackRaw, attrs, false);
+                }
+            };
+            safetyHandler.postDelayed(pendingStreamFallback, 6000L);
+
+            mp.setOnPreparedListener(player -> {
+                if (pendingStreamFallback != null) {
+                    safetyHandler.removeCallbacks(pendingStreamFallback);
+                    pendingStreamFallback = null;
+                }
+                if (!sIsPlaying || sActiveInstance != owner || mediaPlayer != player) return;
+                try {
+                    player.start();
+                    sIsPlaying = true;
+                } catch (Exception e) {
+                    startRawMediaPlayback(fallbackRaw, attrs, false);
+                }
+            });
+            mp.setOnCompletionListener(player -> stopAndRelease(true));
+            mp.setOnErrorListener((player, what, extra) -> {
+                if (pendingStreamFallback != null) {
+                    safetyHandler.removeCallbacks(pendingStreamFallback);
+                    pendingStreamFallback = null;
+                }
+                try {
+                    player.release();
+                } catch (Exception ignored) {}
+                if (mediaPlayer == player) mediaPlayer = null;
+                if (sIsPlaying && sActiveInstance == owner) {
+                    startRawMediaPlayback(fallbackRaw, attrs, false);
+                }
+                return true;
+            });
+            mp.prepareAsync();
+        } catch (Exception e) {
+            if (pendingStreamFallback != null) {
+                safetyHandler.removeCallbacks(pendingStreamFallback);
+                pendingStreamFallback = null;
+            }
+            mediaPlayer = null;
+            startRawMediaPlayback(fallbackRaw, attrs, false);
+        }
     }
 
     private void startSheikhAdhkarPlayback(

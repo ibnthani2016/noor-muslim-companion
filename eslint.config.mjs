@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "android/**",
     "ios/**",
     "workers/**",
+    ".cloudflare/**",
+    "cloudflare.config.ts",
     "next-env.d.ts",
   ]),
 ]);

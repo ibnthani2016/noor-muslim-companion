@@ -11,15 +11,18 @@ import {
   ThemeScheduleMode,
   AdhanAlertMode,
   AthanVoiceId,
+  FajrAthanVoiceId,
 } from "@/types";
 import {
   ADHAN_ALERT_MODES,
   cacheAthanVoice,
-  DEDICATED_FAJR_ATHAN,
   getAthanVoiceMeta,
+  getCachedAthanPlaybackUrl,
   normalizeAdhanMode,
   playSoftOfflineChime,
+  resolveAnyAthanVoiceMeta,
 } from "@/utils/athanAudio";
+import { cacheNativeAthanVoice } from "@/utils/notifications";
 import { SettingsNotificationsTab } from "@/components/SettingsNotificationsTab";
 import {
   COUNTRY_DIRECTORY,
@@ -212,7 +215,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof window !== "undefined" && "Notification" in window ? Notification.permission : "default"
   );
-  const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | "fajr" | null>(null);
+  const [previewingVoice, setPreviewingVoice] = useState<AthanVoiceId | FajrAthanVoiceId | null>(null);
+  const athanPreviewBlobRef = useRef<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
   const [updateCheckResult, setUpdateCheckResult] = useState<AppUpdateCheckResult | null>(null);
   const athanPreviewRef = useRef<HTMLAudioElement | null>(null);
@@ -422,44 +426,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSelectAthanVoice = async (voiceId: AthanVoiceId) => {
     onUpdateNotifications({ ...notificationSettings, athanVoice: voiceId });
     const meta = getAthanVoiceMeta(voiceId);
-    const cached = await cacheAthanVoice(voiceId);
+    const [webCached] = await Promise.all([
+      cacheAthanVoice(voiceId),
+      cacheNativeAthanVoice(voiceId),
+    ]);
     showToast(
-      cached
+      webCached || meta.isBundledOffline
         ? `${meta.name} selected and ready offline.`
         : `${meta.name} selected.`,
       "success"
     );
   };
 
-  const handlePreviewVoice = (voiceId: AthanVoiceId | "fajr") => {
+  const handlePreviewVoice = (voiceId: AthanVoiceId | FajrAthanVoiceId) => {
     if (athanPreviewRef.current) {
       athanPreviewRef.current.pause();
       athanPreviewRef.current = null;
+    }
+    if (athanPreviewBlobRef.current) {
+      URL.revokeObjectURL(athanPreviewBlobRef.current);
+      athanPreviewBlobRef.current = null;
     }
     if (previewingVoice === voiceId) {
       setPreviewingVoice(null);
       return;
     }
-    const targetUrl =
-      voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.url : getAthanVoiceMeta(voiceId).url;
-    if (!targetUrl) {
+    const meta = resolveAnyAthanVoiceMeta(voiceId);
+    if (!meta.url) {
       playSoftOfflineChime();
       setPreviewingVoice(voiceId);
       setTimeout(() => setPreviewingVoice(null), 1600);
       return;
     }
-    if (voiceId !== "fajr") {
-      cacheAthanVoice(voiceId);
-    }
-    const audio = new Audio(targetUrl);
-    athanPreviewRef.current = audio;
+    void cacheAthanVoice(voiceId);
     setPreviewingVoice(voiceId);
-    audio.onended = () => setPreviewingVoice(null);
-    audio.onerror = () => {
-      setPreviewingVoice(null);
-      showToast("Could not play this Muezzin preview offline yet.", "error");
-    };
-    audio.play().catch(() => setPreviewingVoice(null));
+    void getCachedAthanPlaybackUrl(voiceId).then((src) => {
+      const playSrc = src || meta.url;
+      if (!playSrc) {
+        setPreviewingVoice(null);
+        return;
+      }
+      if (playSrc.startsWith("blob:")) {
+        athanPreviewBlobRef.current = playSrc;
+      }
+      const audio = new Audio(playSrc);
+      athanPreviewRef.current = audio;
+      audio.onended = () => setPreviewingVoice(null);
+      audio.onerror = () => {
+        setPreviewingVoice(null);
+        showToast("Could not play this Muezzin preview offline yet.", "error");
+      };
+      audio.play().catch(() => setPreviewingVoice(null));
+    });
   };
 
   const handleRequestPermission = async () => {

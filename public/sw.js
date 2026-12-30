@@ -1,10 +1,10 @@
 /**
  * Noor Companion — Offline App-Shell Service Worker
- * Scope-aware so it works identically at localhost (`/`) and GitHub Pages (`/noor-muslim-companion/`).
- * Leaves `noor-quran-audio-v1` untouched so user-downloaded Qari MP3s persist across app updates.
+ * Scope-aware so it works identically on Cloudflare Workers (`/`), localhost (`/`), and GitHub Pages (`/noor-muslim-companion/`).
+ * Leaves `noor-quran-audio-v1` and `noor-athan-audio-v3` untouched so user-downloaded audio persists across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v41";
+const SHELL_CACHE = "noor-app-shell-v42";
 const ATHAN_CACHE = "noor-athan-audio-v3";
 const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1", ATHAN_CACHE]);
 

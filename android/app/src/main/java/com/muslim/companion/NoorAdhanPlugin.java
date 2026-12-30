@@ -175,6 +175,53 @@ public class NoorAdhanPlugin extends Plugin {
     }
 
     /**
+     * Downloads a remote Muezzin Adhan MP3 into filesDir/athan_voices so scheduled Android prayer
+     * alarms play that Muezzin 100% offline.
+     */
+    @PluginMethod
+    public void cacheAthanVoiceNative(PluginCall call) {
+        final Context appCtx = getContext().getApplicationContext();
+        final String voiceId = call.getString("voiceId", "makkah");
+        final String remoteUrl = AdhanAlarmService.resolveRemoteAthanUrl(voiceId);
+        if (remoteUrl == null) {
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            res.put("cached", true);
+            call.resolve(res);
+            return;
+        }
+
+        new Thread(() -> {
+            File dest = AdhanAlarmService.getAthanCacheFile(appCtx, voiceId);
+            boolean ok = (dest.exists() && dest.length() > 16384L)
+                || downloadToFile(remoteUrl, dest);
+            JSObject res = new JSObject();
+            res.put("ok", ok);
+            res.put("cached", ok);
+            call.resolve(res);
+        }, "NoorAthanCache").start();
+    }
+
+    @PluginMethod
+    public void getCachedAthanVoicesNative(PluginCall call) {
+        Context ctx = getContext();
+        String[] candidates = new String[] {
+            "alafasy", "ali_mulla", "surayhi", "qatami", "egypt", "quds",
+            "fajr_makkah", "fajr_alafasy"
+        };
+        JSArray ids = new JSArray();
+        for (String id : candidates) {
+            File f = AdhanAlarmService.getAthanCacheFile(ctx, id);
+            if (f.exists() && f.length() > 16384L) {
+                ids.put(id);
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("cachedIds", ids);
+        call.resolve(res);
+    }
+
+    /**
      * Checks whether a Human Sheikh's Morning and Evening Adhkar recitations are saved locally
      * inside filesDir so scheduled Read-Aloud alarms play the Sheikh 100% offline.
      */

@@ -5,7 +5,10 @@ import type {
   AdhkarAlertMode,
   AdhkarVoiceId,
   AthanVoiceId,
+  FajrAthanVoiceId,
   MorningAdhkarAlertMode,
+  PerPrayerAdhanModes,
+  PrayerAlertKey,
   PrayerTimeItem,
 } from "@/types";
 import {
@@ -14,20 +17,25 @@ import {
   ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_OPTIONS,
   ADHKAR_VOICE_STORAGE_KEY,
-  DEDICATED_FAJR_ATHAN,
   DEFAULT_ADHKAR_VOICE_ID,
   extractDeviceVoiceName,
+  FAJR_ATHAN_VOICES,
   formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
-  getAthanVoiceMeta,
+  getCachedAthanPlaybackUrl,
   getEffectiveAdhanMode,
+  getEffectivePrayerAdhanMode,
+  getFajrAthanMeta,
   isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
   normalizeAdhkarVoiceId,
+  normalizeFajrAthanVoiceId,
   normalizeMorningAdhkarMode,
   playSoftOfflineChime,
+  resolveAnyAthanVoiceMeta,
+  WORKDAY_SMART_PRAYER_MODES,
 } from "@/utils/athanAudio";
 import {
   getSheikhSessionTrackForCategory,
@@ -54,19 +62,24 @@ export {
   ADHKAR_VOICE_STORAGE_KEY,
   DEFAULT_ADHKAR_VOICE_ID,
   extractDeviceVoiceName,
+  FAJR_ATHAN_VOICES,
   formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
+  getEffectivePrayerAdhanMode,
+  getFajrAthanMeta,
   isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
   normalizeAdhkarVoiceId,
+  normalizeFajrAthanVoiceId,
   normalizeMorningAdhkarMode,
   normalizeSuhoorAlarmMode,
   normalizeSuhoorAlarmScope,
   normalizeSuhoorLeadMinutes,
   SUHOOR_LEAD_OPTIONS,
+  WORKDAY_SMART_PRAYER_MODES,
 };
 export type {
   AdhanModeOption,
@@ -169,6 +182,8 @@ interface NoorAdhanNativePlugin {
   cacheSheikhAdhkar(options: {
     voicePreset: string;
   }): Promise<{ ok: boolean; morningCached: boolean; eveningCached: boolean }>;
+  cacheAthanVoiceNative(options: { voiceId: string }): Promise<{ ok: boolean; cached: boolean }>;
+  getCachedAthanVoicesNative(): Promise<{ cachedIds: string[] }>;
   getPlaybackStatus(): Promise<NativeAdhanPlaybackStatus>;
   getAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus>;
   syncWidgetData(options: {
@@ -445,6 +460,28 @@ export async function getNativeSheikhAlarmCacheStatus(
   }
 }
 
+export async function cacheNativeAthanVoice(
+  voiceId: AthanVoiceId | FajrAthanVoiceId
+): Promise<boolean> {
+  if (!isAndroidNative()) return false;
+  try {
+    const res = await NoorAdhan.cacheAthanVoiceNative({ voiceId });
+    return Boolean(res?.ok || res?.cached);
+  } catch {
+    return false;
+  }
+}
+
+export async function getNativeCachedAthanVoices(): Promise<string[]> {
+  if (!isAndroidNative()) return [];
+  try {
+    const res = await NoorAdhan.getCachedAthanVoicesNative();
+    return Array.isArray(res?.cachedIds) ? res.cachedIds : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function cacheNativeSheikhAlarmAudio(
   voiceId: AdhkarVoiceId
 ): Promise<{ ok: boolean; morningCached: boolean; eveningCached: boolean }> {
@@ -701,7 +738,10 @@ export interface NotificationSettings {
   prePrayerMinutes?: 0 | 5 | 10 | 15;
   athanVoice?: AthanVoiceId;
   dedicatedFajrAdhan?: boolean;
+  fajrAdhanVoice?: FajrAthanVoiceId;
   adhanMode?: AdhanAlertMode;
+  usePerPrayerModes?: boolean;
+  perPrayerModes?: PerPrayerAdhanModes;
   suhoorAlarmEnabled?: boolean;
   suhoorLeadMinutes?: SuhoorLeadMinutes;
   suhoorAlarmScope?: SuhoorAlarmScope;
@@ -726,7 +766,16 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   prePrayerMinutes: 0,
   athanVoice: "makkah",
   dedicatedFajrAdhan: true,
+  fajrAdhanVoice: "fajr",
   adhanMode: "uninterruptible",
+  usePerPrayerModes: false,
+  perPrayerModes: {
+    fajr: "uninterruptible",
+    dhuhr: "uninterruptible",
+    asr: "uninterruptible",
+    maghrib: "uninterruptible",
+    isha: "uninterruptible",
+  },
   suhoorAlarmEnabled: false,
   suhoorLeadMinutes: 45,
   suhoorAlarmScope: "fasting-days",
@@ -783,9 +832,11 @@ const LEGACY_CHANNEL_IDS = [
 const REMINDER_CHANNEL_ID = "noor_adhkar_reminders_v2";
 const TEST_ATHAN_NOTIFICATION_ID = 99999;
 
-const ATHAN_CHANNEL_MAP: Record<
-  AthanVoiceId,
-  { id: string; name: string; sound: string; iosSound: string; importance: 4 | 5 }
+const ATHAN_CHANNEL_MAP: Partial<
+  Record<
+    AthanVoiceId,
+    { id: string; name: string; sound: string; iosSound: string; importance: 4 | 5 }
+  >
 > = {
   makkah: {
     id: "noor_athan_makkah_v4",
@@ -808,6 +859,13 @@ const ATHAN_CHANNEL_MAP: Record<
     iosSound: "athan_classic.caf",
     importance: 5,
   },
+  takbir: {
+    id: "noor_athan_takbir_v4",
+    name: "Athan (Short Takbir)",
+    sound: "athan_takbir.m4a",
+    iosSound: "athan_takbir.caf",
+    importance: 5,
+  },
   chime: {
     id: "noor_athan_chime_v4",
     name: "Athan (Gentle Chime)",
@@ -823,7 +881,7 @@ export function isNativeNotificationPlatform(): boolean {
 }
 
 function getAthanChannel(voiceId: AthanVoiceId = "makkah") {
-  return ATHAN_CHANNEL_MAP[voiceId] || ATHAN_CHANNEL_MAP.makkah;
+  return ATHAN_CHANNEL_MAP[voiceId] || ATHAN_CHANNEL_MAP.makkah!;
 }
 
 function getNotificationSound(voiceId: AthanVoiceId = "makkah"): string {
@@ -934,7 +992,14 @@ export async function schedulePrayerNotifications(
 
   const now = new Date();
   const effectiveMode = getEffectiveAdhanMode(settings.adhanMode, isAudioEnabled);
-  const shouldPlayAdhan = effectiveMode !== "notification";
+  const resolvePrayerMode = (prayerKey: PrayerAlertKey): AdhanAlertMode =>
+    getEffectivePrayerAdhanMode({
+      globalMode: settings.adhanMode,
+      usePerPrayerModes: settings.usePerPrayerModes,
+      perPrayerModes: settings.perPrayerModes,
+      prayerKey,
+      isAudioEnabled,
+    });
   const shouldReadMorningAdhkarAloud =
     normalizeAdhkarAlertMode(settings.morningAdhkarMode) === "read-aloud" && isAudioEnabled;
   const shouldReadEveningAdhkarAloud =
@@ -955,6 +1020,7 @@ export async function schedulePrayerNotifications(
     body: string;
     at: Date;
     playSound: boolean;
+    alarmMode?: "interruptible" | "uninterruptible";
     isFajr?: boolean;
     customVoice?: "morning_adhkar" | "evening_adhkar" | "suhoor_alarm";
   }[] = [];
@@ -966,6 +1032,9 @@ export async function schedulePrayerNotifications(
     const isEnabled = settings[prayer.id as keyof NotificationSettings];
     if (!isEnabled) continue;
 
+    const prayerKey = prayer.id as PrayerAlertKey;
+    const prayerMode = resolvePrayerMode(prayerKey);
+    const shouldPlayThisPrayer = prayerMode !== "notification";
     const prayerTime = new Date(prayer.time);
     const id = PRAYER_NOTIFICATION_IDS[prayer.id] ?? 70099;
 
@@ -988,7 +1057,8 @@ export async function schedulePrayerNotifications(
         title: `Time for ${prayer.name} Prayer • حان الآن موعد أذان ${prayer.arabicName}`,
         body: `It is now time for ${prayer.name} (${prayer.formattedTime}) in ${cityName}.`,
         at: prayerTime,
-        playSound: shouldPlayAdhan,
+        playSound: shouldPlayThisPrayer,
+        alarmMode: prayerMode === "interruptible" ? "interruptible" : "uninterruptible",
         isFajr: prayer.id === "fajr",
       });
     }
@@ -1078,12 +1148,14 @@ export async function schedulePrayerNotifications(
       }
 
       if (prayerTime.getTime() > now.getTime()) {
+        const dayPrayerMode = resolvePrayerMode(meta.id as PrayerAlertKey);
         eventsToSchedule.push({
           id: baseId + offset,
           title: `Time for ${meta.name} Prayer \u2022 \u062d\u0627\u0646 \u0627\u0644\u0622\u0646 \u0645\u0648\u0639\u062f \u0623\u0630\u0627\u0646 ${meta.arabic}`,
           body: `It is now time for ${meta.name} (${fmt(prayerTime)}) in ${cityName}.`,
           at: prayerTime,
-          playSound: shouldPlayAdhan,
+          playSound: dayPrayerMode !== "notification",
+          alarmMode: dayPrayerMode === "interruptible" ? "interruptible" : "uninterruptible",
           isFajr: meta.id === "fajr",
         });
       }
@@ -1148,13 +1220,14 @@ export async function schedulePrayerNotifications(
       await cancelPendingNativeNotifications();
 
       const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+      const fajrVoiceId: FajrAthanVoiceId = normalizeFajrAthanVoiceId(settings.fajrAdhanVoice);
       const adhkarVoicePreset: AdhkarVoiceId = normalizeAdhkarVoiceId(
         settings.adhkarVoice ||
-          (typeof window !== "undefined" ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY) : "clear")
+          (typeof window !== "undefined" ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY) : DEFAULT_ADHKAR_VOICE_ID)
       );
       const useDedicatedFajr = settings.dedicatedFajrAdhan !== false && voiceId !== "chime";
-      const resolveVoice = (isFajr?: boolean): AthanVoiceId | "fajr" =>
-        isFajr && useDedicatedFajr ? "fajr" : voiceId;
+      const resolveVoice = (isFajr?: boolean): AthanVoiceId | FajrAthanVoiceId =>
+        isFajr && useDedicatedFajr ? fajrVoiceId : voiceId;
       const athanChannel = getAthanChannel(voiceId);
       const athanSound = getNotificationSound(voiceId);
 
@@ -1178,7 +1251,10 @@ export async function schedulePrayerNotifications(
                     : ev.customVoice
                       ? `${ev.customVoice}:${adhkarVoicePreset}`
                       : resolveVoice(ev.isFajr),
-                mode: ev.customVoice === "suhoor_alarm" ? "uninterruptible" : nativeAlarmMode,
+                mode:
+                  ev.customVoice === "suhoor_alarm"
+                    ? "uninterruptible"
+                    : ev.alarmMode || nativeAlarmMode,
               })),
             });
             scheduledViaNativeAlarm = true;
@@ -1235,12 +1311,13 @@ export async function schedulePrayerNotifications(
   } else if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
     // Schedule in-session Web Notifications for open browser/PWA tabs
     const voiceId: AthanVoiceId = settings.athanVoice || "makkah";
+    const fajrVoiceId: FajrAthanVoiceId = normalizeFajrAthanVoiceId(settings.fajrAdhanVoice);
     const useDedicatedFajr = settings.dedicatedFajrAdhan !== false && voiceId !== "chime";
     for (const ev of eventsToSchedule) {
       const delayMs = ev.at.getTime() - now.getTime();
       if (delayMs > 0 && delayMs <= 24 * 60 * 60 * 1000) {
-        const chosenVoice: AthanVoiceId | "fajr" =
-          ev.isFajr && useDedicatedFajr ? "fajr" : voiceId;
+        const chosenVoice: AthanVoiceId | FajrAthanVoiceId =
+          ev.isFajr && useDedicatedFajr ? fajrVoiceId : voiceId;
         const timer = setTimeout(() => {
           showWebNotification(ev.title, ev.body);
           if (ev.playSound && isAudioEnabled) {
@@ -1383,38 +1460,48 @@ export function stopWebAthanAudio() {
   }
 }
 
-export function playWebAthanAudio(voiceId: AthanVoiceId | "fajr" = "makkah") {
+export function playWebAthanAudio(voiceId: AthanVoiceId | FajrAthanVoiceId = "makkah") {
   if (typeof window === "undefined") return;
   stopWebAthanAudio();
   stopWebMorningAdhkarAloud();
-  const targetUrl =
-    voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.url : getAthanVoiceMeta(voiceId).url;
-  if (!targetUrl) {
+  const meta = resolveAnyAthanVoiceMeta(voiceId);
+  if (!meta.url) {
     playSoftOfflineChime();
     return;
   }
-  try {
-    const audio = new Audio(targetUrl);
-    activeWebAthanAudio = audio;
-    notifyWebAthanStateChanged();
-    audio.onended = () => {
-      if (activeWebAthanAudio === audio) {
-        activeWebAthanAudio = null;
-        notifyWebAthanStateChanged();
-      }
-    };
-    audio.play().catch(() => {
-      if (activeWebAthanAudio === audio) {
-        activeWebAthanAudio = null;
-        notifyWebAthanStateChanged();
-      }
+  void getCachedAthanPlaybackUrl(voiceId).then((resolvedSrc) => {
+    const src = resolvedSrc || meta.url;
+    if (!src) {
       playSoftOfflineChime();
-    });
-  } catch {
-    activeWebAthanAudio = null;
-    notifyWebAthanStateChanged();
-    playSoftOfflineChime();
-  }
+      return;
+    }
+    const isBlob = src.startsWith("blob:");
+    try {
+      const audio = new Audio(src);
+      activeWebAthanAudio = audio;
+      notifyWebAthanStateChanged();
+      audio.onended = () => {
+        if (isBlob) URL.revokeObjectURL(src);
+        if (activeWebAthanAudio === audio) {
+          activeWebAthanAudio = null;
+          notifyWebAthanStateChanged();
+        }
+      };
+      audio.play().catch(() => {
+        if (isBlob) URL.revokeObjectURL(src);
+        if (activeWebAthanAudio === audio) {
+          activeWebAthanAudio = null;
+          notifyWebAthanStateChanged();
+        }
+        playSoftOfflineChime();
+      });
+    } catch {
+      if (isBlob) URL.revokeObjectURL(src);
+      activeWebAthanAudio = null;
+      notifyWebAthanStateChanged();
+      playSoftOfflineChime();
+    }
+  });
 }
 
 export async function scheduleTestAdhkarNotification(
@@ -1615,13 +1702,13 @@ export async function scheduleTestSuhoorNotification(
 }
 
 export async function scheduleTestAthanNotification(
-  voiceId: AthanVoiceId | "fajr" = "makkah",
+  voiceId: AthanVoiceId | FajrAthanVoiceId = "makkah",
   cityName: string = "your city",
   delaySeconds: number = 10,
   mode: AdhanAlertMode = "uninterruptible"
 ): Promise<boolean> {
-  const voiceLabel =
-    voiceId === "fajr" ? DEDICATED_FAJR_ATHAN.name : getAthanVoiceMeta(voiceId).name;
+  const voiceLabel = resolveAnyAthanVoiceMeta(voiceId).name;
+  const isFajrVoice = voiceId === "fajr" || voiceId === "fajr_makkah" || voiceId === "fajr_alafasy";
   const normalizedMode = normalizeAdhanMode(mode);
   if (Capacitor.isNativePlatform()) {
     try {
@@ -1663,7 +1750,7 @@ export async function scheduleTestAthanNotification(
           console.warn("Native testAdhan unavailable, falling back to LocalNotifications:", e);
         }
       }
-      const fallbackId: AthanVoiceId = voiceId === "fajr" ? "makkah" : voiceId;
+      const fallbackId: AthanVoiceId = isFajrVoice ? "makkah" : voiceId;
       const ch = getAthanChannel(fallbackId);
       const fireAt = new Date(Date.now() + delaySeconds * 1000);
       await LocalNotifications.schedule({
@@ -1673,7 +1760,7 @@ export async function scheduleTestAthanNotification(
             title: `Test Athan (${voiceLabel})`,
             body: `Testing prayer call audio for ${cityName}.`,
             schedule: { at: fireAt, allowWhileIdle: true },
-            sound: voiceId === "fajr"
+            sound: isFajrVoice
               ? Capacitor.getPlatform() === "ios"
                 ? "athan_fajr.caf"
                 : Capacitor.getPlatform() === "android"

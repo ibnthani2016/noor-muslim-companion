@@ -21,6 +21,7 @@
 		A1B2C3D40000000000000003 /* athan_classic.caf in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000013 /* athan_classic.caf */; };
 		A1B2C3D40000000000000004 /* athan_fajr.caf in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000014 /* athan_fajr.caf */; };
 		A1B2C3D40000000000000005 /* athan_chime.caf in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000015 /* athan_chime.caf */; };
+		A1B2C3D40000000000000006 /* athan_takbir.caf in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000016 /* athan_takbir.caf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 		A1B2C3D40000000000000013 /* athan_classic.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = athan_classic.caf; sourceTree = "<group>"; };
 		A1B2C3D40000000000000014 /* athan_fajr.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = athan_fajr.caf; sourceTree = "<group>"; };
 		A1B2C3D40000000000000015 /* athan_chime.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = athan_chime.caf; sourceTree = "<group>"; };
+		A1B2C3D40000000000000016 /* athan_takbir.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = athan_takbir.caf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +90,7 @@
 				A1B2C3D40000000000000013 /* athan_classic.caf */,
 				A1B2C3D40000000000000014 /* athan_fajr.caf */,
 				A1B2C3D40000000000000015 /* athan_chime.caf */,
+				A1B2C3D40000000000000016 /* athan_takbir.caf */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -168,6 +171,7 @@
 				A1B2C3D40000000000000003 /* athan_classic.caf in Resources */,
 				A1B2C3D40000000000000004 /* athan_fajr.caf in Resources */,
 				A1B2C3D40000000000000005 /* athan_chime.caf in Resources */,
+				A1B2C3D40000000000000006 /* athan_takbir.caf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
