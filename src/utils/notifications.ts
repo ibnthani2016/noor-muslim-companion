@@ -11,12 +11,17 @@ import type {
 import {
   ADHAN_ALERT_MODES,
   ADHKAR_ALERT_MODES,
+  ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_OPTIONS,
   ADHKAR_VOICE_STORAGE_KEY,
   DEDICATED_FAJR_ATHAN,
+  DEFAULT_ADHKAR_VOICE_ID,
+  extractDeviceVoiceName,
+  formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
   getAthanVoiceMeta,
   getEffectiveAdhanMode,
+  isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
@@ -24,6 +29,11 @@ import {
   normalizeMorningAdhkarMode,
   playSoftOfflineChime,
 } from "@/utils/athanAudio";
+import {
+  getSheikhSessionTrackForCategory,
+  isHumanSheikhVoiceId,
+} from "@/data/adhkarAudioMap";
+import { getOfflineAudioUrl } from "@/utils/audioCache";
 import {
   buildDayFastingAlerts,
   normalizeSuhoorAlarmMode,
@@ -39,10 +49,15 @@ import { loadUnifiedFastingStore } from "@/utils/fastingLogs";
 export {
   ADHAN_ALERT_MODES,
   ADHKAR_ALERT_MODES,
+  ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_OPTIONS,
   ADHKAR_VOICE_STORAGE_KEY,
+  DEFAULT_ADHKAR_VOICE_ID,
+  extractDeviceVoiceName,
+  formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
+  isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarAlertMode,
@@ -55,6 +70,7 @@ export {
 };
 export type {
   AdhanModeOption,
+  AdhkarVoiceGroup,
   AdhkarVoiceProfile,
   MorningAdhkarModeOption,
 } from "@/utils/athanAudio";
@@ -103,6 +119,22 @@ export interface AndroidWidgetPinResult {
   activeWidgets: number;
 }
 
+export interface DiscoveredDeviceVoice {
+  id: AdhkarVoiceId;
+  voiceName: string;
+  label: string;
+  lang: string;
+  gender: "male" | "female" | "neutral";
+  offlineReady: boolean;
+}
+
+export interface NativeSheikhCacheStatus {
+  voicePreset: string;
+  morningCached: boolean;
+  eveningCached: boolean;
+  fullyCached: boolean;
+}
+
 interface NoorAdhanNativePlugin {
   scheduleAlarms(options: {
     alarms: {
@@ -131,6 +163,12 @@ interface NoorAdhanNativePlugin {
     voicePreset?: string;
   }): Promise<NativeSpeechResult>;
   stopSpeech(): Promise<void>;
+  getAvailableVoices(): Promise<{ voices: DiscoveredDeviceVoice[] }>;
+  openTtsVoiceSettings(): Promise<{ launched: boolean }>;
+  getCachedSheikhStatus(options: { voicePreset: string }): Promise<NativeSheikhCacheStatus>;
+  cacheSheikhAdhkar(options: {
+    voicePreset: string;
+  }): Promise<{ ok: boolean; morningCached: boolean; eveningCached: boolean }>;
   getPlaybackStatus(): Promise<NativeAdhanPlaybackStatus>;
   getAlarmVolumeStatus(): Promise<AndroidAlarmVolumeStatus>;
   syncWidgetData(options: {
@@ -252,89 +290,188 @@ export async function stopNativeAdhanPlayback(): Promise<void> {
   }
 }
 
-/**
- * Speaks an Adhkar supplication aloud using native Android TextToSpeech inside the Android app
- * (where Android System WebView lacks window.speechSynthesis) or Web Speech API in browsers.
- */
-export async function speakAdhkarTextAloud(options: {
-  arabic: string;
-  fallbackText: string;
-  rate?: number;
-  pitch?: number;
-  voiceId?: AdhkarVoiceId;
-}): Promise<{ completed: boolean; error?: string }> {
-  const savedVoice =
-    options.voiceId ||
-    (typeof window !== "undefined"
-      ? normalizeAdhkarVoiceId(localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY))
-      : "clear");
-  const profile = getAdhkarVoiceProfile(savedVoice);
-  const rate = options.rate ?? profile.rate;
-  const pitch = options.pitch ?? profile.pitch;
+export function isAndroidNativePlatform(): boolean {
+  return isAndroidNative();
+}
 
+function inferBrowserVoiceGender(name: string): "male" | "female" | "neutral" {
+  const n = name.toLowerCase();
+  if (
+    n.includes("female") ||
+    n.includes("zariyah") ||
+    n.includes("salma") ||
+    n.includes("laila") ||
+    n.includes("amira") ||
+    n.includes("fatima") ||
+    n.includes("rana") ||
+    n.includes("sana") ||
+    n.includes("zira") ||
+    n.includes("samantha") ||
+    n.includes("aria") ||
+    n.includes("jenny") ||
+    n.includes("sonia") ||
+    n.includes("libby") ||
+    n.includes("susan") ||
+    n.includes("karen") ||
+    n.includes("victoria")
+  ) {
+    return "female";
+  }
+  if (
+    n.includes("male") ||
+    n.includes("hamed") ||
+    n.includes("shakir") ||
+    n.includes("maged") ||
+    n.includes("tarik") ||
+    n.includes("naayf") ||
+    n.includes("hamdan") ||
+    n.includes("fahed") ||
+    n.includes("omar") ||
+    n.includes("david") ||
+    n.includes("mark") ||
+    n.includes("guy") ||
+    n.includes("ryan") ||
+    n.includes("daniel") ||
+    n.includes("alex") ||
+    n.includes("george")
+  ) {
+    return "male";
+  }
+  return "neutral";
+}
+
+function pickWebSpeechVoiceByGenderAndSlot(
+  pool: SpeechSynthesisVoice[],
+  gender: "male" | "female",
+  slot: number
+): SpeechSynthesisVoice | null {
+  if (pool.length === 0) return null;
+  const matched: SpeechSynthesisVoice[] = [];
+  const neutral: SpeechSynthesisVoice[] = [];
+  const opposite: SpeechSynthesisVoice[] = [];
+  for (const v of pool) {
+    const g = inferBrowserVoiceGender(v.name);
+    if (g === gender) matched.push(v);
+    else if (g === "neutral") neutral.push(v);
+    else opposite.push(v);
+  }
+  const ordered = [...matched, ...neutral, ...opposite];
+  return ordered[Math.abs(slot) % ordered.length] || pool[0];
+}
+
+/**
+ * Discovers distinct Arabic and English spoken voices installed on this Android phone, iPhone, or browser.
+ */
+export async function listAvailableAdhkarDeviceVoices(): Promise<DiscoveredDeviceVoice[]> {
   if (isAndroidNative()) {
     try {
-      const res = await NoorAdhan.speakText({
-        arabic: options.arabic,
-        fallbackText: options.fallbackText,
-        rate,
-        pitch,
-        voicePreset: profile.id,
-      });
-      if (!res?.completed && res?.reason && res.reason !== "stopped") {
-        return {
-          completed: false,
-          error: "Voice engine is unavailable on this device. Check Google Speech Services.",
-        };
-      }
-      return { completed: Boolean(res?.completed) };
+      const res = await NoorAdhan.getAvailableVoices();
+      const raw = Array.isArray(res?.voices) ? res.voices : [];
+      return raw
+        .filter((v) => v && typeof v.voiceName === "string" && v.voiceName.trim().length > 0)
+        .map((v) => ({
+          id: formatDeviceAdhkarVoiceId(v.voiceName),
+          voiceName: v.voiceName,
+          label: v.label || v.voiceName,
+          lang: v.lang || "",
+          gender: v.gender === "male" || v.gender === "female" ? v.gender : "neutral",
+          offlineReady: Boolean(v.offlineReady),
+        }));
     } catch {
-      return {
-        completed: false,
-        error: "Could not start Android voice reader on this device.",
-      };
+      return [];
     }
   }
 
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return {
-      completed: false,
-      error: "Voice reading is unavailable in this browser.",
-    };
+    return [];
   }
 
+  let voices = window.speechSynthesis.getVoices();
+  if (voices.length === 0) {
+    voices = await new Promise<SpeechSynthesisVoice[]>((resolve) => {
+      const done = () => resolve(window.speechSynthesis.getVoices());
+      const timer = setTimeout(done, 450);
+      window.speechSynthesis.addEventListener(
+        "voiceschanged",
+        () => {
+          clearTimeout(timer);
+          done();
+        },
+        { once: true }
+      );
+    });
+  }
+
+  const ar = voices.filter((v) => v.lang.toLowerCase().startsWith("ar"));
+  const en = voices.filter((v) => v.lang.toLowerCase().startsWith("en")).slice(0, 10);
+  const seen = new Set<string>();
+  const result: DiscoveredDeviceVoice[] = [];
+  for (const v of [...ar, ...en]) {
+    const cleanName = v.name.trim();
+    if (!cleanName || seen.has(cleanName)) continue;
+    seen.add(cleanName);
+    const gender = inferBrowserVoiceGender(cleanName);
+    const langPrefix = v.lang.toLowerCase().startsWith("ar") ? "Arabic" : "English";
+    result.push({
+      id: formatDeviceAdhkarVoiceId(cleanName),
+      voiceName: cleanName,
+      label: `${langPrefix} • ${cleanName}${v.localService ? " (Offline)" : ""}`,
+      lang: v.lang,
+      gender,
+      offlineReady: Boolean(v.localService),
+    });
+  }
+  return result;
+}
+
+export async function openNativeTtsVoiceInstaller(): Promise<boolean> {
+  if (!isAndroidNative()) return false;
+  try {
+    const res = await NoorAdhan.openTtsVoiceSettings();
+    return Boolean(res?.launched);
+  } catch {
+    return false;
+  }
+}
+
+export async function getNativeSheikhAlarmCacheStatus(
+  voiceId: AdhkarVoiceId
+): Promise<NativeSheikhCacheStatus | null> {
+  if (!isAndroidNative() || !isHumanSheikhVoiceId(voiceId)) return null;
+  try {
+    return await NoorAdhan.getCachedSheikhStatus({ voicePreset: voiceId });
+  } catch {
+    return null;
+  }
+}
+
+export async function cacheNativeSheikhAlarmAudio(
+  voiceId: AdhkarVoiceId
+): Promise<{ ok: boolean; morningCached: boolean; eveningCached: boolean }> {
+  if (!isAndroidNative() || !isHumanSheikhVoiceId(voiceId)) {
+    return { ok: false, morningCached: false, eveningCached: false };
+  }
+  try {
+    return await NoorAdhan.cacheSheikhAdhkar({ voicePreset: voiceId });
+  } catch {
+    return { ok: false, morningCached: false, eveningCached: false };
+  }
+}
+
+function speakSingleWebUtterance(
+  text: string,
+  langFallback: string,
+  voice: SpeechSynthesisVoice | null,
+  rate: number,
+  pitch: number
+): Promise<{ completed: boolean; error?: string }> {
   return new Promise((resolve) => {
     try {
-      window.speechSynthesis.cancel();
-      const voices = window.speechSynthesis.getVoices();
-      const arabicVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ar"));
-      const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
-      const arabicVoice =
-        arabicVoices.length > 0
-          ? arabicVoices[profile.voiceSlot % arabicVoices.length]
-          : null;
-      const englishPool = englishVoices.length > 0 ? englishVoices : voices;
-      const englishVoice =
-        englishPool.length > 0
-          ? englishPool[profile.voiceSlot % englishPool.length]
-          : null;
-      const shouldUseFallbackEn =
-        !arabicVoice && voices.length > 0 && Boolean(options.fallbackText.trim());
-
-      const utterance = new SpeechSynthesisUtterance(
-        shouldUseFallbackEn ? options.fallbackText : options.arabic
-      );
+      const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = rate;
       utterance.pitch = pitch;
-      if (arabicVoice) {
-        utterance.lang = arabicVoice.lang;
-        utterance.voice = arabicVoice;
-      } else if (shouldUseFallbackEn) {
-        utterance.lang = englishVoice?.lang || "en-US";
-        if (englishVoice) utterance.voice = englishVoice;
-      } else {
-        utterance.lang = "ar-SA";
-      }
+      utterance.lang = voice?.lang || langFallback;
+      if (voice) utterance.voice = voice;
 
       let settled = false;
       const finish = (completed: boolean, error?: string) => {
@@ -360,6 +497,142 @@ export async function speakAdhkarTextAloud(options: {
       });
     }
   });
+}
+
+/**
+ * Speaks an Adhkar supplication aloud using native Android TextToSpeech inside the Android app
+ * (selecting distinct installed or neural male/female speakers, bilingual Arabic+English, or exact
+ * user-chosen device voices) or Web Speech API in browsers.
+ */
+export async function speakAdhkarTextAloud(options: {
+  arabic: string;
+  fallbackText: string;
+  rate?: number;
+  pitch?: number;
+  voiceId?: AdhkarVoiceId;
+}): Promise<{ completed: boolean; error?: string }> {
+  const savedVoice = normalizeAdhkarVoiceId(
+    options.voiceId ||
+      (typeof window !== "undefined"
+        ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY)
+        : DEFAULT_ADHKAR_VOICE_ID)
+  );
+  const customDeviceVoiceName = extractDeviceVoiceName(savedVoice);
+  const profile = getAdhkarVoiceProfile(savedVoice);
+  const rate = options.rate ?? (customDeviceVoiceName ? 0.9 : profile.rate);
+  const pitch = options.pitch ?? (customDeviceVoiceName ? 1.0 : profile.pitch);
+  const nativePreset = customDeviceVoiceName ? `device:${customDeviceVoiceName}` : profile.id;
+
+  if (isAndroidNative()) {
+    try {
+      const res = await NoorAdhan.speakText({
+        arabic: options.arabic,
+        fallbackText: options.fallbackText,
+        rate,
+        pitch,
+        voicePreset: nativePreset,
+      });
+      if (!res?.completed && res?.reason && res.reason !== "stopped") {
+        return {
+          completed: false,
+          error: "Voice engine is unavailable on this device. Check Google Speech Services.",
+        };
+      }
+      return { completed: Boolean(res?.completed) };
+    } catch {
+      return {
+        completed: false,
+        error: "Could not start Android voice reader on this device.",
+      };
+    }
+  }
+
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return {
+      completed: false,
+      error: "Voice reading is unavailable in this browser.",
+    };
+  }
+
+  try {
+    window.speechSynthesis.cancel();
+    const voices = window.speechSynthesis.getVoices();
+    const arabicVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ar"));
+    const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+    const englishPool = englishVoices.length > 0 ? englishVoices : voices;
+
+    if (customDeviceVoiceName) {
+      const exact = voices.find((v) => v.name.trim() === customDeviceVoiceName) || null;
+      const isAr = exact ? exact.lang.toLowerCase().startsWith("ar") : false;
+      const textToRead =
+        isAr || !options.fallbackText.trim() ? options.arabic : options.fallbackText;
+      return await speakSingleWebUtterance(
+        textToRead,
+        exact?.lang || (isAr ? "ar-SA" : "en-US"),
+        exact,
+        rate,
+        pitch
+      );
+    }
+
+    if (profile.langMode === "en") {
+      const chosenEn = pickWebSpeechVoiceByGenderAndSlot(
+        englishPool,
+        profile.speakerGender,
+        profile.voiceSlot
+      );
+      const textToRead = options.fallbackText.trim() || options.arabic;
+      return await speakSingleWebUtterance(textToRead, "en-US", chosenEn, rate, pitch);
+    }
+
+    const chosenAr = pickWebSpeechVoiceByGenderAndSlot(
+      arabicVoices,
+      profile.speakerGender,
+      profile.voiceSlot
+    );
+    const chosenEnFallback = pickWebSpeechVoiceByGenderAndSlot(
+      englishPool,
+      profile.speakerGender,
+      profile.voiceSlot
+    );
+    const shouldUseFallbackEn =
+      !chosenAr && voices.length > 0 && Boolean(options.fallbackText.trim());
+
+    if (shouldUseFallbackEn) {
+      return await speakSingleWebUtterance(
+        options.fallbackText,
+        chosenEnFallback?.lang || "en-US",
+        chosenEnFallback,
+        rate,
+        pitch
+      );
+    }
+
+    const arRes = await speakSingleWebUtterance(
+      options.arabic,
+      chosenAr?.lang || "ar-SA",
+      chosenAr,
+      rate,
+      pitch
+    );
+    if (!arRes.completed || !profile.isBilingual || !options.fallbackText.trim()) {
+      return arRes;
+    }
+
+    const followUpEn = pickWebSpeechVoiceByGenderAndSlot(englishPool, "male", 0);
+    return await speakSingleWebUtterance(
+      options.fallbackText,
+      followUpEn?.lang || "en-US",
+      followUpEn,
+      0.94,
+      0.98
+    );
+  } catch {
+    return {
+      completed: false,
+      error: "Could not start voice synthesis on this device.",
+    };
+  }
 }
 
 export async function stopAdhkarTextSpeech(): Promise<void> {
@@ -449,7 +722,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   morningAdhkarMode: "notification",
   adhkarEvening: true,
   eveningAdhkarMode: "notification",
-  adhkarVoice: "clear",
+  adhkarVoice: DEFAULT_ADHKAR_VOICE_ID,
   prePrayerMinutes: 0,
   athanVoice: "makkah",
   dedicatedFajrAdhan: true,
@@ -997,6 +1270,15 @@ function notifyWebAthanStateChanged() {
 export function stopWebMorningAdhkarAloud() {
   if (activeWebMorningSpeechRunId !== 0) {
     activeWebMorningSpeechRunId = 0;
+    if (activeWebAthanAudio) {
+      try {
+        activeWebAthanAudio.pause();
+        activeWebAthanAudio.currentTime = 0;
+      } catch {
+        // Safe if audio element already stopped
+      }
+      activeWebAthanAudio = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -1013,11 +1295,56 @@ export async function playWebAdhkarAloud(period: "morning" | "evening" = "mornin
   stopWebAthanAudio();
   stopWebMorningAdhkarAloud();
 
+  const savedVoice = normalizeAdhkarVoiceId(
+    localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY) || DEFAULT_ADHKAR_VOICE_ID
+  );
+
   webMorningSpeechCounter += 1;
   const runId = webMorningSpeechCounter;
   activeWebAdhkarPeriod = period;
   activeWebMorningSpeechRunId = runId;
   notifyWebAthanStateChanged();
+
+  if (isHumanSheikhVoiceId(savedVoice)) {
+    const sheikhTrack = getSheikhSessionTrackForCategory(savedVoice, period);
+    if (sheikhTrack) {
+      const cachedUrl = await getOfflineAudioUrl(sheikhTrack.url);
+      if (activeWebMorningSpeechRunId !== runId) {
+        if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+        return;
+      }
+      const playedSheikh = await new Promise<boolean>((resolve) => {
+        const audio = new Audio(cachedUrl || sheikhTrack.url);
+        activeWebAthanAudio = audio;
+        const cleanupBlob = () => {
+          if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+        };
+        audio.onended = () => {
+          cleanupBlob();
+          if (activeWebAthanAudio === audio) activeWebAthanAudio = null;
+          resolve(true);
+        };
+        audio.onerror = () => {
+          cleanupBlob();
+          if (activeWebAthanAudio === audio) activeWebAthanAudio = null;
+          resolve(false);
+        };
+        audio.play().catch(() => {
+          cleanupBlob();
+          if (activeWebAthanAudio === audio) activeWebAthanAudio = null;
+          resolve(false);
+        });
+      });
+
+      if (playedSheikh || activeWebMorningSpeechRunId !== runId) {
+        if (activeWebMorningSpeechRunId === runId) {
+          activeWebMorningSpeechRunId = 0;
+          notifyWebAthanStateChanged();
+        }
+        return;
+      }
+    }
+  }
 
   const passages =
     period === "evening" ? WEB_EVENING_ADHKAR_PASSAGES : WEB_MORNING_ADHKAR_PASSAGES;
@@ -1026,7 +1353,7 @@ export async function playWebAdhkarAloud(period: "morning" | "evening" = "mornin
     const res = await speakAdhkarTextAloud({
       arabic: item.arabic,
       fallbackText: item.fallbackText,
-      rate: 0.88,
+      voiceId: savedVoice,
     });
     if (!res.completed || activeWebMorningSpeechRunId !== runId) {
       break;

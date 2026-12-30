@@ -171,15 +171,19 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
     subsections: [
       {
         id: "curated-adhkar",
-        title: "Curated Daily Adhkar, Alternate Voices & Stop Button",
-        summary: "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, Not-Read-Aloud vs Read-Aloud modes, 4 alternate spoken Dua voices (Clear, Deep & Calm, Soft & Warm, Slow Reflective), 8 selectable Quranic Qari voices, Read All playback, and a dedicated Stop button.",
-        howToUse: "Select Morning, Evening, or any category pill, pick your preferred Dua Voice and Quranic Qari, choose Read Aloud or tap Read All, and press the red Stop button anytime to silence playback.",
+        title: "Curated Daily Adhkar, Human Sheikh & Neural Voices & Stop Button",
+        summary:
+          "12 categories covering Morning, Evening, After Salah, Sleep, and 8 daily situations with Arabic, English transliteration, translation, source reference, Not-Read-Aloud vs Read-Aloud modes, 8 real human Sheikh reciters (Hamad Al-Durayhim Studio per-Dua, Mishary Alafasy, Fares Abbad, Salman Al-Utaybi, Nasser Al-Qatami, Maher Al-Muaiqly, Muhammad Jibreel, Hani Ar-Rifai), distinct male and female neural Arabic speakers, Arabic + English Meaning dual voice, English male/female narrators, installed phone voices, 8 Quranic Qari voices, 1-tap Preview, Save Offline, and a dedicated Stop button.",
+        howToUse:
+          "Select Morning, Evening, or any category pill, pick your preferred Dua Voice (or Full Sheikh reciter) and tap Preview to audition it. Tap Play Full Sheikh or Read All, use Save Offline to store human audio for zero-data playback, and press the red Stop button anytime to silence playback.",
       },
       {
         id: "hisn-library",
-        title: "Full Hisn al-Muslim Library (132 Chapters)",
-        summary: "Complete offline library of 132 chapters and 267 adhkar from Fortress of the Muslim.",
-        howToUse: "Switch to the Library tab and filter or search any chapter by title or Arabic/English wording.",
+        title: "Full Hisn al-Muslim Library (132 Chapters with Audio)",
+        summary:
+          "Complete offline text library of 132 chapters and 267 adhkar from Fortress of the Muslim, now paired with per-supplication Listen buttons in your chosen human Sheikh or spoken voice.",
+        howToUse:
+          "Switch to the Library tab, pick or preview your preferred Library Voice at the top, search any chapter in English or Arabic, and tap Listen on any supplication.",
         note: "The Library dataset contains Arabic and English wording; curated categories keep transliterations and hadith references.",
       },
       {

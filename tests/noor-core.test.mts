@@ -102,12 +102,25 @@ import {
 import { generateMonthlyPrayerSchedule, scheduleToCsv } from "@/utils/prayerSchedule";
 import { ADHKAR_CATEGORIES, HISN_DAILY_CATEGORIES } from "@/data/adhkarData";
 import {
+  ADHKAR_SHEIKH_SESSIONS,
+  getHisnAudioIdForChapterItem,
+  getHisnItemAudioUrls,
+  getSheikhSessionTrackForCategory,
+  HISN_CHAPTER_AUDIO_IDS,
+  isHumanSheikhVoiceId,
+} from "@/data/adhkarAudioMap";
+import {
   ADHAN_ALERT_MODES,
+  ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_OPTIONS,
   ATHAN_VOICES,
   DEDICATED_FAJR_ATHAN,
+  DEFAULT_ADHKAR_VOICE_ID,
+  extractDeviceVoiceName,
+  formatDeviceAdhkarVoiceId,
   getAdhkarVoiceProfile,
   getEffectiveAdhanMode,
+  isDeviceCustomAdhkarVoice,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhanMode,
   normalizeAdhkarVoiceId,
@@ -1744,12 +1757,14 @@ describe("Built-In 114-Surah (6,236-Verse) Offline Quran Corpus", () => {
       `Unexpected 2:255 English text: ${hydrated[2][254].textEnglish}`
     );
 
-    // Verify 4 alternate Adhkar voice profiles (Clear, Deep, Gentle, Reflective)
-    assert.equal(ADHKAR_VOICE_OPTIONS.length, 4);
+    // Verify expanded 15-option Adhkar voice catalog (8 Human Sheikhs + 5 Arabic/Bilingual + 2 English)
+    assert.equal(ADHKAR_VOICE_OPTIONS.length, 15);
+    assert.equal(DEFAULT_ADHKAR_VOICE_ID, "hisn_studio");
     assert.equal(normalizeAdhkarVoiceId("deep"), "deep");
     assert.equal(normalizeAdhkarVoiceId("gentle"), "gentle");
     assert.equal(normalizeAdhkarVoiceId("reflective"), "reflective");
-    assert.equal(normalizeAdhkarVoiceId("unknown"), "clear");
+    assert.equal(normalizeAdhkarVoiceId("sheikh_alafasy"), "sheikh_alafasy");
+    assert.equal(normalizeAdhkarVoiceId("unknown"), "hisn_studio");
     assert.ok(getAdhkarVoiceProfile("deep").pitch < getAdhkarVoiceProfile("clear").pitch);
     assert.ok(getAdhkarVoiceProfile("reflective").rate < getAdhkarVoiceProfile("clear").rate);
   });
@@ -2051,5 +2066,114 @@ describe("Production Release Signing & In-App Update Checker ([DEC-062])", () =>
     assert.ok(roadmapMd.includes("Friday (Jumu'ah) Sunnah Companion Card"));
     assert.ok(roadmapMd.includes("40 Hadith Nawawi"));
     assert.ok(roadmapMd.includes("99 Names of Allah"));
+  });
+});
+
+describe("Multi-Voice Adhkar Engine: 8 Human Sheikhs, 267 Hisn Studio Clips & Neural Speakers ([DEC-064])", () => {
+  it("maps all 132 Hisn chapters (267 supplications) and curated Adhkar cards to verified studio audio IDs", () => {
+    const hisnChapters = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "src", "data", "hisnLibrary.json"), "utf8")
+    ) as { i: number; d: [string, string, number][] }[];
+
+    assert.equal(Object.keys(HISN_CHAPTER_AUDIO_IDS).length, 132);
+    const seenIds = new Set<number>();
+    for (const ch of hisnChapters) {
+      const mapped = HISN_CHAPTER_AUDIO_IDS[ch.i];
+      assert.ok(Array.isArray(mapped), `Missing audio IDs for Hisn chapter ${ch.i}`);
+      assert.equal(mapped.length, ch.d.length, `Length mismatch on Hisn chapter ${ch.i}`);
+      ch.d.forEach((_entry, idx) => {
+        const audioId = getHisnAudioIdForChapterItem(ch.i, idx);
+        assert.ok(typeof audioId === "number" && audioId >= 1 && audioId <= 267);
+        seenIds.add(audioId!);
+      });
+    }
+    assert.equal(seenIds.size, 267);
+
+    const mirrors = getHisnItemAudioUrls(75);
+    assert.equal(mirrors.length, 3);
+    for (const u of mirrors) {
+      assert.match(u, /^https:\/\/.+\/75\.mp3$/);
+    }
+    assert.deepEqual(getHisnItemAudioUrls(0), []);
+
+    // Verify 116 of 117 main Adhkar cards carry human studio audio or Quranic Qari refs
+    let humanCovered = 0;
+    let totalCards = 0;
+    for (const cat of ADHKAR_CATEGORIES) {
+      for (const item of cat.items) {
+        totalCards += 1;
+        if (item.hisnAudioId || (item.quranAudioRef && item.quranAudioRef.length > 0)) {
+          humanCovered += 1;
+        }
+      }
+    }
+    assert.equal(totalCards, 117);
+    assert.ok(humanCovered >= 116, `Expected >=116 cards with human audio, got ${humanCovered}`);
+  });
+
+  it("exposes 8 human Sheikh reciters, distinct male/female neural & English speakers, and custom device:* voices", () => {
+    assert.equal(ADHKAR_SHEIKH_SESSIONS.length, 8);
+    assert.equal(ADHKAR_VOICE_GROUPS.length, 3);
+    assert.equal(ADHKAR_VOICE_GROUPS[0].options.length, 8);
+    assert.equal(ADHKAR_VOICE_GROUPS[1].options.length, 5);
+    assert.equal(ADHKAR_VOICE_GROUPS[2].options.length, 2);
+
+    for (const sheikh of ADHKAR_SHEIKH_SESSIONS) {
+      assert.equal(isHumanSheikhVoiceId(sheikh.id), true);
+      const morningTrack = getSheikhSessionTrackForCategory(sheikh.id, "morning");
+      const eveningTrack = getSheikhSessionTrackForCategory(sheikh.id, "evening");
+      assert.ok(morningTrack && morningTrack.url.startsWith("https://"));
+      assert.ok(eveningTrack && eveningTrack.url.startsWith("https://"));
+    }
+    assert.equal(isHumanSheikhVoiceId("clear"), false);
+    assert.equal(isHumanSheikhVoiceId("en_female"), false);
+
+    // Custom device:<voiceName> round-trip & sanitization
+    const devId = formatDeviceAdhkarVoiceId("ar-xa-x-arc-network");
+    assert.equal(devId, "device:ar-xa-x-arc-network");
+    assert.equal(isDeviceCustomAdhkarVoice(devId), true);
+    assert.equal(extractDeviceVoiceName(devId), "ar-xa-x-arc-network");
+    assert.equal(normalizeAdhkarVoiceId(devId), "device:ar-xa-x-arc-network");
+    assert.equal(normalizeAdhkarVoiceId("device:   "), "hisn_studio");
+
+    // Verify Android native service & plugin support distinct speaker stems, voice listing, and offline Sheikh caching
+    const svcJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "AdhanAlarmService.java"
+      ),
+      "utf8"
+    );
+    const pluginJava = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "android",
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "muslim",
+        "companion",
+        "NoorAdhanPlugin.java"
+      ),
+      "utf8"
+    );
+    assert.ok(svcJava.includes("resolveSheikhAlarmUrl"));
+    assert.ok(svcJava.includes("startSheikhAdhkarPlayback"));
+    assert.ok(svcJava.includes("inferVoiceGender"));
+    assert.ok(svcJava.includes("buildAvailableVoicesArray"));
+    assert.ok(pluginJava.includes("public void getAvailableVoices("));
+    assert.ok(pluginJava.includes("public void openTtsVoiceSettings("));
+    assert.ok(pluginJava.includes("public void cacheSheikhAdhkar("));
+    assert.ok(pluginJava.includes("public void getCachedSheikhStatus("));
   });
 });

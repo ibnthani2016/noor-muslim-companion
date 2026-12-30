@@ -10,6 +10,11 @@ Arabic and English data of **Islamic-Pro-azkar-API** by YousefAsalya
 The data was merged by chapter and item id, whitespace was normalised, and nothing was
 added to the wording. The dataset contains no transliteration or hadith references, so
 the Library tab does not show them. The curated sections above it keep their own references.
+On-demand per-supplication Hisn al-Muslim studio recitations (`1.mp3` through `267.mp3`)
+stream from the same MIT-licensed **Islamic-Pro-azkar-API** repository via jsDelivr (with
+`hisnmuslim.com` fallback), and full-session Morning/Evening Sheikh Adhkar streams load
+on demand from public Internet Archive collections (`archive.org/details/adkar-Morning-Evening`)
+and cache locally on the user's device only when played or saved offline.
 
 License text of Islamic-Pro-azkar-API:
 

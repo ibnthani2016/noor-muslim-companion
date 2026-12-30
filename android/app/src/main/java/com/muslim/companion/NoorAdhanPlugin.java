@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 
@@ -20,7 +21,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 
-import java.util.Locale;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 @CapacitorPlugin(name = "NoorAdhan")
 public class NoorAdhanPlugin extends Plugin {
@@ -28,6 +33,7 @@ public class NoorAdhanPlugin extends Plugin {
     private boolean inAppTtsReady = false;
     private PluginCall pendingSpeechCall = null;
     private String activeUtteranceId = null;
+    private String pendingEnglishFollowUp = null;
 
     @PluginMethod
     public void scheduleAlarms(PluginCall call) {
@@ -92,26 +98,229 @@ public class NoorAdhanPlugin extends Plugin {
     }
 
     /**
-     * Bridges native Android TextToSpeech into the Capacitor WebView so in-app Morning Adhkar
-     * (and all non-Quranic prophetic Duas) can be read aloud reliably even when Android WebView
-     * omits window.speechSynthesis.
+     * Bridges native Android TextToSpeech into the Capacitor WebView so in-app Adhkar
+     * supplications can be read aloud across multiple distinct neural and offline voices.
      */
     @PluginMethod
     public void speakText(PluginCall call) {
         final String arabic = call.getString("arabic", "");
         final String fallbackText = call.getString("fallbackText", "");
-        final float rate = call.getFloat("rate", 0.88f);
-        final float pitch = call.getFloat("pitch", 1.0f);
+        final Float rateObj = call.getFloat("rate");
+        final Float pitchObj = call.getFloat("pitch");
+        final float rate = rateObj != null ? rateObj : -1f;
+        final float pitch = pitchObj != null ? pitchObj : -1f;
         final String voicePreset = call.getString("voicePreset", "clear");
 
         stopInAppTtsInternal();
         pendingSpeechCall = call;
 
-        if (inAppTts != null && inAppTtsReady) {
-            dispatchUtterance(call, arabic, fallbackText, rate, pitch, voicePreset);
+        ensureInAppTtsReady(() -> {
+            if (pendingSpeechCall == call) {
+                dispatchUtterance(call, arabic, fallbackText, rate, pitch, voicePreset);
+            }
+        }, () -> {
+            if (pendingSpeechCall == call) {
+                resolvePendingSpeech(false, "unavailable");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stopSpeech(PluginCall call) {
+        stopInAppTtsInternal();
+        call.resolve();
+    }
+
+    /**
+     * Lists all distinct Arabic and English TTS speakers discovered on this Android phone.
+     */
+    @PluginMethod
+    public void getAvailableVoices(PluginCall call) {
+        ensureInAppTtsReady(() -> {
+            JSObject res = new JSObject();
+            res.put("voices", AdhanAlarmService.buildAvailableVoicesArray(getContext(), inAppTts));
+            call.resolve(res);
+        }, () -> {
+            JSObject res = new JSObject();
+            res.put("voices", new JSArray());
+            call.resolve(res);
+        });
+    }
+
+    /**
+     * Opens Google Speech Services / Android System TTS voice pack installer so users can
+     * download extra high-quality offline Arabic and English voices in 1 tap.
+     */
+    @PluginMethod
+    public void openTtsVoiceSettings(PluginCall call) {
+        Context ctx = getContext();
+        boolean launched = false;
+        String[] actions = new String[] {
+            TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA,
+            "com.android.settings.TTS_SETTINGS",
+            Settings.ACTION_SETTINGS
+        };
+        for (String act : actions) {
+            try {
+                Intent intent = new Intent(act);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                launched = true;
+                break;
+            } catch (Exception ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("launched", launched);
+        call.resolve(res);
+    }
+
+    /**
+     * Checks whether a Human Sheikh's Morning and Evening Adhkar recitations are saved locally
+     * inside filesDir so scheduled Read-Aloud alarms play the Sheikh 100% offline.
+     */
+    @PluginMethod
+    public void getCachedSheikhStatus(PluginCall call) {
+        Context ctx = getContext();
+        String preset = call.getString("voicePreset", "hisn_studio");
+        File morningFile = AdhanAlarmService.getSheikhCacheFile(ctx, preset, false);
+        File eveningFile = AdhanAlarmService.getSheikhCacheFile(ctx, preset, true);
+        boolean morningCached = morningFile.exists() && morningFile.length() > 16384L;
+        boolean eveningCached = eveningFile.exists() && eveningFile.length() > 16384L;
+
+        JSObject res = new JSObject();
+        res.put("voicePreset", preset);
+        res.put("morningCached", morningCached);
+        res.put("eveningCached", eveningCached);
+        res.put("fullyCached", morningCached && eveningCached);
+        call.resolve(res);
+    }
+
+    /**
+     * Downloads a Human Sheikh's Morning and Evening Adhkar MP3s into filesDir for 100% offline
+     * scheduled alarm playback.
+     */
+    @PluginMethod
+    public void cacheSheikhAdhkar(PluginCall call) {
+        final Context appCtx = getContext().getApplicationContext();
+        final String preset = call.getString("voicePreset", "hisn_studio");
+        final String morningUrl = AdhanAlarmService.resolveSheikhAlarmUrl(preset, false);
+        final String eveningUrl = AdhanAlarmService.resolveSheikhAlarmUrl(preset, true);
+
+        if (morningUrl == null || eveningUrl == null) {
+            JSObject res = new JSObject();
+            res.put("ok", false);
+            res.put("morningCached", false);
+            res.put("eveningCached", false);
+            call.resolve(res);
             return;
         }
 
+        new Thread(() -> {
+            File morningDest = AdhanAlarmService.getSheikhCacheFile(appCtx, preset, false);
+            File eveningDest = AdhanAlarmService.getSheikhCacheFile(appCtx, preset, true);
+
+            boolean mOk = (morningDest.exists() && morningDest.length() > 16384L)
+                || downloadToFile(morningUrl, morningDest);
+            boolean eOk;
+            if (morningUrl.equals(eveningUrl) && mOk) {
+                eOk = (eveningDest.exists() && eveningDest.length() > 16384L)
+                    || copyLocalFile(morningDest, eveningDest);
+            } else {
+                eOk = (eveningDest.exists() && eveningDest.length() > 16384L)
+                    || downloadToFile(eveningUrl, eveningDest);
+            }
+
+            JSObject res = new JSObject();
+            res.put("ok", mOk && eOk);
+            res.put("morningCached", mOk);
+            res.put("eveningCached", eOk);
+            call.resolve(res);
+        }, "NoorSheikhAlarmCache").start();
+    }
+
+    private static boolean downloadToFile(String urlStr, File dest) {
+        File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = urlStr;
+            for (int hop = 0; hop < 5; hop++) {
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(45000);
+                conn.setRequestProperty("User-Agent", "NoorMuslimCompanion/1.1");
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) return false;
+                    currentUrl = new URL(new URL(currentUrl), loc).toString();
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    return false;
+                }
+                break;
+            }
+            if (conn == null) return false;
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[16384];
+                int n;
+                long total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+                out.flush();
+                if (total < 16384L) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                    return false;
+                }
+            }
+            if (dest.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.delete();
+            }
+            return tmp.renameTo(dest);
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return false;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private static boolean copyLocalFile(File src, File dest) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(src);
+             FileOutputStream out = new FileOutputStream(dest)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return dest.exists() && dest.length() > 16384L;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private synchronized void ensureInAppTtsReady(Runnable onReady, Runnable onFailure) {
+        if (inAppTts != null && inAppTtsReady) {
+            onReady.run();
+            return;
+        }
         try {
             if (inAppTts != null) {
                 try {
@@ -123,7 +332,7 @@ public class NoorAdhanPlugin extends Plugin {
             inAppTts = new TextToSpeech(getContext().getApplicationContext(), status -> {
                 if (status != TextToSpeech.SUCCESS || inAppTts == null) {
                     inAppTtsReady = false;
-                    resolvePendingSpeech(false, "unavailable");
+                    onFailure.run();
                     return;
                 }
                 inAppTtsReady = true;
@@ -138,33 +347,40 @@ public class NoorAdhanPlugin extends Plugin {
 
                     @Override
                     public void onDone(String utteranceId) {
-                        if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
-                            resolvePendingSpeech(true, "done");
-                        }
+                        handleUtteranceCompleted(utteranceId, true);
                     }
 
                     @Override
                     @SuppressWarnings("deprecation")
                     public void onError(String utteranceId) {
-                        if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
-                            resolvePendingSpeech(false, "error");
-                        }
+                        handleUtteranceCompleted(utteranceId, false);
                     }
                 });
-
-                if (pendingSpeechCall == call) {
-                    dispatchUtterance(call, arabic, fallbackText, rate, pitch, voicePreset);
-                }
+                onReady.run();
             });
         } catch (Exception e) {
-            resolvePendingSpeech(false, "exception");
+            onFailure.run();
         }
     }
 
-    @PluginMethod
-    public void stopSpeech(PluginCall call) {
-        stopInAppTtsInternal();
-        call.resolve();
+    private synchronized void handleUtteranceCompleted(String utteranceId, boolean ok) {
+        if (utteranceId == null || !utteranceId.equals(activeUtteranceId)) {
+            return;
+        }
+        if (ok && pendingEnglishFollowUp != null && !pendingEnglishFollowUp.trim().isEmpty() && inAppTts != null && inAppTtsReady) {
+            String followUp = pendingEnglishFollowUp;
+            pendingEnglishFollowUp = null;
+            try {
+                AdhanAlarmService.applyEnglishFollowUpVoice(getContext(), inAppTts);
+                String nextUttId = "noor_inapp_adhkar_en_" + System.currentTimeMillis();
+                activeUtteranceId = nextUttId;
+                int res = inAppTts.speak(followUp, TextToSpeech.QUEUE_FLUSH, null, nextUttId);
+                if (res != TextToSpeech.ERROR) {
+                    return;
+                }
+            } catch (Exception ignored) {}
+        }
+        resolvePendingSpeech(ok, ok ? "done" : "error");
     }
 
     private synchronized void dispatchUtterance(
@@ -180,32 +396,45 @@ public class NoorAdhanPlugin extends Plugin {
             return;
         }
         try {
-            int arSupport = inAppTts.isLanguageAvailable(new Locale("ar"));
-            boolean canSpeakArabic = arSupport >= TextToSpeech.LANG_AVAILABLE && arabic != null && !arabic.trim().isEmpty();
-            Locale targetLocale = canSpeakArabic ? new Locale("ar") : Locale.US;
-            AdhanAlarmService.applyAdhkarVoicePreset(inAppTts, targetLocale, voicePreset);
-            inAppTts.setSpeechRate(Math.max(0.5f, Math.min(1.5f, rate)));
-            inAppTts.setPitch(Math.max(0.5f, Math.min(1.5f, pitch)));
-            String textToRead = canSpeakArabic
+            boolean hasArabic = arabic != null && !arabic.trim().isEmpty();
+            boolean hasFallback = fallbackText != null && !fallbackText.trim().isEmpty();
+
+            AdhanAlarmService.VoiceSelectionResult sel = AdhanAlarmService.applyAdhkarVoicePreset(
+                getContext(),
+                inAppTts,
+                voicePreset,
+                rate,
+                pitch
+            );
+
+            String primaryText = (sel.useArabicText && hasArabic)
                 ? arabic
-                : ((fallbackText != null && !fallbackText.trim().isEmpty()) ? fallbackText : arabic);
-            if (textToRead == null || textToRead.trim().isEmpty()) {
+                : (hasFallback ? fallbackText : arabic);
+            if (primaryText == null || primaryText.trim().isEmpty()) {
                 resolvePendingSpeech(false, "empty");
                 return;
             }
+
+            pendingEnglishFollowUp = (sel.bilingualAddEnglish && sel.useArabicText && hasArabic && hasFallback)
+                ? fallbackText
+                : null;
+
             String uttId = "noor_inapp_adhkar_" + System.currentTimeMillis();
             activeUtteranceId = uttId;
-            int res = inAppTts.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, uttId);
+            int res = inAppTts.speak(primaryText, TextToSpeech.QUEUE_FLUSH, null, uttId);
             if (res == TextToSpeech.ERROR) {
+                pendingEnglishFollowUp = null;
                 resolvePendingSpeech(false, "speak_error");
             }
         } catch (Exception e) {
+            pendingEnglishFollowUp = null;
             resolvePendingSpeech(false, "speak_exception");
         }
     }
 
     private synchronized void stopInAppTtsInternal() {
         activeUtteranceId = null;
+        pendingEnglishFollowUp = null;
         if (inAppTts != null) {
             try {
                 inAppTts.stop();
@@ -224,6 +453,7 @@ public class NoorAdhanPlugin extends Plugin {
 
     private synchronized void resolvePendingSpeech(boolean completed, String reason) {
         activeUtteranceId = null;
+        pendingEnglishFollowUp = null;
         if (pendingSpeechCall != null) {
             JSObject res = new JSObject();
             res.put("completed", completed);

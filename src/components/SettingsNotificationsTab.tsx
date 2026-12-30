@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AdhanAlertMode,
   AdhkarAlertMode,
@@ -8,17 +8,28 @@ import {
   AthanVoiceId,
   MorningAdhkarAlertMode,
 } from "@/types";
+import { isHumanSheikhVoiceId } from "@/data/adhkarAudioMap";
 import {
   ADHAN_ALERT_MODES,
   ATHAN_VOICES,
   DEDICATED_FAJR_ATHAN,
 } from "@/utils/athanAudio";
 import {
+  createAdhkarAudioController,
+  previewAdhkarVoiceSample,
+  type AdhkarAudioController,
+} from "@/utils/adhkarVoicePlayback";
+import {
   ADHKAR_ALERT_MODES,
-  ADHKAR_VOICE_OPTIONS,
+  ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_STORAGE_KEY,
+  cacheNativeSheikhAlarmAudio,
+  getAdhkarVoiceProfile,
+  getNativeSheikhAlarmCacheStatus,
+  isAndroidNativePlatform,
   isAndroidWidgetSupported,
   isNativeNotificationPlatform,
+  listAvailableAdhkarDeviceVoices,
   MORNING_ADHKAR_ALERT_MODES,
   normalizeAdhkarAlertMode,
   normalizeAdhkarVoiceId,
@@ -27,6 +38,7 @@ import {
   normalizeSuhoorAlarmScope,
   normalizeSuhoorLeadMinutes,
   NotificationSettings,
+  openNativeTtsVoiceInstaller,
   requestPinAndroidPrayerWidget,
   scheduleTestAdhkarNotification,
   scheduleTestAthanNotification,
@@ -34,9 +46,10 @@ import {
   scheduleTestSuhoorNotification,
   stopAllAthanAudio,
   SUHOOR_LEAD_OPTIONS,
+  type DiscoveredDeviceVoice,
 } from "@/utils/notifications";
 import { showToast } from "@/components/ToastHost";
-import { Bell, Check, Moon, Smartphone, Square, Volume2 } from "lucide-react";
+import { Bell, Check, Download, Moon, Smartphone, Square, Volume2 } from "lucide-react";
 
 interface SettingsNotificationsTabProps {
   notificationSettings: NotificationSettings;
@@ -65,6 +78,80 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
   onSelectAthanVoice,
   onPreviewVoice,
 }) => {
+  const [deviceVoices, setDeviceVoices] = useState<DiscoveredDeviceVoice[]>([]);
+  const [isPreviewingAdhkarVoice, setIsPreviewingAdhkarVoice] = useState(false);
+  const [cachedSheikhMap, setCachedSheikhMap] = useState<Record<string, boolean>>({});
+  const [isSavingSheikhAlarm, setIsSavingSheikhAlarm] = useState(false);
+  const adhkarPreviewCtrlRef = useRef<AdhkarAudioController | null>(null);
+
+  const selectedAdhkarVoice = normalizeAdhkarVoiceId(notificationSettings.adhkarVoice);
+  const selectedAdhkarProfile = getAdhkarVoiceProfile(selectedAdhkarVoice);
+  const sheikhAlarmCached = Boolean(cachedSheikhMap[selectedAdhkarVoice]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listAvailableAdhkarDeviceVoices().then((list) => {
+      if (!cancelled) setDeviceVoices(list);
+    });
+    return () => {
+      cancelled = true;
+      adhkarPreviewCtrlRef.current?.stop();
+      adhkarPreviewCtrlRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAndroidNativePlatform() || !isHumanSheikhVoiceId(selectedAdhkarVoice)) {
+      return;
+    }
+    const key = selectedAdhkarVoice;
+    void getNativeSheikhAlarmCacheStatus(selectedAdhkarVoice).then((st) => {
+      if (!cancelled) {
+        const ok = Boolean(st?.fullyCached);
+        setCachedSheikhMap((prev) => (prev[key] === ok ? prev : { ...prev, [key]: ok }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAdhkarVoice]);
+
+  const handleTogglePreviewAdhkarVoice = async () => {
+    if (isPreviewingAdhkarVoice) {
+      adhkarPreviewCtrlRef.current?.stop();
+      adhkarPreviewCtrlRef.current = null;
+      setIsPreviewingAdhkarVoice(false);
+      return;
+    }
+    adhkarPreviewCtrlRef.current?.stop();
+    const ctrl = createAdhkarAudioController();
+    adhkarPreviewCtrlRef.current = ctrl;
+    setIsPreviewingAdhkarVoice(true);
+
+    const res = await previewAdhkarVoiceSample(selectedAdhkarVoice, "morning", ctrl);
+    if (adhkarPreviewCtrlRef.current === ctrl) {
+      adhkarPreviewCtrlRef.current = null;
+      setIsPreviewingAdhkarVoice(false);
+      if (res.error) {
+        showToast(res.error, "error");
+      }
+    }
+  };
+
+  const handleSaveSheikhAlarmOffline = async () => {
+    if (isSavingSheikhAlarm || !isHumanSheikhVoiceId(selectedAdhkarVoice)) return;
+    setIsSavingSheikhAlarm(true);
+    const res = await cacheNativeSheikhAlarmAudio(selectedAdhkarVoice);
+    setIsSavingSheikhAlarm(false);
+    if (res.ok) {
+      setCachedSheikhMap((prev) => ({ ...prev, [selectedAdhkarVoice]: true }));
+      showToast("Saved Sheikh Morning & Evening Adhkar for 100% offline alarms.", "success");
+    } else {
+      showToast("Connect to the internet once to save this Sheikh offline.", "error");
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-2.5">
@@ -391,34 +478,130 @@ export const SettingsNotificationsTab: React.FC<SettingsNotificationsTabProps> =
       >
         <h4 className="text-xs font-bold text-slate-200">Daily Supplications Reminders</h4>
         {(notificationSettings.adhkarMorning || notificationSettings.adhkarEvening) && (
-          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-white">Adhkar Spoken Voice</span>
-              <select
-                aria-label="Select Scheduled Adhkar Voice"
-                value={normalizeAdhkarVoiceId(notificationSettings.adhkarVoice)}
-                onChange={(e) => {
-                  const chosen = normalizeAdhkarVoiceId(e.target.value) as AdhkarVoiceId;
-                  if (typeof window !== "undefined") {
-                    localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, chosen);
-                  }
-                  onUpdateNotifications({
-                    ...notificationSettings,
-                    adhkarVoice: chosen,
-                  });
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 font-semibold text-xs focus:outline-none cursor-pointer"
-              >
-                {ADHKAR_VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id} className="bg-slate-900 text-white">
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-white">Adhkar Voice &amp; Reciter</span>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial justify-end">
+                <select
+                  aria-label="Select Scheduled Adhkar Voice"
+                  value={selectedAdhkarVoice}
+                  onChange={(e) => {
+                    adhkarPreviewCtrlRef.current?.stop();
+                    adhkarPreviewCtrlRef.current = null;
+                    setIsPreviewingAdhkarVoice(false);
+                    const chosen = normalizeAdhkarVoiceId(e.target.value) as AdhkarVoiceId;
+                    if (typeof window !== "undefined") {
+                      localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, chosen);
+                    }
+                    onUpdateNotifications({
+                      ...notificationSettings,
+                      adhkarVoice: chosen,
+                    });
+                  }}
+                  className="min-w-0 max-w-[220px] sm:max-w-[260px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 font-semibold text-xs focus:outline-none cursor-pointer"
+                >
+                  {ADHKAR_VOICE_GROUPS.map((grp) => (
+                    <optgroup
+                      key={grp.id}
+                      label={grp.label}
+                      className="bg-slate-900 text-slate-300 font-semibold"
+                    >
+                      {grp.options.map((v) => (
+                        <option key={v.id} value={v.id} className="bg-slate-900 text-white">
+                          {v.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  {deviceVoices.length > 0 && (
+                    <optgroup
+                      label="Installed Voices on This Device"
+                      className="bg-slate-900 text-slate-300 font-semibold"
+                    >
+                      {deviceVoices.map((dv) => (
+                        <option key={dv.id} value={dv.id} className="bg-slate-900 text-white">
+                          {dv.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleTogglePreviewAdhkarVoice();
+                  }}
+                  aria-label="Preview Scheduled Adhkar Voice"
+                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold border active:scale-95 transition ${
+                    isPreviewingAdhkarVoice
+                      ? "bg-rose-600 border-rose-400 text-white"
+                      : "bg-slate-900 border-emerald-500/40 text-emerald-300 hover:border-emerald-400"
+                  }`}
+                >
+                  {isPreviewingAdhkarVoice ? (
+                    <>
+                      <Square className="w-3 h-3" />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3 h-3" />
+                      <span>Preview</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-            <p className="text-[10px] text-slate-400">
-              Used whenever Morning or Evening Adhkar is set to Read Aloud.
-            </p>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] text-slate-400 flex-1 min-w-[180px]">
+                {selectedAdhkarProfile.description} Used for in-app Adhkar and scheduled Read-Aloud
+                reminders.
+              </p>
+
+              {isAndroidNativePlatform() && isHumanSheikhVoiceId(selectedAdhkarVoice) && (
+                <button
+                  type="button"
+                  disabled={isSavingSheikhAlarm}
+                  onClick={() => {
+                    void handleSaveSheikhAlarmOffline();
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border active:scale-95 transition ${
+                    sheikhAlarmCached
+                      ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-300"
+                      : "bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500/50"
+                  }`}
+                >
+                  {isSavingSheikhAlarm ? (
+                    <span>Saving Offline...</span>
+                  ) : sheikhAlarmCached ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span>Saved Offline</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3 h-3 text-emerald-400" />
+                      <span>Save Sheikh Offline</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {isAndroidNativePlatform() && !isHumanSheikhVoiceId(selectedAdhkarVoice) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void openNativeTtsVoiceInstaller();
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:border-emerald-500/50 active:scale-95 transition"
+                >
+                  <Download className="w-3 h-3 text-emerald-400" />
+                  <span>+ Offline Voices</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
         <div className="space-y-2.5 text-xs">

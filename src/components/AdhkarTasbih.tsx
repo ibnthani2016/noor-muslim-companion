@@ -9,14 +9,38 @@ import {
   type AdhkarCategoryId,
 } from "@/data/adhkarData";
 import { getAyahAudioUrl, RECITERS } from "@/data/quranData";
-import { HisnLibrary } from "@/components/HisnLibrary";
-import { getOfflineAudioUrl } from "@/utils/audioCache";
 import {
-  ADHKAR_VOICE_OPTIONS,
+  getSheikhSessionTrackForCategory,
+  isHumanSheikhVoiceId,
+} from "@/data/adhkarAudioMap";
+import { HisnLibrary } from "@/components/HisnLibrary";
+import {
+  cacheAudioUrl,
+  isAudioUrlCached,
+} from "@/utils/audioCache";
+import {
+  areHisnClipsCached,
+  cacheHisnClipsOffline,
+  createAdhkarAudioController,
+  playHisnSupplicationByVoice,
+  playMp3WithFailover,
+  previewAdhkarVoiceSample,
+  type AdhkarAudioController,
+} from "@/utils/adhkarVoicePlayback";
+import {
+  ADHKAR_VOICE_GROUPS,
   ADHKAR_VOICE_STORAGE_KEY,
+  cacheNativeSheikhAlarmAudio,
+  DEFAULT_ADHKAR_VOICE_ID,
+  extractDeviceVoiceName,
+  getAdhkarVoiceProfile,
+  isAndroidNativePlatform,
+  listAvailableAdhkarDeviceVoices,
   normalizeAdhkarVoiceId,
+  openNativeTtsVoiceInstaller,
   speakAdhkarTextAloud,
   stopAdhkarTextSpeech,
+  type DiscoveredDeviceVoice,
 } from "@/utils/notifications";
 import type { AdhkarVoiceId, DhikrItem, CustomTasbihPreset } from "@/types";
 import {
@@ -38,6 +62,9 @@ import {
   Trash2,
   BookOpen,
   Play,
+  Download,
+  Check,
+  Headphones,
 } from "lucide-react";
 
 type AdhkarTab = AdhkarCategoryId | "tasbih" | "library";
@@ -104,7 +131,7 @@ export const AdhkarTasbih: React.FC = () => {
     if (typeof window !== "undefined") {
       return normalizeAdhkarVoiceId(localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY));
     }
-    return "clear";
+    return DEFAULT_ADHKAR_VOICE_ID;
   });
   const [adhkarQariId, setAdhkarQariId] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -120,8 +147,13 @@ export const AdhkarTasbih: React.FC = () => {
   const adhkarQariIdRef = useRef<string>(adhkarQariId);
   const [playingDhikrId, setPlayingDhikrId] = useState<string | null>(null);
   const [isReadingAll, setIsReadingAll] = useState<boolean>(false);
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const [deviceVoices, setDeviceVoices] = useState<DiscoveredDeviceVoice[]>([]);
+  const [savedOfflineKeys, setSavedOfflineKeys] = useState<Record<string, boolean>>({});
+  const [offlineSaveProgress, setOfflineSaveProgress] = useState<string | null>(null);
   const dhikrAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sharedAudioCtrlRef = useRef<AdhkarAudioController | null>(null);
   const activeBlobUrlsRef = useRef<string[]>([]);
   const playbackRunIdRef = useRef<number>(0);
 
@@ -230,6 +262,10 @@ export const AdhkarTasbih: React.FC = () => {
 
   const stopDhikrAudio = useCallback(() => {
     playbackRunIdRef.current += 1;
+    if (sharedAudioCtrlRef.current) {
+      sharedAudioCtrlRef.current.stop();
+      sharedAudioCtrlRef.current = null;
+    }
     if (dhikrAudioRef.current) {
       dhikrAudioRef.current.pause();
       dhikrAudioRef.current.onended = null;
@@ -243,6 +279,18 @@ export const AdhkarTasbih: React.FC = () => {
     void stopAdhkarTextSpeech();
     setPlayingDhikrId(null);
     setIsReadingAll(false);
+    setIsPreviewingVoice(false);
+  }, []);
+
+  // Discover distinct voices installed on this Android phone, iPhone, or browser
+  useEffect(() => {
+    let cancelled = false;
+    void listAvailableAdhkarDeviceVoices().then((list) => {
+      if (!cancelled) setDeviceVoices(list);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleSelectTab = (nextTab: AdhkarTab) => {
@@ -292,75 +340,86 @@ export const AdhkarTasbih: React.FC = () => {
     }
   };
 
-  // Plays one Dhikr item aloud (Qari MP3 for Quranic verses with offline TTS fallback; native Android/Web TTS for prophetic Duas)
+  // Plays one Dhikr item aloud across Human Studio Sheikh voices, EveryAyah Qari reciters,
+  // Bilingual Arabic+English mode, and distinct Neural/Device speakers.
   const playDhikrItemWithRunId = useCallback(
     async (dhikr: DhikrItem, runId: number): Promise<boolean> => {
       if (playbackRunIdRef.current !== runId) return false;
       setPlayingDhikrId(dhikr.id);
       setAudioNotice(null);
 
-      const speakViaDeviceTts = async (): Promise<boolean> => {
-        const fallback = `${dhikr.title}. ${
-          dhikr.transliteration ? `${dhikr.transliteration}. ` : ""
-        }${dhikr.translation}`;
+      const chosenVoice = adhkarVoicePresetRef.current;
+      const customDevice = extractDeviceVoiceName(chosenVoice);
+      const profile = getAdhkarVoiceProfile(chosenVoice);
+      const englishFallback = `${dhikr.title}. ${
+        dhikr.transliteration ? `${dhikr.transliteration}. ` : ""
+      }${dhikr.translation}`;
+
+      const ctrl = createAdhkarAudioController();
+      sharedAudioCtrlRef.current = ctrl;
+
+      // 1. Pure English Meaning narrator -> read transliteration & meaning directly
+      if (!customDevice && profile.langMode === "en") {
         const res = await speakAdhkarTextAloud({
           arabic: dhikr.arabic,
-          fallbackText: fallback,
-          voiceId: adhkarVoicePresetRef.current,
+          fallbackText: englishFallback,
+          voiceId: chosenVoice,
         });
         if (playbackRunIdRef.current !== runId) return false;
-        if (res.error) {
-          setAudioNotice(res.error);
-        }
+        if (res.error) setAudioNotice(res.error);
         return res.completed;
-      };
-
-      if (dhikr.quranAudioRef && dhikr.quranAudioRef.length > 0) {
-        const savedReciter = adhkarQariIdRef.current || "alafasy";
-        const refs = dhikr.quranAudioRef;
-
-        for (let idx = 0; idx < refs.length; idx++) {
-          if (playbackRunIdRef.current !== runId) return false;
-          const ref = refs[idx];
-          const remoteUrl = getAyahAudioUrl(ref.surah, ref.ayah, savedReciter);
-          const cachedBlobUrl = await getOfflineAudioUrl(remoteUrl);
-          if (playbackRunIdRef.current !== runId) {
-            if (cachedBlobUrl) URL.revokeObjectURL(cachedBlobUrl);
-            return false;
-          }
-          if (cachedBlobUrl) {
-            activeBlobUrlsRef.current.push(cachedBlobUrl);
-          }
-
-          const playedAyah = await new Promise<"ok" | "fallback" | "stopped">((resolve) => {
-            const audio = new Audio(cachedBlobUrl || remoteUrl);
-            dhikrAudioRef.current = audio;
-            audio.onended = () => {
-              if (dhikrAudioRef.current === audio) dhikrAudioRef.current = null;
-              resolve("ok");
-            };
-            audio.onerror = () => {
-              if (dhikrAudioRef.current === audio) dhikrAudioRef.current = null;
-              resolve("fallback");
-            };
-            audio.play().catch(() => {
-              if (dhikrAudioRef.current === audio) dhikrAudioRef.current = null;
-              resolve("fallback");
-            });
-          });
-
-          if (playbackRunIdRef.current !== runId || playedAyah === "stopped") {
-            return false;
-          }
-          if (playedAyah === "fallback") {
-            // Fall back to offline device TTS if uncached Qari MP3 cannot stream
-            return speakViaDeviceTts();
-          }
-        }
-        return true;
       }
 
-      return speakViaDeviceTts();
+      // 2. Quranic Adhkar verse (when not explicitly choosing Hisn Studio per-card Sheikh or custom TTS speaker)
+      const useQariForVerse =
+        Boolean(dhikr.quranAudioRef && dhikr.quranAudioRef.length > 0) &&
+        !customDevice &&
+        chosenVoice !== "hisn_studio";
+
+      if (useQariForVerse && dhikr.quranAudioRef) {
+        const savedReciter = profile.preferredQariId || adhkarQariIdRef.current || "alafasy";
+        const refs = dhikr.quranAudioRef;
+        let allAyahsOk = true;
+
+        for (let idx = 0; idx < refs.length; idx++) {
+          if (playbackRunIdRef.current !== runId || ctrl.cancelled) return false;
+          const ref = refs[idx];
+          const remoteUrl = getAyahAudioUrl(ref.surah, ref.ayah, savedReciter);
+          const played = await playMp3WithFailover([remoteUrl], ctrl);
+          if (playbackRunIdRef.current !== runId || played === "stopped") {
+            return false;
+          }
+          if (played === "fallback") {
+            allAyahsOk = false;
+            break;
+          }
+        }
+
+        if (allAyahsOk) {
+          if (profile.isBilingual && englishFallback.trim()) {
+            const enRes = await speakAdhkarTextAloud({
+              arabic: "",
+              fallbackText: englishFallback,
+              voiceId: "en_male",
+            });
+            if (playbackRunIdRef.current !== runId) return false;
+            return enRes.completed;
+          }
+          return true;
+        }
+      }
+
+      // 3. Prophetic Duas (and Hisn Studio / Bilingual / Distinct Neural / Device Voices)
+      const res = await playHisnSupplicationByVoice({
+        hisnAudioId: dhikr.hisnAudioId,
+        arabic: dhikr.arabic,
+        englishFallback,
+        voiceId: chosenVoice,
+        ctrl,
+      });
+      if (playbackRunIdRef.current !== runId) return false;
+      if (res.error) setAudioNotice(res.error);
+      return res.completed;
     },
     []
   );
@@ -446,19 +505,181 @@ export const AdhkarTasbih: React.FC = () => {
     return ADHKAR_CATEGORIES.find((c) => c.id === activeTab) || ADHKAR_CATEGORIES[0];
   }, [activeTab]);
 
-  const activeList: DhikrItem[] = activeCategory ? activeCategory.items : [];
+  const activeList: DhikrItem[] = useMemo(
+    () => (activeCategory ? activeCategory.items : []),
+    [activeCategory]
+  );
+
+  const sheikhSessionTrack = useMemo(
+    () =>
+      activeCategory
+        ? getSheikhSessionTrackForCategory(adhkarVoicePreset, activeCategory.id)
+        : null,
+    [activeCategory, adhkarVoicePreset]
+  );
+
+  const categoryHisnIds = useMemo(
+    () =>
+      activeList
+        .map((it) => it.hisnAudioId)
+        .filter((id): id is number => typeof id === "number" && id > 0),
+    [activeList]
+  );
+
+  const offlineVoiceKey = activeCategory ? `${activeCategory.id}:${adhkarVoicePreset}` : "";
+  const isVoiceOfflineSaved = Boolean(offlineVoiceKey && savedOfflineKeys[offlineVoiceKey]);
+
+  // Check whether the active voice's human audio for this category is already cached offline
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeCategory || !offlineVoiceKey) {
+      return;
+    }
+    const key = offlineVoiceKey;
+    if (adhkarVoicePreset === "hisn_studio" || adhkarVoicePreset === "bilingual") {
+      void areHisnClipsCached(categoryHisnIds).then((cached) => {
+        if (!cancelled) {
+          setSavedOfflineKeys((prev) => (prev[key] === cached ? prev : { ...prev, [key]: cached }));
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (sheikhSessionTrack) {
+      void isAudioUrlCached(sheikhSessionTrack.url).then((cached) => {
+        if (!cancelled) {
+          setSavedOfflineKeys((prev) => (prev[key] === cached ? prev : { ...prev, [key]: cached }));
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCategory, adhkarVoicePreset, categoryHisnIds, offlineVoiceKey, sheikhSessionTrack]);
 
   const handleChangeAdhkarVoicePreset = (nextPreset: AdhkarVoiceId) => {
-    setAdhkarVoicePreset(nextPreset);
-    adhkarVoicePresetRef.current = nextPreset;
-    if (typeof window !== "undefined") {
-      localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, nextPreset);
+    const normalized = normalizeAdhkarVoiceId(nextPreset);
+    setAdhkarVoicePreset(normalized);
+    adhkarVoicePresetRef.current = normalized;
+    const profile = getAdhkarVoiceProfile(normalized);
+    if (profile.preferredQariId) {
+      setAdhkarQariId(profile.preferredQariId);
+      adhkarQariIdRef.current = profile.preferredQariId;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("noor_adhkar_qari", profile.preferredQariId);
+      }
     }
-    if (adhkarVoiceMode === "aloud" || playingDhikrId !== null) {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(ADHKAR_VOICE_STORAGE_KEY, normalized);
+      try {
+        const rawNotif = localStorage.getItem("noor_notifications");
+        if (rawNotif) {
+          const parsed = JSON.parse(rawNotif);
+          localStorage.setItem(
+            "noor_notifications",
+            JSON.stringify({ ...parsed, adhkarVoice: normalized })
+          );
+          window.dispatchEvent(new Event("noor:notifications-updated"));
+        }
+      } catch {
+        // Ignore malformed localStorage
+      }
+    }
+    if (activeTab !== "library" && activeTab !== "tasbih" && (adhkarVoiceMode === "aloud" || playingDhikrId !== null)) {
       const targetIdx = Math.min(deckIndex, Math.max(0, activeList.length - 1));
       const currentItem = activeList[targetIdx];
       if (currentItem) {
         void startSingleDhikrPlayback(currentItem);
+      }
+    }
+  };
+
+  const handlePreviewSelectedVoice = async () => {
+    if (isPreviewingVoice) {
+      stopDhikrAudio();
+      return;
+    }
+    stopDhikrAudio();
+    const runId = playbackRunIdRef.current;
+    const ctrl = createAdhkarAudioController();
+    sharedAudioCtrlRef.current = ctrl;
+    setIsPreviewingVoice(true);
+    setAudioNotice(null);
+
+    const catKey = activeCategory?.id || "morning";
+    const res = await previewAdhkarVoiceSample(adhkarVoicePresetRef.current, catKey, ctrl);
+    if (playbackRunIdRef.current === runId) {
+      setIsPreviewingVoice(false);
+      if (res.error) setAudioNotice(res.error);
+    }
+  };
+
+  const handleToggleFullSheikhSession = async () => {
+    if (!sheikhSessionTrack) return;
+    if (playingDhikrId === "__sheikh_session__") {
+      stopDhikrAudio();
+      return;
+    }
+    stopDhikrAudio();
+    const runId = playbackRunIdRef.current;
+    const ctrl = createAdhkarAudioController();
+    sharedAudioCtrlRef.current = ctrl;
+    setPlayingDhikrId("__sheikh_session__");
+    setAudioNotice(null);
+
+    const res = await playMp3WithFailover([sheikhSessionTrack.url], ctrl);
+    if (playbackRunIdRef.current === runId) {
+      setPlayingDhikrId(null);
+      if (res === "fallback") {
+        setAudioNotice(
+          "Could not stream this Sheikh offline yet. Connect once and tap Save Offline."
+        );
+      } else if (res === "ok" && offlineVoiceKey) {
+        setSavedOfflineKeys((prev) => ({ ...prev, [offlineVoiceKey]: true }));
+      }
+    }
+  };
+
+  const handleSaveVoiceOffline = async () => {
+    if (offlineSaveProgress) return;
+    setAudioNotice(null);
+    const targetKey = offlineVoiceKey;
+
+    if (adhkarVoicePreset === "hisn_studio" || adhkarVoicePreset === "bilingual") {
+      if (categoryHisnIds.length === 0) return;
+      setOfflineSaveProgress(`0/${categoryHisnIds.length}`);
+      const res = await cacheHisnClipsOffline(categoryHisnIds, (done, total) => {
+        setOfflineSaveProgress(`${done}/${total}`);
+      });
+      if (isAndroidNativePlatform() && adhkarVoicePreset === "hisn_studio") {
+        void cacheNativeSheikhAlarmAudio("hisn_studio");
+      }
+      setOfflineSaveProgress(null);
+      if (res.cachedCount === res.total && res.total > 0 && targetKey) {
+        setSavedOfflineKeys((prev) => ({ ...prev, [targetKey]: true }));
+      } else {
+        setAudioNotice(
+          `Saved ${res.cachedCount} of ${res.total} clips. Check internet to finish remaining clips.`
+        );
+      }
+      return;
+    }
+
+    if (sheikhSessionTrack) {
+      setOfflineSaveProgress("Saving...");
+      const webCached = await cacheAudioUrl(sheikhSessionTrack.url);
+      if (isAndroidNativePlatform() && isHumanSheikhVoiceId(adhkarVoicePreset)) {
+        await cacheNativeSheikhAlarmAudio(adhkarVoicePreset);
+      }
+      setOfflineSaveProgress(null);
+      if (webCached && targetKey) {
+        setSavedOfflineKeys((prev) => ({ ...prev, [targetKey]: true }));
+      } else {
+        setAudioNotice("Connect to the internet once to save this Sheikh for offline listening.");
       }
     }
   };
@@ -499,6 +720,36 @@ export const AdhkarTasbih: React.FC = () => {
     }
   };
 
+  const renderVoiceSelectOptions = () => (
+    <>
+      {ADHKAR_VOICE_GROUPS.map((grp) => (
+        <optgroup
+          key={grp.id}
+          label={grp.label}
+          className="bg-slate-900 text-slate-300 font-semibold"
+        >
+          {grp.options.map((v) => (
+            <option key={v.id} value={v.id} className="bg-slate-900 text-white">
+              {v.label}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+      {deviceVoices.length > 0 && (
+        <optgroup
+          label="Installed Voices on This Device"
+          className="bg-slate-900 text-slate-300 font-semibold"
+        >
+          {deviceVoices.map((dv) => (
+            <option key={dv.id} value={dv.id} className="bg-slate-900 text-white">
+              {dv.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+
   const handleStartReadAllAloud = async () => {
     if (activeList.length === 0) return;
     setAdhkarVoiceMode("aloud");
@@ -509,6 +760,30 @@ export const AdhkarTasbih: React.FC = () => {
     stopDhikrAudio();
     const runId = playbackRunIdRef.current;
     setIsReadingAll(true);
+
+    // If a full-session Sheikh (other than card-by-card hisn_studio) is chosen and this category
+    // has that Sheikh's complete continuous track, stream/play the Sheikh first!
+    if (
+      sheikhSessionTrack &&
+      adhkarVoicePresetRef.current !== "hisn_studio" &&
+      isHumanSheikhVoiceId(adhkarVoicePresetRef.current)
+    ) {
+      const ctrl = createAdhkarAudioController();
+      sharedAudioCtrlRef.current = ctrl;
+      setPlayingDhikrId("__sheikh_session__");
+      const sheikhRes = await playMp3WithFailover([sheikhSessionTrack.url], ctrl);
+      if (playbackRunIdRef.current !== runId || sheikhRes === "stopped") {
+        return;
+      }
+      if (sheikhRes === "ok") {
+        setPlayingDhikrId(null);
+        setIsReadingAll(false);
+        if (offlineVoiceKey) {
+          setSavedOfflineKeys((prev) => ({ ...prev, [offlineVoiceKey]: true }));
+        }
+        return;
+      }
+    }
 
     const startIdx =
       viewMode === "deck" ? Math.min(deckIndex, Math.max(0, activeList.length - 1)) : 0;
@@ -804,7 +1079,46 @@ export const AdhkarTasbih: React.FC = () => {
 
       {/* Main Content Area */}
       {activeTab === "library" ? (
-        <HisnLibrary />
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 min-w-0 flex-1 text-xs">
+              <span className="text-slate-400 font-semibold shrink-0">Library Voice:</span>
+              <select
+                aria-label="Select Hisn Library Voice"
+                value={adhkarVoicePreset}
+                onChange={(e) => handleChangeAdhkarVoicePreset(e.target.value as AdhkarVoiceId)}
+                className="bg-slate-950/90 border border-slate-800 rounded-xl px-2.5 py-1.5 text-emerald-300 font-semibold focus:outline-none min-w-0 flex-1 cursor-pointer"
+              >
+                {renderVoiceSelectOptions()}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                void handlePreviewSelectedVoice();
+              }}
+              aria-label="Preview Hisn Library Voice"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border active:scale-95 transition ${
+                isPreviewingVoice
+                  ? "bg-rose-600 border-rose-400 text-white"
+                  : "bg-slate-950 border-emerald-500/40 text-emerald-300 hover:border-emerald-400"
+              }`}
+            >
+              {isPreviewingVoice ? (
+                <>
+                  <Square className="w-3.5 h-3.5" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Preview</span>
+                </>
+              )}
+            </button>
+          </div>
+          <HisnLibrary voiceId={adhkarVoicePreset} />
+        </div>
       ) : activeTab === "tasbih" ? (
         /* Digital Tasbih Mode */
         <div className="max-w-md mx-auto space-y-5 py-1">
@@ -1160,39 +1474,164 @@ export const AdhkarTasbih: React.FC = () => {
               </div>
             </div>
 
-            {/* Alternate Adhkar Voice Selector (Spoken Dua Voice + Quranic Verse Qari) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]">
-                <span className="text-slate-400 font-semibold shrink-0">Dua Voice:</span>
-                <select
-                  aria-label="Select Adhkar Spoken Voice"
-                  value={adhkarVoicePreset}
-                  onChange={(e) => handleChangeAdhkarVoicePreset(e.target.value as AdhkarVoiceId)}
-                  className="bg-transparent text-emerald-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
-                >
-                  {ADHKAR_VOICE_OPTIONS.map((v) => (
-                    <option key={v.id} value={v.id} className="bg-slate-900 text-white">
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {/* Multi-Voice Adhkar Selector (8 Human Sheikhs + Neural Male/Female + Bilingual + Device Voices + Preview) */}
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] min-w-0 flex-1">
+                    <span className="text-slate-400 font-semibold shrink-0">Dua Voice:</span>
+                    <select
+                      aria-label="Select Adhkar Spoken Voice"
+                      value={adhkarVoicePreset}
+                      onChange={(e) =>
+                        handleChangeAdhkarVoicePreset(e.target.value as AdhkarVoiceId)
+                      }
+                      className="bg-transparent text-emerald-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
+                    >
+                      {renderVoiceSelectOptions()}
+                    </select>
+                  </label>
 
-              <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px]">
-                <span className="text-slate-400 font-semibold shrink-0">Quranic Voice:</span>
-                <select
-                  aria-label="Select Adhkar Quranic Qari"
-                  value={adhkarQariId}
-                  onChange={(e) => handleChangeAdhkarQari(e.target.value)}
-                  className="bg-transparent text-teal-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
-                >
-                  {adhkarAyahReciters.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-slate-900 text-white">
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handlePreviewSelectedVoice();
+                    }}
+                    aria-label="Preview Adhkar Voice"
+                    title="Audition selected Adhkar voice"
+                    className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border active:scale-95 transition ${
+                      isPreviewingVoice
+                        ? "bg-rose-600 border-rose-400 text-white"
+                        : "bg-slate-950 border-emerald-500/40 text-emerald-300 hover:border-emerald-400"
+                    }`}
+                  >
+                    {isPreviewingVoice ? (
+                      <>
+                        <Square className="w-3 h-3" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3 h-3" />
+                        <span>Preview</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] min-w-0 flex-1">
+                    <span className="text-slate-400 font-semibold shrink-0">Quranic Voice:</span>
+                    <select
+                      aria-label="Select Adhkar Quranic Qari"
+                      value={adhkarQariId}
+                      onChange={(e) => handleChangeAdhkarQari(e.target.value)}
+                      className="bg-transparent text-teal-300 font-semibold focus:outline-none min-w-0 flex-1 text-right cursor-pointer"
+                    >
+                      {adhkarAyahReciters.map((r) => (
+                        <option key={r.id} value={r.id} className="bg-slate-900 text-white">
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {isAndroidNativePlatform() && !isHumanSheikhVoiceId(adhkarVoicePreset) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void openNativeTtsVoiceInstaller();
+                      }}
+                      title="Download more offline Arabic and English voices from Google Speech Services"
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-[11px] font-semibold text-slate-300 hover:text-white active:scale-95 transition"
+                    >
+                      <Download className="w-3 h-3 text-emerald-400" />
+                      <span>+ Voices</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Human Sheikh Full-Session Player & 1-Tap Offline Pack Saver */}
+              {(sheikhSessionTrack ||
+                adhkarVoicePreset === "hisn_studio" ||
+                adhkarVoicePreset === "bilingual") && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-950/25 border border-emerald-500/25 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Headphones className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-slate-200 font-medium truncate">
+                      {sheikhSessionTrack ? (
+                        <>
+                          <strong className="text-emerald-300">
+                            {sheikhSessionTrack.sheikhName}
+                          </strong>{" "}
+                          • {sheikhSessionTrack.trackLabel}
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-emerald-300">Studio Human Audio</strong> •{" "}
+                          {categoryHisnIds.length} cards ready
+                        </>
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {sheikhSessionTrack && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleToggleFullSheikhSession();
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border active:scale-95 transition ${
+                          playingDhikrId === "__sheikh_session__"
+                            ? "bg-rose-600 border-rose-400 text-white"
+                            : "bg-emerald-600 hover:bg-emerald-500 border-emerald-400/60 text-white"
+                        }`}
+                      >
+                        {playingDhikrId === "__sheikh_session__" ? (
+                          <>
+                            <Square className="w-3 h-3" />
+                            <span>Stop Sheikh</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3 h-3" />
+                            <span>Play Full Sheikh</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={Boolean(offlineSaveProgress)}
+                      onClick={() => {
+                        void handleSaveVoiceOffline();
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border active:scale-95 transition ${
+                        isVoiceOfflineSaved
+                          ? "bg-slate-900/90 border-emerald-500/40 text-emerald-300"
+                          : "bg-slate-950 border-slate-700 text-slate-200 hover:border-emerald-500/50"
+                      }`}
+                    >
+                      {offlineSaveProgress ? (
+                        <span>Saving {offlineSaveProgress}</span>
+                      ) : isVoiceOfflineSaved ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-400" />
+                          <span>Saved Offline</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3 h-3 text-emerald-400" />
+                          <span>Save Offline</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

@@ -70,6 +70,7 @@ export interface DhikrItem {
   targetCount: number;
   currentCount?: number;
   quranAudioRef?: { surah: number; ayah: number }[];
+  hisnAudioId?: number;
 }
 
 export interface IslamicEvent {
@@ -261,7 +262,23 @@ export type AthanVoiceId = "makkah" | "madinah" | "aqsa" | "chime";
 export type AdhanAlertMode = "notification" | "interruptible" | "uninterruptible";
 export type AdhkarAlertMode = "notification" | "read-aloud";
 export type MorningAdhkarAlertMode = AdhkarAlertMode;
-export type AdhkarVoiceId = "clear" | "deep" | "gentle" | "reflective";
+export type BuiltInAdhkarVoiceId =
+  | "hisn_studio"
+  | "sheikh_alafasy"
+  | "sheikh_fares"
+  | "sheikh_utaybi"
+  | "sheikh_qatami"
+  | "sheikh_muaiqly"
+  | "sheikh_jibreel"
+  | "sheikh_rifai"
+  | "clear"
+  | "deep"
+  | "gentle"
+  | "reflective"
+  | "bilingual"
+  | "en_male"
+  | "en_female";
+export type AdhkarVoiceId = BuiltInAdhkarVoiceId | `device:${string}`;
 
 export interface DailySunnahRecord {
   duha: boolean;

@@ -1,4 +1,8 @@
 import type { DhikrItem } from "@/types";
+import {
+  BASE_ADHKAR_HISN_AUDIO_IDS,
+  getHisnAudioIdForChapterItem,
+} from "./adhkarAudioMap";
 import hisnLibraryRaw from "./hisnLibrary.json" with { type: "json" };
 
 type HisnChapterEntry = {
@@ -834,12 +838,17 @@ const HISN_EXPANSIONS: Record<AdhkarCategoryId, HisnRefSpec[]> = {
 };
 
 export const ADHKAR_CATEGORIES: AdhkarCategory[] = BASE_ADHKAR_CATEGORIES.map((category) => {
+  const baseWithAudio: DhikrItem[] = category.items.map((item) => {
+    const hisnAudioId = item.hisnAudioId ?? BASE_ADHKAR_HISN_AUDIO_IDS[item.id];
+    return hisnAudioId ? { ...item, hisnAudioId } : item;
+  });
   const extras = HISN_EXPANSIONS[category.id] || [];
   const mapped: DhikrItem[] = [];
   for (const spec of extras) {
     const chapter = HISN_CHAPTER_MAP.get(spec.ch);
     const entry = chapter?.d[spec.idx];
     if (!chapter || !entry) continue;
+    const hisnAudioId = getHisnAudioIdForChapterItem(spec.ch, spec.idx);
     mapped.push({
       id: `hisn-${category.id}-${spec.ch}-${spec.idx}`,
       title: spec.title,
@@ -850,9 +859,10 @@ export const ADHKAR_CATEGORIES: AdhkarCategory[] = BASE_ADHKAR_CATEGORIES.map((c
       benefit: "",
       targetCount: Math.max(1, entry[2]),
       ...(spec.quranAudioRef ? { quranAudioRef: spec.quranAudioRef } : {}),
+      ...(hisnAudioId ? { hisnAudioId } : {}),
     });
   }
-  return { ...category, items: [...category.items, ...mapped] };
+  return { ...category, items: [...baseWithAudio, ...mapped] };
 });
 
 export const HISN_DAILY_CATEGORIES: AdhkarCategory[] = ADHKAR_CATEGORIES.filter(

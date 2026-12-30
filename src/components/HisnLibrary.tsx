@@ -1,8 +1,20 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { BookOpen, ChevronDown, Copy, Check, Search, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, ChevronDown, Copy, Check, Search, Square, Volume2, X } from "lucide-react";
 import { showToast } from "@/components/ToastHost";
+import { getHisnAudioIdForChapterItem } from "@/data/adhkarAudioMap";
+import type { AdhkarVoiceId } from "@/types";
+import {
+  createAdhkarAudioController,
+  playHisnSupplicationByVoice,
+  type AdhkarAudioController,
+} from "@/utils/adhkarVoicePlayback";
+import {
+  ADHKAR_VOICE_STORAGE_KEY,
+  DEFAULT_ADHKAR_VOICE_ID,
+  normalizeAdhkarVoiceId,
+} from "@/utils/notifications";
 
 type HisnItem = [arabic: string, english: string, count: number];
 
@@ -27,13 +39,68 @@ function normalizeQuery(text: string): string {
 
 const MAX_OPEN_WHILE_SEARCHING = 8;
 
-export const HisnLibrary: React.FC = () => {
+interface HisnLibraryProps {
+  voiceId?: AdhkarVoiceId;
+}
+
+export const HisnLibrary: React.FC<HisnLibraryProps> = ({ voiceId }) => {
   const [chapters, setChapters] = useState<HisnChapter[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  const audioCtrlRef = useRef<AdhkarAudioController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      audioCtrlRef.current?.stop();
+      audioCtrlRef.current = null;
+    };
+  }, []);
+
+  const handleToggleListen = async (
+    key: string,
+    chapterId: number,
+    itemIndex: number,
+    item: HisnItem
+  ) => {
+    if (playingKey === key) {
+      audioCtrlRef.current?.stop();
+      audioCtrlRef.current = null;
+      setPlayingKey(null);
+      return;
+    }
+
+    audioCtrlRef.current?.stop();
+    const ctrl = createAdhkarAudioController();
+    audioCtrlRef.current = ctrl;
+    setPlayingKey(key);
+
+    const activeVoice = normalizeAdhkarVoiceId(
+      voiceId ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem(ADHKAR_VOICE_STORAGE_KEY)
+          : DEFAULT_ADHKAR_VOICE_ID)
+    );
+    const hisnAudioId = getHisnAudioIdForChapterItem(chapterId, itemIndex);
+    const res = await playHisnSupplicationByVoice({
+      hisnAudioId,
+      arabic: item[0],
+      englishFallback: item[1],
+      voiceId: activeVoice,
+      ctrl,
+    });
+
+    if (audioCtrlRef.current === ctrl) {
+      audioCtrlRef.current = null;
+      setPlayingKey(null);
+      if (res.error) {
+        showToast(res.error, "error");
+      }
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -186,6 +253,31 @@ export const HisnLibrary: React.FC = () => {
                             className="flex-1 min-h-11 rounded-xl bg-emerald-600/90 text-white text-sm font-semibold active:scale-[0.98] transition"
                           >
                             {target > 1 ? `Tap to count ${done}/${target}` : done ? "Done, tap to reset" : "Tap when read"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleToggleListen(key, chapter.i, itemIndex, item);
+                            }}
+                            aria-label={playingKey === key ? "Stop audio" : "Listen to this dhikr"}
+                            title={playingKey === key ? "Stop audio" : "Listen in your selected Adhkar voice"}
+                            className={`shrink-0 h-11 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border active:scale-95 transition ${
+                              playingKey === key
+                                ? "bg-rose-600 border-rose-400 text-white"
+                                : "bg-slate-800 border-slate-700 text-emerald-300 hover:border-emerald-500/50"
+                            }`}
+                          >
+                            {playingKey === key ? (
+                              <>
+                                <Square className="w-3.5 h-3.5" />
+                                <span>Stop</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-3.5 h-3.5" />
+                                <span>Listen</span>
+                              </>
+                            )}
                           </button>
                           <button
                             onClick={() => handleCopy(key, item)}

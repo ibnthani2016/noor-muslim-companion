@@ -3,71 +3,310 @@ import type {
   AdhkarAlertMode,
   AdhkarVoiceId,
   AthanVoiceId,
+  BuiltInAdhkarVoiceId,
 } from "@/types";
 
 export const ATHAN_CACHE_NAME = "noor-athan-audio-v3";
 export const ADHKAR_VOICE_STORAGE_KEY = "noor_adhkar_voice_preset";
+export const DEFAULT_ADHKAR_VOICE_ID: BuiltInAdhkarVoiceId = "hisn_studio";
+
+export type AdhkarVoiceGroup = "human-sheikh" | "spoken-arabic" | "spoken-english";
 
 export interface AdhkarVoiceProfile {
-  id: AdhkarVoiceId;
+  id: BuiltInAdhkarVoiceId;
+  group: AdhkarVoiceGroup;
   label: string;
   shortLabel: string;
   description: string;
+  isHumanAudio: boolean;
+  isFullSessionSheikh?: boolean;
+  isBilingual?: boolean;
+  langMode: "ar" | "en" | "bilingual";
+  speakerGender: "male" | "female";
   rate: number;
   pitch: number;
   voiceSlot: number;
+  preferredQariId?: string;
 }
 
 export const ADHKAR_VOICE_OPTIONS: AdhkarVoiceProfile[] = [
+  // --- Group 1: 8 Real Human Sheikh Reciters ---
+  {
+    id: "hisn_studio",
+    group: "human-sheikh",
+    label: "Sheikh Hamad Al-Durayhim • Studio Human (Every Dua)",
+    shortLabel: "Hamad Al-Durayhim",
+    description:
+      "Authentic Hisn al-Muslim human studio recording for every individual Dua card and chapter.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "sheikh_alafasy",
+    group: "human-sheikh",
+    label: "Sheikh Mishary Rashid Alafasy • Human Reciter",
+    shortLabel: "Mishary Alafasy",
+    description:
+      "Kuwait • Full Morning, Evening, Before-Sleep & Waking Adhkar + Alafasy Quranic verses.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+    preferredQariId: "alafasy",
+  },
+  {
+    id: "sheikh_fares",
+    group: "human-sheikh",
+    label: "Sheikh Fares Abbad • Human Reciter",
+    shortLabel: "Fares Abbad",
+    description: "Warm, crisp & rhythmic complete Morning and Evening Adhkar recitation.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "sheikh_utaybi",
+    group: "human-sheikh",
+    label: "Sheikh Salman Al-Utaybi • Human Reciter",
+    shortLabel: "Salman Al-Utaybi",
+    description: "Riyadh • Gentle, serene complete Morning and Evening Adhkar recitation.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "sheikh_qatami",
+    group: "human-sheikh",
+    label: "Sheikh Nasser Al-Qatami • Human Reciter",
+    shortLabel: "Nasser Al-Qatami",
+    description: "Riyadh • Deeply moving, contemplative Morning and Evening Adhkar.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "sheikh_muaiqly",
+    group: "human-sheikh",
+    label: "Sheikh Maher Al-Muaiqly • Haram Imam",
+    shortLabel: "Maher Al-Muaiqly",
+    description: "Makkah • Complete Morning Adhkar + Maher Al-Muaiqly Quranic verses.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+    preferredQariId: "maher",
+  },
+  {
+    id: "sheikh_jibreel",
+    group: "human-sheikh",
+    label: "Sheikh Muhammad Jibreel • Cairo Reciter",
+    shortLabel: "Muhammad Jibreel",
+    description: "Al-Azhar Cairo • Classic resonant Morning and Evening Adhkar recitation.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  {
+    id: "sheikh_rifai",
+    group: "human-sheikh",
+    label: "Sheikh Hani Ar-Rifai • Human Reciter",
+    shortLabel: "Hani Ar-Rifai",
+    description: "Jeddah • Heartfelt, soft Morning and Evening Adhkar recitation.",
+    isHumanAudio: true,
+    isFullSessionSheikh: true,
+    langMode: "ar",
+    speakerGender: "male",
+    rate: 1.0,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  // --- Group 2: Distinct Neural / Device Arabic & Bilingual Spoken Speakers ---
   {
     id: "clear",
-    label: "Voice 1 • Clear Balanced",
-    shortLabel: "Voice 1 (Clear)",
-    description: "Natural, steady cadence using primary voice",
+    group: "spoken-arabic",
+    label: "Arabic Male A • Clear Neural Speaker",
+    shortLabel: "Arabic Male A",
+    description: "Distinct primary male Arabic neural speaker at a steady pace.",
+    isHumanAudio: false,
+    langMode: "ar",
+    speakerGender: "male",
     rate: 0.9,
     pitch: 1.0,
     voiceSlot: 0,
   },
   {
     id: "deep",
-    label: "Voice 2 • Deep & Calm",
-    shortLabel: "Voice 2 (Deep)",
-    description: "Lower, resonant tone using alternate voice",
+    group: "spoken-arabic",
+    label: "Arabic Male B • Deep Baritone Speaker",
+    shortLabel: "Arabic Male B",
+    description: "Second distinct male Arabic neural speaker with lower baritone timbre.",
+    isHumanAudio: false,
+    langMode: "ar",
+    speakerGender: "male",
     rate: 0.84,
-    pitch: 0.82,
+    pitch: 0.84,
     voiceSlot: 1,
   },
   {
     id: "gentle",
-    label: "Voice 3 • Soft & Warm",
-    shortLabel: "Voice 3 (Soft)",
-    description: "Lighter, gentle tone using alternate voice",
+    group: "spoken-arabic",
+    label: "Arabic Female A • Clear Neural Speaker",
+    shortLabel: "Arabic Female A",
+    description: "Distinct primary female Arabic neural speaker with warm articulation.",
+    isHumanAudio: false,
+    langMode: "ar",
+    speakerGender: "female",
     rate: 0.93,
-    pitch: 1.12,
-    voiceSlot: 2,
+    pitch: 1.08,
+    voiceSlot: 0,
   },
   {
     id: "reflective",
-    label: "Voice 4 • Slow Reflective",
-    shortLabel: "Voice 4 (Slow)",
-    description: "Unhurried 0.75x reading pace for following along",
-    rate: 0.75,
-    pitch: 0.92,
+    group: "spoken-arabic",
+    label: "Arabic Female B • Calm Slow Speaker",
+    shortLabel: "Arabic Female B",
+    description: "Second distinct female Arabic neural speaker at an unhurried 0.76x pace.",
+    isHumanAudio: false,
+    langMode: "ar",
+    speakerGender: "female",
+    rate: 0.76,
+    pitch: 0.94,
     voiceSlot: 1,
+  },
+  {
+    id: "bilingual",
+    group: "spoken-arabic",
+    label: "Arabic + English Meaning • Dual Voice",
+    shortLabel: "Arabic + English",
+    description: "Recites the Arabic supplication first, then reads the English meaning aloud.",
+    isHumanAudio: true,
+    isBilingual: true,
+    langMode: "bilingual",
+    speakerGender: "male",
+    rate: 0.92,
+    pitch: 1.0,
+    voiceSlot: 0,
+  },
+  // --- Group 3: Distinct English Meaning Narrators ---
+  {
+    id: "en_male",
+    group: "spoken-english",
+    label: "English Meaning • Male Narrator",
+    shortLabel: "English Male",
+    description: "Reads transliteration and English meaning in a distinct male narrator voice.",
+    isHumanAudio: false,
+    langMode: "en",
+    speakerGender: "male",
+    rate: 0.92,
+    pitch: 0.92,
+    voiceSlot: 0,
+  },
+  {
+    id: "en_female",
+    group: "spoken-english",
+    label: "English Meaning • Female Narrator",
+    shortLabel: "English Female",
+    description: "Reads transliteration and English meaning in a distinct female narrator voice.",
+    isHumanAudio: false,
+    langMode: "en",
+    speakerGender: "female",
+    rate: 0.92,
+    pitch: 1.04,
+    voiceSlot: 0,
   },
 ];
 
+const BUILTIN_ADHKAR_VOICE_SET = new Set<string>(ADHKAR_VOICE_OPTIONS.map((v) => v.id));
+
+export function isDeviceCustomAdhkarVoice(raw?: unknown): raw is `device:${string}` {
+  return typeof raw === "string" && raw.startsWith("device:") && raw.trim().length > 7;
+}
+
+export function extractDeviceVoiceName(raw?: unknown): string | null {
+  if (!isDeviceCustomAdhkarVoice(raw)) return null;
+  const cleaned = raw
+    .slice(7)
+    .replace(/[\r\n|]/g, "")
+    .trim()
+    .slice(0, 120);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export function formatDeviceAdhkarVoiceId(voiceName: string): AdhkarVoiceId {
+  const cleaned = voiceName.replace(/[\r\n|]/g, "").trim().slice(0, 120);
+  return cleaned ? (`device:${cleaned}` as AdhkarVoiceId) : DEFAULT_ADHKAR_VOICE_ID;
+}
+
 export function normalizeAdhkarVoiceId(raw?: unknown): AdhkarVoiceId {
-  if (raw === "clear" || raw === "deep" || raw === "gentle" || raw === "reflective") {
-    return raw;
+  if (typeof raw === "string") {
+    if (BUILTIN_ADHKAR_VOICE_SET.has(raw)) {
+      return raw as BuiltInAdhkarVoiceId;
+    }
+    const devName = extractDeviceVoiceName(raw);
+    if (devName) {
+      return `device:${devName}`;
+    }
   }
-  return "clear";
+  return DEFAULT_ADHKAR_VOICE_ID;
 }
 
 export function getAdhkarVoiceProfile(raw?: unknown): AdhkarVoiceProfile {
   const id = normalizeAdhkarVoiceId(raw);
-  return ADHKAR_VOICE_OPTIONS.find((v) => v.id === id) || ADHKAR_VOICE_OPTIONS[0];
+  return (
+    ADHKAR_VOICE_OPTIONS.find((v) => v.id === id) ||
+    ADHKAR_VOICE_OPTIONS.find((v) => v.id === DEFAULT_ADHKAR_VOICE_ID) ||
+    ADHKAR_VOICE_OPTIONS[0]
+  );
 }
+
+export const ADHKAR_VOICE_GROUPS: {
+  id: AdhkarVoiceGroup;
+  label: string;
+  options: AdhkarVoiceProfile[];
+}[] = [
+  {
+    id: "human-sheikh",
+    label: "Real Human Sheikh Reciters (Arabic Audio)",
+    options: ADHKAR_VOICE_OPTIONS.filter((v) => v.group === "human-sheikh"),
+  },
+  {
+    id: "spoken-arabic",
+    label: "Distinct Arabic & Bilingual Spoken Voices",
+    options: ADHKAR_VOICE_OPTIONS.filter((v) => v.group === "spoken-arabic"),
+  },
+  {
+    id: "spoken-english",
+    label: "English Meaning & Transliteration Narrators",
+    options: ADHKAR_VOICE_OPTIONS.filter((v) => v.group === "spoken-english"),
+  },
+];
 
 export interface MorningAdhkarModeOption {
   id: AdhkarAlertMode;
