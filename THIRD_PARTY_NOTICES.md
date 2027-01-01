@@ -89,3 +89,17 @@ fade-in/fade-out edges to satisfy Apple's 30-second local notification sound lim
 `ios/App/App/athan_chime.caf` (2.64 seconds, mono 22.05 kHz IMA4 ADPCM `.caf`) is an original
 soft two-tone bell chime synthesized with `ffmpeg` (`sine` tones at 523.25 Hz and 783.99 Hz).
 The older unverified `ios/App/App/athan.wav` file was removed.
+
+## On-demand Offline Quran AI Model (Hifdh Recite & Reveal)
+
+The optional Offline Quran AI engine (`obadx/muaalem-fastconformer-base-v1`) is NOT bundled inside the repository or APK. It downloads directly from Hugging Face (`https://huggingface.co/obadx/muaalem-fastconformer-base-v1`) only when the user opts into Offline Quran AI Mode, and runs locally on-device via Google LiteRT.js (`@litertjs/core`, Apache-2.0).
+
+- **Model:** `obadx/muaalem-fastconformer-base-v1` (Copyright (c) 2025 obadx and contributors)
+- **License:** **Quran Muaalem License (QML), Version 1.1** (Apache License 2.0 + Sharia compliance, no advertisements, free access, and mandatory AI advisory notice)
+- **Mandatory AI Advisory Notice (EN):** "This Quranic Teacher is an artificial-intelligence model that may make mistakes. It is intended for assistance only and must not be relied upon. It is not a replacement for a proficient, authorized teacher, because the Quran is only received through oral transmission (mushafahah)."
+- **Mandatory AI Advisory Notice (AR):** "هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة."
+
+## Speech & Runtime Packages
+
+- **`@litertjs/core`** — Google LLC, **Apache License 2.0** (on-device WebAssembly LiteRT inference runtime, downloaded on demand only for Offline Quran AI Mode).
+- **`@capacitor-community/speech-recognition`** — Capacitor Community contributors, **MIT License** (native Android/iOS bridge for optional 0 MB Instant Speech Mode).

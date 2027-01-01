@@ -4,9 +4,15 @@
  * Leaves `noor-quran-audio-v1` and `noor-athan-audio-v3` untouched so user-downloaded audio persists across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v42";
+const SHELL_CACHE = "noor-app-shell-v43";
 const ATHAN_CACHE = "noor-athan-audio-v3";
-const PROTECTED_CACHES = new Set([SHELL_CACHE, "noor-quran-audio-v1", ATHAN_CACHE]);
+const PROTECTED_CACHES = new Set([
+  SHELL_CACHE,
+  "noor-quran-audio-v1",
+  ATHAN_CACHE,
+  "noor-muaalem-model-v1",
+  "noor-litert-wasm-v1",
+]);
 
 function getScopeRoot() {
   try {
@@ -25,6 +31,7 @@ self.addEventListener("install", (event) => {
     `${root}icons/icon-512.png`,
     `${root}icons/apple-touch-icon.png`,
     `${root}data/quran-uthmani-sahih-v1.json`,
+    `${root}audio/pcm-worklet.js`,
   ];
 
   event.waitUntil(

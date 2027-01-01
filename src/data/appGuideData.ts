@@ -153,6 +153,16 @@ export const APP_GUIDE_SECTIONS: GuideSection[] = [
         howToUse: "Turn on Hifdh Blur to hide verses during revision, or start Auto-Scroll for hands-free reading.",
       },
       {
+        id: "hifdh-recite-reveal",
+        title: "Hifdh Recite & Reveal (Live Word & Vowel-Ending Checker)",
+        summary:
+          "Hides verses on screen and writes each Uthmani word live as you recite from memory, highlighting wrong words, skipped words, and vowel-ending (harakat) slips.",
+        howToUse:
+          "Open any Surah and tap 'Recite from Memory (Hifdh Checker)' (or Options -> Hifdh Tools). Choose Instant Mode (0 MB, word-level check via device speech) or Offline Quran AI (~126 MB one-time download for 100% offline word + vowel-ending checking). Tap any highlighted word to see what was heard and jump straight into looping that Ayah.",
+        note:
+          "AI Teacher Notice (QML v1.1): This Quranic Teacher is an artificial-intelligence model that may make mistakes. It is intended for assistance only and must not be relied upon. It is not a replacement for a proficient, authorized teacher, because the Quran is only received through oral transmission (mushafahah). | هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة.",
+      },
+      {
         id: "audio-sleep-timer",
         title: "Recitation Bar, Mini Player & Sleep Timer",
         summary: "Plays continuous Surah or ayah audio across tabs and locked screens with a gentle 6-second fade-out sleep timer.",

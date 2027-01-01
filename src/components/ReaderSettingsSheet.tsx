@@ -44,6 +44,7 @@ import {
   ScrollText,
   Clock,
   Loader2,
+  Mic,
 } from "lucide-react";
 
 interface ReaderSettingsSheetProps {
@@ -86,6 +87,8 @@ interface ReaderSettingsSheetProps {
   onDeleteSurahAudio: () => void;
   onStorageChanged?: () => void;
   // Hifdh Memorization Tools
+  isHifdhReciteMode?: boolean;
+  onToggleHifdhRecite?: () => void;
   isHifdhBlurMode: boolean;
   onToggleHifdhBlur: () => void;
   rangeLoopEnabled: boolean;
@@ -143,6 +146,8 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   onDownloadSurahAudio,
   onDeleteSurahAudio,
   onStorageChanged,
+  isHifdhReciteMode = false,
+  onToggleHifdhRecite,
   isHifdhBlurMode,
   onToggleHifdhBlur,
   rangeLoopEnabled,
@@ -900,6 +905,37 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
 
           {tab === "hifdh" && (
             <>
+              {/* Live Hifdh Recite & Reveal (Dual Engine: 0 MB Instant or Offline Quran AI) */}
+              {onToggleHifdhRecite && (
+                <div className="p-4 rounded-2xl bg-emerald-950/45 border border-emerald-500/45 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Hifdh Recite &amp; Reveal (Live Checker)</span>
+                    </div>
+                    <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                      Recite from memory as words appear live on screen. Choose 0 MB Instant Mode (words) or Offline Quran AI (words &amp; vowel endings).
+                    </div>
+                  </div>
+                  <button
+                    disabled={!hasOpenSurah}
+                    onClick={() => {
+                      onToggleHifdhRecite();
+                      onClose();
+                    }}
+                    className={`min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
+                      !hasOpenSurah
+                        ? "bg-slate-800 text-slate-500 cursor-not-allowed"
+                        : isHifdhReciteMode
+                        ? "bg-emerald-500 text-slate-950"
+                        : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                    }`}
+                  >
+                    {isHifdhReciteMode ? "Active" : "Start"}
+                  </button>
+                </div>
+              )}
+
               {/* Hifdh Self-Test Blur Mode */}
               <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3">
                 <div>

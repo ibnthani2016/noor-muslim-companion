@@ -26,6 +26,7 @@ import { QuranAudioBar } from "@/components/quran/QuranAudioBar";
 import { QuranMushafView } from "@/components/quran/QuranMushafView";
 import { QuranVerseCard } from "@/components/quran/QuranVerseCard";
 import { QuranBookmarksNotesDrawer } from "@/components/quran/QuranBookmarksNotesDrawer";
+import { QuranHifdhRecitePanel } from "@/components/quran/QuranHifdhRecitePanel";
 import { showToast } from "@/components/ToastHost";
 import { startBackgroundAudio, stopBackgroundAudio } from "@/utils/backgroundAudio";
 import { useSleepTimer } from "@/hooks/useSleepTimer";
@@ -143,8 +144,9 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
     return "cards";
   });
 
-  // Hifdh Self-Test Blur Mode
+  // Hifdh Self-Test Blur Mode & Live Recite-and-Reveal Mode
   const [isHifdhBlurMode, setIsHifdhBlurMode] = useState<boolean>(false);
+  const [isHifdhReciteMode, setIsHifdhReciteMode] = useState<boolean>(false);
   const [revealedAyahs, setRevealedAyahs] = useState<Record<number, boolean>>({});
 
   // Ayah Range Loop State (From Verse X to Verse Y)
@@ -2412,6 +2414,31 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                     </strong>
                   </p>
 
+                  {/* 1-Tap Hifdh Recite & Reveal Launcher */}
+                  <div className="pt-1 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isHifdhReciteMode && isPlaying) {
+                          togglePlayPause();
+                        }
+                        setIsHifdhReciteMode((prev) => !prev);
+                      }}
+                      className={`min-h-11 px-4 py-2 rounded-2xl border text-xs font-bold flex items-center gap-2 active:scale-95 transition ${
+                        isHifdhReciteMode
+                          ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-950/60"
+                          : "bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-200 border-emerald-500/45"
+                      }`}
+                    >
+                      <Mic className="w-4 h-4" />
+                      <span>
+                        {isHifdhReciteMode
+                          ? "Recite & Reveal Hifdh Active"
+                          : "Recite from Memory (Hifdh Checker)"}
+                      </span>
+                    </button>
+                  </div>
+
                   {/* Opening Bismillah Card (Surahs 2-114, except Surah 1 Al-Fatihah and Surah 9 At-Tawbah) */}
                   {surahDetail.number !== 9 && surahDetail.number !== 1 && (
                     <div
@@ -2531,7 +2558,21 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
                   )}
                 </div>
 
-                {readingMode === "mushaf" ? (
+                {isHifdhReciteMode ? (
+                  <QuranHifdhRecitePanel
+                    key={surahDetail.number}
+                    surahDetail={surahDetail}
+                    initialAyahNumber={Math.max(1, activeAyahNumber)}
+                    fontFamilyClass={activeFont.fontFamilyClass}
+                    arabicSizeClass={FONT_SIZE_MAP[arabicFontSize].arabic}
+                    onClose={() => setIsHifdhReciteMode(false)}
+                    onPlayAndLoopAyah={(ayahNum) => {
+                      setIsHifdhReciteMode(false);
+                      setActiveAyahNumber(ayahNum);
+                      handleToggleLoopAyah(ayahNum);
+                    }}
+                  />
+                ) : readingMode === "mushaf" ? (
                   <QuranMushafView
                     surahDetail={surahDetail}
                     fontFamilyClass={activeFont.fontFamilyClass}
@@ -2700,6 +2741,13 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
         onDownloadSurahAudio={handleDownloadSurahAudio}
         onDeleteSurahAudio={handleDeleteSurahAudio}
         onStorageChanged={() => setStorageRefreshTick((t) => t + 1)}
+        isHifdhReciteMode={isHifdhReciteMode}
+        onToggleHifdhRecite={() => {
+          if (!isHifdhReciteMode && isPlaying) {
+            togglePlayPause();
+          }
+          setIsHifdhReciteMode((prev) => !prev);
+        }}
         isHifdhBlurMode={isHifdhBlurMode}
         onToggleHifdhBlur={() => {
           setIsHifdhBlurMode(!isHifdhBlurMode);

@@ -7,6 +7,16 @@ import {
   computeEffectiveSystemScale,
 } from "@/utils/systemFontScale";
 import {
+  alignInstantWords,
+  alignPhonemeStream,
+  buildSimpleAlternatives,
+  buildSurahHifdhWords,
+  extractExpectedEndingVowel,
+  normalizeMuaalemPhonemes,
+  normalizeSimpleArabicWord,
+  uthmaniWordToPhonemeKey,
+} from "@/utils/hifdhAlignment";
+import {
   Coordinates,
   CalculationMethod,
   PrayerTimes,
@@ -2320,5 +2330,197 @@ describe("Expanded Muezzin Library, Optional Per-Prayer Alert Modes & Cloudflare
       scripts?: Record<string, string>;
     };
     assert.equal(pkg.scripts?.["deploy:cf"], "npm run build && npx cf deploy ./out");
+  });
+});
+
+describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", () => {
+  const quranCorpus = JSON.parse(
+    fs.readFileSync(
+      path.join(process.cwd(), "public", "data", "quran-uthmani-sahih-v1.json"),
+      "utf8"
+    )
+  ) as Record<string, Array<[string, string, number]>>;
+
+  const fatihahAyahs = quranCorpus["1"].map(([textArabic, textEnglish, page], idx) => ({
+    number: idx + 1,
+    numberInSurah: idx + 1,
+    textArabic,
+    textEnglish,
+    page,
+  }));
+
+  it("indexes real Uthmani Quran verses with simple alternatives and expected vowel endings", () => {
+    const words = buildSurahHifdhWords(1, fatihahAyahs);
+    assert.equal(words.length, 29, "Surah Al-Fatihah should index 29 spoken Uthmani words");
+
+    // Ayah 1: بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+    assert.equal(words[0].simpleKey, "بسم");
+    assert.equal(words[0].expectedEndingVowel, "kasra");
+    assert.equal(words[0].expectedEndingMark, "ِ");
+
+    // Dagger alif alternatives for ٱلرَّحْمَٰنِ
+    const rahmanAlts = buildSimpleAlternatives(words[2].displayUthmani);
+    assert.ok(rahmanAlts.simpleAlts.includes("الرحمن"));
+    assert.ok(rahmanAlts.simpleAlts.includes("الرحمان"));
+
+    // Uthmani waw-dagger-alif spelling for الصَّلَوٰةَ
+    const salahAlts = buildSimpleAlternatives("ٱلصَّلَوٰةَ");
+    assert.ok(salahAlts.simpleAlts.includes("الصلاه"));
+
+    // Ayah 5: إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ
+    const nabudu = words.find(
+      (w) => w.ayahNumber === 5 && normalizeSimpleArabicWord(w.displayUthmani) === "نعبد"
+    );
+    assert.ok(nabudu, "Should find نَعْبُدُ in Surah 1 Ayah 5");
+    assert.equal(nabudu.expectedEndingVowel, "damma");
+    assert.equal(nabudu.expectedEndingMark, "ُ");
+    assert.equal(extractExpectedEndingVowel("عَلِيمًا").kind, "tanween_fath");
+  });
+
+  it("reveals words progressively and detects skipped words, wrong words, and ayah restarts in Instant Mode", () => {
+    const words = buildSurahHifdhWords(1, fatihahAyahs);
+
+    // 1. Clean progressive recitation of Ayah 1
+    const clean = alignInstantWords({
+      targets: words,
+      startGlobalIndex: 0,
+      spokenTranscript: "بسم الله الرحمن الرحيم",
+      isFinalSegment: true,
+    });
+    assert.equal(clean.cursorIndex, 4);
+    assert.equal(clean.evaluations[0].status, "correct");
+    assert.equal(clean.evaluations[1].status, "correct");
+    assert.equal(clean.evaluations[2].status, "correct");
+    assert.equal(clean.evaluations[3].status, "correct");
+    assert.equal(clean.mistakes.length, 0);
+
+    // 2. Skipped word (skipped الرحمن -> jumped straight to الرحيم)
+    const skipped = alignInstantWords({
+      targets: words,
+      startGlobalIndex: 0,
+      spokenTranscript: "بسم الله الرحيم",
+      isFinalSegment: true,
+    });
+    assert.equal(skipped.evaluations[2].status, "skipped");
+    assert.equal(skipped.evaluations[3].status, "correct");
+    assert.ok(skipped.mistakes.some((m) => m.kind === "skipped" && m.globalIndex === 2));
+
+    // 3. Wrong word (substituted الكريم instead of الرحيم)
+    const wrong = alignInstantWords({
+      targets: words,
+      startGlobalIndex: 0,
+      spokenTranscript: "بسم الله الرحمن الكريم",
+      isFinalSegment: true,
+    });
+    assert.equal(wrong.evaluations[3].status, "wrong_word");
+    assert.equal(wrong.evaluations[3].heardText, "الكريم");
+    assert.ok(wrong.mistakes.some((m) => m.kind === "wrong_word" && m.globalIndex === 3));
+
+    // 4. Natural repeat from start of Ayah 1 without flagging bogus error
+    const repeated = alignInstantWords({
+      targets: words,
+      startGlobalIndex: 0,
+      spokenTranscript: "بسم الله بسم الله الرحمن الرحيم",
+      isFinalSegment: true,
+    });
+    assert.equal(repeated.didRepeatRestart, true);
+    assert.equal(repeated.cursorIndex, 4);
+    assert.equal(repeated.mistakes.length, 0);
+  });
+
+  it("normalizes real Muaalem FastConformer phoneme streams cleanly", () => {
+    const rawSample = "قَاالُۥۥلَااعِلمَلَنَااااءِننننَكَءَںںںتَعَللَاامُلغُيُۥۥبڇ";
+    const norm = normalizeMuaalemPhonemes(rawSample);
+    assert.equal(norm, "قَالُولَاعِلمَلَنَاءِنَكَءَنتَعَلَامُلغُيُوب");
+    assert.equal(uthmaniWordToPhonemeKey("بِسْمِ", true), "بِسمِ");
+    assert.equal(uthmaniWordToPhonemeKey("ٱلرَّحْمَٰنِ", false), "رَحمَانِ");
+  });
+
+  it("reveals words from continuous phoneme streams, catches vowel-ending slips, and allows Quranic Waqf pauses", () => {
+    const words = buildSurahHifdhWords(1, fatihahAyahs);
+    const ayah5Start = words.findIndex((w) => w.ayahNumber === 5);
+    assert.ok(ayah5Start > 0);
+
+    // 1. Clean recitation of Ayah 1 with Waqf (sukun pause) on الرحيم (no trailing kasra)
+    const waqfOk = alignPhonemeStream({
+      targets: words,
+      startGlobalIndex: 0,
+      rawPhonemes: "بِسمِللااهِرَحمَاانِرَحِۦۦم",
+      isFinalFlush: true,
+    });
+    assert.equal(waqfOk.cursorIndex, 4);
+    assert.equal(waqfOk.evaluations[0].status, "correct");
+    assert.equal(waqfOk.evaluations[2].status, "correct");
+    assert.equal(waqfOk.evaluations[3].status, "correct", "Waqf stop with sukun at Ayah end must be accepted");
+    assert.equal(waqfOk.mistakes.length, 0);
+
+    // 2. Vowel-ending mistake on نَعْبُدُ (recited with Fatha نَعبُدَ instead of Damma نَعبُدُ)
+    const vowelSlip = alignPhonemeStream({
+      targets: words,
+      startGlobalIndex: ayah5Start,
+      rawPhonemes: "ءِيَااكَ" + "نَعبُدَ" + "وَءِيَااكَ" + "نَستَعِۦۦن",
+      isFinalFlush: true,
+    });
+    assert.equal(vowelSlip.evaluations[ayah5Start].status, "correct");
+    assert.equal(vowelSlip.evaluations[ayah5Start + 1].status, "vowel_mistake");
+    assert.equal(vowelSlip.evaluations[ayah5Start + 1].vowelSlip?.expected, "damma");
+    assert.equal(vowelSlip.evaluations[ayah5Start + 1].vowelSlip?.heard, "fatha");
+    assert.equal(vowelSlip.evaluations[ayah5Start + 2].status, "correct");
+    assert.equal(vowelSlip.evaluations[ayah5Start + 3].status, "correct");
+    assert.equal(vowelSlip.mistakes.length, 1);
+    assert.equal(vowelSlip.mistakes[0].kind, "vowel_mistake");
+
+    // 3. Skipped word in continuous phoneme stream (skipped وَإِيَّاكَ in Ayah 5)
+    const skippedPhoneme = alignPhonemeStream({
+      targets: words,
+      startGlobalIndex: ayah5Start,
+      rawPhonemes: "ءِيَاكَنَعبُدُنَستَعِين",
+      isFinalFlush: true,
+    });
+    assert.equal(skippedPhoneme.evaluations[ayah5Start].status, "correct");
+    assert.equal(skippedPhoneme.evaluations[ayah5Start + 1].status, "correct");
+    assert.equal(skippedPhoneme.evaluations[ayah5Start + 2].status, "skipped");
+    assert.equal(skippedPhoneme.evaluations[ayah5Start + 3].status, "correct");
+
+    // 4. Wrong word substitution in continuous phoneme stream (recited الحَكِيم instead of الرَّحِيم)
+    const wrongWordPhoneme = alignPhonemeStream({
+      targets: words,
+      startGlobalIndex: 0,
+      rawPhonemes: "بِسمِللااهِرَحمَاانِلحَكِۦۦم",
+      isFinalFlush: true,
+    });
+    assert.equal(wrongWordPhoneme.evaluations[0].status, "correct");
+    assert.equal(wrongWordPhoneme.evaluations[2].status, "correct");
+    assert.equal(wrongWordPhoneme.evaluations[3].status, "wrong_word");
+  });
+
+  it("wires Android/iOS permissions, offline PCM worklet, service worker cache protection, and QML v1.1 notices", () => {
+    const manifestXml = fs.readFileSync(
+      path.join(process.cwd(), "android", "app", "src", "main", "AndroidManifest.xml"),
+      "utf8"
+    );
+    assert.ok(manifestXml.includes("android.permission.RECORD_AUDIO"));
+    assert.ok(manifestXml.includes("android.permission.MODIFY_AUDIO_SETTINGS"));
+    assert.ok(manifestXml.includes("android.speech.RecognitionService"));
+
+    const infoPlist = fs.readFileSync(
+      path.join(process.cwd(), "ios", "App", "App", "Info.plist"),
+      "utf8"
+    );
+    assert.ok(infoPlist.includes("NSMicrophoneUsageDescription"));
+    assert.ok(infoPlist.includes("NSSpeechRecognitionUsageDescription"));
+
+    assert.ok(fs.existsSync(path.join(process.cwd(), "public", "audio", "pcm-worklet.js")));
+
+    const swJs = fs.readFileSync(path.join(process.cwd(), "public", "sw.js"), "utf8");
+    assert.ok(swJs.includes("noor-muaalem-model-v1"));
+    assert.ok(swJs.includes("audio/pcm-worklet.js"));
+
+    const guideMatches = filterGuideSections(APP_GUIDE_SECTIONS, "mushafahah");
+    assert.ok(guideMatches.length >= 1, "QML v1.1 AI advisory notice must be searchable in App Guide");
+
+    const noticesMd = fs.readFileSync(path.join(process.cwd(), "THIRD_PARTY_NOTICES.md"), "utf8");
+    assert.ok(noticesMd.includes("obadx/muaalem-fastconformer-base-v1"));
+    assert.ok(noticesMd.includes("بالمشافهة"));
   });
 });

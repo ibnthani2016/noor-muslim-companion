@@ -51,3 +51,10 @@ npm run build
 ```
 
 Generates a static production export in `./out`.
+
+## Hifdh Recite & Reveal AI Advisory Notice (QML v1.1)
+
+Noor Companion's optional **Offline Quran AI** memorization checker uses the on-device `obadx/muaalem-fastconformer-base-v1` model under the Quran Muaalem License (QML v1.1):
+
+- **English:** "This Quranic Teacher is an artificial-intelligence model that may make mistakes. It is intended for assistance only and must not be relied upon. It is not a replacement for a proficient, authorized teacher, because the Quran is only received through oral transmission (mushafahah)."
+- **Arabic:** "هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة."
