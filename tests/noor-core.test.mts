@@ -2570,12 +2570,14 @@ describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", (
     assert.equal(wav.byteLength, 44 + 1600 * 2);
     assert.equal(String.fromCharCode(wav[0], wav[1], wav[2], wav[3]), "RIFF");
     assert.equal(String.fromCharCode(wav[8], wav[9], wav[10], wav[11]), "WAVE");
-    // Verify quiet -34 dB peak was auto-normalized upward toward studio loudness (well above raw 655 int16)
+    // Verify quiet -34 dB peak was auto-normalized upward toward studio loudness (8x boost)
     const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
     const boostedSample0 = view.getInt16(44, true);
-    assert.ok(boostedSample0 > 10000, `Expected auto-boosted sample > 10000, got ${boostedSample0}`);
+    assert.ok(boostedSample0 > 4500, `Expected auto-boosted sample > 4500, got ${boostedSample0}`);
 
     assert.equal(sanitizeAsrArabicText("اشتركوا في القناة"), "");
+    assert.equal(sanitizeAsrArabicText("موسيقى"), "");
+    assert.equal(sanitizeAsrArabicText("[موسيقى]"), "");
     assert.equal(sanitizeAsrArabicText("القرآن الكريم"), "");
     assert.equal(
       sanitizeAsrArabicText("  بسم الله الرحمن الرحيم  "),

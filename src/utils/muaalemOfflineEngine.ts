@@ -579,12 +579,22 @@ function createZeroCacheTensors(core: LiteRtModule, details: InputDetailLike[]):
   });
 }
 
-/** Linear resample mono PCM float32 audio to 16 kHz */
+/** Anti-aliased averaging downsampler to 16 kHz for clean 48 kHz laptop mic capture */
 function resampleLinear(input: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || input.length === 0) return input;
   const ratio = fromRate / toRate;
-  const outLength = Math.max(1, Math.round(input.length / ratio));
+  const outLength = Math.max(1, Math.floor(input.length / ratio));
   const out = new Float32Array(outLength);
+  if (ratio > 1) {
+    for (let i = 0; i < outLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += input[j];
+      out[i] = sum / (end - start);
+    }
+    return out;
+  }
   for (let i = 0; i < outLength; i++) {
     const pos = i * ratio;
     const idx = Math.floor(pos);

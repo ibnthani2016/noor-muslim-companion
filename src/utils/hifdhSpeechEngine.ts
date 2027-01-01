@@ -17,11 +17,11 @@ export const CLOUDFLARE_HIFDH_ASR_URL =
   "https://noor-scholar-feeds.ibnthani2018.workers.dev/hifdh-asr";
 
 const TARGET_SAMPLE_RATE = 16000;
-const SPEECH_RMS_THRESHOLD = 0.002; // Sensitive enough for quiet built-in laptop mics (e.g. HP Realtek)
-const MIN_PEAK_TO_UPLOAD = 0.0008; // Ignore pure digital zero silence
-const MIN_UTTERANCE_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.45); // 450 ms minimum speech
-const SILENCE_FLUSH_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.55); // 550 ms pause flushes phrase
-const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 2.8); // 2.8 s max continuous chunk
+const SPEECH_RMS_THRESHOLD = 0.006; // Clean voice threshold after 95 Hz laptop-hum high-pass filter
+const MIN_PEAK_TO_UPLOAD = 0.004; // Ignore pure room/fan noise floors
+const MIN_UTTERANCE_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.5); // 500 ms minimum speech
+const SILENCE_FLUSH_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.6); // 600 ms pause flushes phrase
+const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 3.2); // 3.2 s continuous phrase window
 
 export interface InstantSpeechSupportInfo {
   supported: boolean;
@@ -34,14 +34,21 @@ export interface InstantSpeechSessionHandle {
   resetAccumulated: () => void;
 }
 
-/** Known Whisper silence-hallucination artifacts that should never be treated as Quran recitation */
+/** Known Whisper silence/music hallucination tags that should never be treated as Quran recitation */
 const WHISPER_NOISE_PATTERNS: RegExp[] = [
+  /\[?\(?موسيق[ىي]\)?\]?/g,
+  /\[?\(?الموسيق[ىي]\)?\]?/g,
+  /\[?\(?تصفيق\)?\]?/g,
+  /\[?\(?ضحك\)?\]?/g,
+  /\[?\(?صمت\)?\]?/g,
+  /\[?\(?غناء\)?\]?/g,
+  /\[?\(?music\)?\]?/gi,
   /اشتركوا\s+في\s+القناة/g,
   /شكراً?\s+للمشاهدة/g,
   /شكرا\s+على\s+المشاهدة/g,
   /ترجمة\s+نانسي/g,
   /لا\s+تنسوا\s+الاشتراك/g,
-  /^[\s.,،؛؟!ـ\-–—]+$/g,
+  /^[\s.,،؛؟!ـ\-–—\[\]()]+$/g,
 ];
 
 /**
@@ -93,13 +100,14 @@ export function encodeMono16kWav(samples: Float32Array): Uint8Array {
   writeAscii(36, "data");
   view.setUint32(40, dataBytes, true);
 
-  // Compute peak amplitude so quiet laptop mics (-30 dB) get cleanly boosted toward -1.5 dBFS
+  // Compute peak amplitude so quiet laptop mics get cleanly boosted toward -2.5 dBFS
+  // (capped at 8x so room/fan hum is never over-amplified into "music" artifacts)
   let peak = 0;
   for (let i = 0; i < numSamples; i++) {
     const a = Math.abs(samples[i]);
     if (a > peak) peak = a;
   }
-  const gain = peak >= MIN_PEAK_TO_UPLOAD ? Math.min(24, 0.85 / peak) : 1;
+  const gain = peak >= MIN_PEAK_TO_UPLOAD ? Math.min(8, 0.75 / peak) : 1;
 
   let offset = 44;
   for (let i = 0; i < numSamples; i++) {
@@ -111,11 +119,25 @@ export function encodeMono16kWav(samples: Float32Array): Uint8Array {
   return new Uint8Array(buffer);
 }
 
-function resampleLinear16k(input: Float32Array, fromRate: number): Float32Array {
+/**
+ * Anti-aliased averaging downsampler to 16 kHz (prevents 48 kHz -> 16 kHz aliasing distortion
+ * that turns clear speech into robotic noise for Whisper).
+ */
+export function resampleTo16kBox(input: Float32Array, fromRate: number): Float32Array {
   if (fromRate === TARGET_SAMPLE_RATE || input.length === 0) return input;
   const ratio = fromRate / TARGET_SAMPLE_RATE;
-  const outLen = Math.max(1, Math.round(input.length / ratio));
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
   const out = new Float32Array(outLen);
+  if (ratio > 1) {
+    for (let i = 0; i < outLen; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += input[j];
+      out[i] = sum / (end - start);
+    }
+    return out;
+  }
   for (let i = 0; i < outLen; i++) {
     const pos = i * ratio;
     const idx = Math.floor(pos);
@@ -352,6 +374,12 @@ export async function startInstantSpeechSession(callbacks: {
   }
 
   const source = audioCtx.createMediaStreamSource(stream);
+  // 95 Hz high-pass filter removes laptop fan rumble and 50/60 Hz hum without affecting speech
+  const highPass = audioCtx.createBiquadFilter();
+  highPass.type = "highpass";
+  highPass.frequency.value = 95;
+  source.connect(highPass);
+
   let workletNode: AudioWorkletNode | null = null;
   let scriptNode: ScriptProcessorNode | null = null;
   let muteGain: GainNode | null = null;
@@ -498,9 +526,9 @@ export async function startInstantSpeechSession(callbacks: {
     const pcm16k =
       audioCtx.sampleRate === TARGET_SAMPLE_RATE
         ? rawBlock
-        : resampleLinear16k(rawBlock, audioCtx.sampleRate);
+        : resampleTo16kBox(rawBlock, audioCtx.sampleRate);
 
-    if (rms >= SPEECH_RMS_THRESHOLD || blockPeak >= 0.004) {
+    if (rms >= SPEECH_RMS_THRESHOLD || blockPeak >= 0.015) {
       if (!hasSpeechInPhrase) {
         callbacks.onStatusText?.("Hearing your voice...");
       }
@@ -522,11 +550,6 @@ export async function startInstantSpeechSession(callbacks: {
       ) {
         flushCurrentPhrase(false);
       }
-    } else if (blockPeak > 0.0002 && phraseSamples < MAX_CHUNK_SAMPLES) {
-      // Keep a tiny rolling capture even for very faint mics so Stop still flushes real audio
-      if (blockPeak > phrasePeak) phrasePeak = blockPeak;
-      phraseChunks.push(pcm16k);
-      phraseSamples += pcm16k.length;
     }
   };
 
@@ -540,7 +563,7 @@ export async function startInstantSpeechSession(callbacks: {
           handlePcmBlock(new Float32Array(event.data.buffer));
         }
       };
-      source.connect(workletNode);
+      highPass.connect(workletNode);
       muteGain = audioCtx.createGain();
       // Inaudible non-zero gain (-120 dB) prevents Chromium from pruning the audio graph as dead silence
       muteGain.gain.value = 0.000001;
@@ -554,7 +577,7 @@ export async function startInstantSpeechSession(callbacks: {
     scriptNode.onaudioprocess = (ev) => {
       handlePcmBlock(new Float32Array(ev.inputBuffer.getChannelData(0)));
     };
-    source.connect(scriptNode);
+    highPass.connect(scriptNode);
     muteGain = audioCtx.createGain();
     muteGain.gain.value = 0.000001;
     scriptNode.connect(muteGain);
@@ -588,6 +611,7 @@ export async function startInstantSpeechSession(callbacks: {
       flushCurrentPhrase(true);
       try {
         source.disconnect();
+        highPass.disconnect();
         workletNode?.disconnect();
         scriptNode?.disconnect();
         muteGain?.disconnect();
