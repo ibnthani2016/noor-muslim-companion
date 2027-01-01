@@ -307,9 +307,46 @@ export async function startInstantSpeechSession(callbacks: {
       if (stopped) return;
       if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
         stopped = true;
+        if (restartTimer) clearTimeout(restartTimer);
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
         callbacks.onListeningChange?.(false);
         callbacks.onError?.(
           "Microphone access was blocked. Allow microphone permission in your browser settings and try again."
+        );
+      } else if (ev.error === "network") {
+        stopped = true;
+        if (restartTimer) clearTimeout(restartTimer);
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+        callbacks.onListeningChange?.(false);
+        const isEdgeOrNonChrome =
+          typeof navigator !== "undefined" &&
+          (/Edg\//.test(navigator.userAgent) || !/Chrome\//.test(navigator.userAgent));
+        callbacks.onError?.(
+          isEdgeOrNonChrome
+            ? "Your browser's built-in Arabic speech service could not connect (common in Microsoft Edge and Brave). Switch to Offline Quran AI below, which runs directly in this browser with word and vowel checking, or use Google Chrome / the Noor Android app."
+            : "Could not reach the browser's online Arabic speech server. Check your internet connection, or switch to Offline Quran AI below to recite 100% offline."
+        );
+      } else if (ev.error === "audio-capture") {
+        stopped = true;
+        if (restartTimer) clearTimeout(restartTimer);
+        callbacks.onListeningChange?.(false);
+        callbacks.onError?.(
+          "No working microphone was detected. Check your device microphone input and try again."
+        );
+      } else if (ev.error === "language-not-supported") {
+        stopped = true;
+        if (restartTimer) clearTimeout(restartTimer);
+        callbacks.onListeningChange?.(false);
+        callbacks.onError?.(
+          "Arabic (ar-SA) is not supported by this browser's built-in speech service. Switch to Offline Quran AI below."
         );
       } else if (ev.error !== "no-speech" && ev.error !== "aborted") {
         callbacks.onError?.(`Speech recognition notice: ${ev.error}`);
@@ -328,7 +365,7 @@ export async function startInstantSpeechSession(callbacks: {
       if (restartTimer) clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!stopped) launchWebRecognizer();
-      }, 200);
+      }, 400);
     };
 
     recognition = rec;

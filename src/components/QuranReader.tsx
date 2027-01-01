@@ -2670,8 +2670,8 @@ export const QuranReader: React.FC<QuranReaderProps> = ({
             ) : null}
           </div>
 
-          {/* Docked Synchronized Audio Player Bar */}
-          {surahDetail && (
+          {/* Docked Synchronized Audio Player Bar (hidden during Hifdh Mic Mode for uncluttered screen) */}
+          {surahDetail && !isHifdhReciteMode && (
             <QuranAudioBar
               surahDetail={surahDetail}
               isPlaying={isPlaying}

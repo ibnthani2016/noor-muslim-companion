@@ -767,64 +767,200 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
         </div>
       )}
 
-      {/* Error Banner */}
+      {/* Error Banner with 1-Tap Recovery to Offline Quran AI */}
       {statusError && (
-        <div className="rounded-xl bg-rose-950/50 border border-rose-500/50 p-3 flex items-start gap-2 text-xs text-rose-200">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-          <span>{statusError}</span>
+        <div className="rounded-xl bg-rose-950/50 border border-rose-500/50 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-rose-100">
+          <div className="flex items-start gap-2 flex-1 min-w-[220px]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <span className="leading-relaxed">{statusError}</span>
+          </div>
+          {engineMode === "instant" && (
+            <button
+              type="button"
+              onClick={() => void handleSwitchEngine("offline_ai")}
+              className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 flex items-center gap-1.5 transition"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Switch to Offline Quran AI</span>
+            </button>
+          )}
         </div>
       )}
 
-      {/* Starting Ayah Picker + Live Accuracy Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
-          <label htmlFor="hifdh-start-ayah" className="text-slate-300 font-medium">
-            Start Ayah:
-          </label>
-          <select
-            id="hifdh-start-ayah"
-            value={startAyah}
-            onChange={(e) => void resetSessionFromAyah(Number(e.target.value))}
-            className="min-h-10 rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-1 text-xs text-white font-semibold focus:outline-none focus:border-emerald-400"
-          >
-            {surahDetail.ayahs.map((a) => (
-              <option key={a.numberInSurah} value={a.numberInSurah}>
-                Ayah {a.numberInSurah}
-              </option>
-            ))}
-          </select>
+      {/* Primary Action Controls & Start Ayah Dock (Kept above the Mushaf so controls & verses stay visible together) */}
+      <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {!isListening ? (
+              <button
+                type="button"
+                disabled={
+                  isDownloadingModel ||
+                  (engineMode === "offline_ai" && !qmlAcknowledged)
+                }
+                onClick={() => void handleStartListening()}
+                className="min-h-11 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-950/60 active:scale-95 transition"
+              >
+                <Mic className="w-4 h-4" />
+                <span>
+                  {engineMode === "offline_ai" && !offlineStatus.isDownloaded
+                    ? "Download & Start Reciting"
+                    : "Start Reciting"}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void stopActiveSession()}
+                className="min-h-11 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-rose-950/60 active:scale-95 transition"
+              >
+                <Square className="w-3.5 h-3.5 fill-white" />
+                <span>Stop Listening</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handlePeekNextWord}
+              disabled={cursorIndex >= allSurahWords.length}
+              className="min-h-10 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-700 text-sky-300 font-semibold text-xs flex items-center gap-1.5"
+              title="Reveal just the next hidden word if you are stuck"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Peek Word</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRetryCurrentAyah}
+              className="min-h-10 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5"
+              title="Clear the current Ayah and recite it again"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry Ayah</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void resetSessionFromAyah(startAyah)}
+              className="min-h-10 px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold text-xs"
+              title="Hide all words and start over"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs">
+              <label htmlFor="hifdh-start-ayah" className="text-slate-400 font-medium">
+                Start:
+              </label>
+              <select
+                id="hifdh-start-ayah"
+                value={startAyah}
+                onChange={(e) => void resetSessionFromAyah(Number(e.target.value))}
+                className="min-h-10 rounded-xl bg-slate-800 border border-slate-700 px-2.5 py-1 text-xs text-white font-semibold focus:outline-none focus:border-emerald-400"
+              >
+                {surahDetail.ayahs.map((a) => (
+                  <option key={a.numberInSurah} value={a.numberInSurah}>
+                    Ayah {a.numberInSurah}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !hapticEnabled;
+                setHapticEnabled(next);
+                try {
+                  localStorage.setItem(HIFDH_HAPTIC_KEY, next ? "1" : "0");
+                } catch {
+                  // ignore
+                }
+              }}
+              className={`min-h-10 px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
+                hapticEnabled
+                  ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
+                  : "bg-slate-800 border-slate-700 text-slate-400"
+              }`}
+              title="Gentle vibration when a mistake is detected"
+              aria-label="Toggle mistake vibration"
+            >
+              <Vibrate className="w-3.5 h-3.5" />
+            </button>
+
+            {sessionStats.flagged.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowMistakeDrawer((v) => !v)}
+                className="min-h-10 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-xs flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Mistakes ({sessionStats.flagged.length})</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-200 font-mono">
-            {revealedCount}/{totalRemainingWords} words
-          </span>
-          <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold">
-            {sessionStats.correct} ok
-          </span>
-          {sessionStats.vowelSlips > 0 && (
-            <span className="px-2.5 py-1 rounded-full bg-violet-500/20 border border-violet-400/45 text-violet-200 font-semibold">
-              {sessionStats.vowelSlips} vowel
+        {/* Live Progress Pills & Live Heard Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[11px]">
+              {revealedCount}/{totalRemainingWords} words
             </span>
-          )}
-          {sessionStats.skipped > 0 && (
-            <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-semibold">
-              {sessionStats.skipped} skipped
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold text-[11px]">
+              {sessionStats.correct} ok
             </span>
-          )}
-          {sessionStats.wrongWords > 0 && (
-            <span className="px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-400/45 text-rose-200 font-semibold">
-              {sessionStats.wrongWords} wrong
-            </span>
+            {sessionStats.vowelSlips > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/45 text-violet-200 font-semibold text-[11px]">
+                {sessionStats.vowelSlips} vowel
+              </span>
+            )}
+            {sessionStats.skipped > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 font-semibold text-[11px]">
+                {sessionStats.skipped} skipped
+              </span>
+            )}
+            {sessionStats.wrongWords > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/45 text-rose-200 font-semibold text-[11px]">
+                {sessionStats.wrongWords} wrong
+              </span>
+            )}
+          </div>
+
+          {(isListening || liveHeardPreview) && (
+            <div className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[55%]">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isListening ? "bg-emerald-400 animate-pulse" : "bg-slate-600"
+                }`}
+              />
+              {isListening && (
+                <div className="w-10 h-1.5 rounded-full bg-slate-800 overflow-hidden shrink-0">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-100"
+                    style={{ width: `${Math.max(12, Math.round(audioLevel * 100))}%` }}
+                  />
+                </div>
+              )}
+              <p
+                dir="rtl"
+                className="font-arabic text-sm text-emerald-200/90 truncate"
+              >
+                {liveHeardPreview || (isListening ? "Listening..." : "")}
+              </p>
+            </div>
           )}
         </div>
       </div>
 
       {/* Live Recite & Reveal Mushaf Canvas */}
-      <div className="rounded-2xl bg-slate-950/90 border border-emerald-700/35 p-4 sm:p-6 shadow-inner">
+      <div className="rounded-2xl bg-slate-950/90 border border-emerald-700/35 p-4 sm:p-5 shadow-inner">
         <div
           dir="rtl"
-          className={`${fontFamilyClass} ${arabicSizeClass} text-right leading-[2.8] tracking-normal select-none`}
+          className={`${fontFamilyClass} ${arabicSizeClass} text-right leading-[2.3] tracking-normal select-none`}
         >
           {visibleAyahGroups.groups.map((group) => (
             <React.Fragment key={group.ayahNumber}>
@@ -835,14 +971,14 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
                 const isSelected = selectedWordGlobalIdx === word.globalIndex;
 
                 let slotClass =
-                  "inline-block mx-1 my-0.5 px-1.5 py-0.5 rounded-xl transition-all duration-200 ";
+                  "inline-flex items-center justify-center align-middle mx-1 my-1 px-2 py-0.5 rounded-xl leading-normal transition-all duration-200 ";
 
                 if (!isRevealed) {
                   if (isCursor) {
                     slotClass +=
-                      "bg-emerald-500/15 border-b-2 border-emerald-400 ring-1 ring-emerald-500/35 animate-pulse";
+                      "bg-emerald-500/15 border-b-2 border-emerald-400 ring-1 ring-emerald-500/40 animate-pulse";
                   } else {
-                    slotClass += "bg-slate-800/45 border-b border-slate-700/60";
+                    slotClass += "bg-slate-800/45 border-b-2 border-slate-700/70";
                   }
                 } else if (ev.status === "correct") {
                   slotClass += "text-emerald-100 bg-emerald-500/10";
@@ -892,7 +1028,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
               })}
 
               {/* Ayah number ornament remains visible as a calm Mushaf landmark */}
-              <span className="inline-flex items-center justify-center px-1.5 mx-1 text-emerald-400/90 font-normal text-[0.72em]">
+              <span className="inline-flex items-center justify-center align-middle px-1.5 mx-1 text-emerald-400/90 font-normal text-[0.72em]">
                 ﴿{toArabicIndicDigits(group.ayahNumber)}﴾
               </span>
             </React.Fragment>
@@ -972,134 +1108,6 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
           </button>
         </div>
       )}
-
-      {/* Live Heard Transcript Strip */}
-      {(isListening || liveHeardPreview) && (
-        <div className="rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                isListening ? "bg-emerald-400 animate-pulse" : "bg-slate-600"
-              }`}
-            />
-            <span className="text-[11px] font-semibold text-slate-300">
-              {isListening ? "Hearing" : "Last heard"}
-            </span>
-            {isListening && (
-              <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 transition-all duration-100"
-                  style={{ width: `${Math.max(12, Math.round(audioLevel * 100))}%` }}
-                />
-              </div>
-            )}
-          </div>
-          <p
-            dir="rtl"
-            className="font-arabic text-sm text-emerald-200/90 truncate flex-1 text-right"
-          >
-            {liveHeardPreview || (isListening ? "Start reciting aloud..." : "")}
-          </p>
-        </div>
-      )}
-
-      {/* Tactile Controls Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex flex-wrap items-center gap-2">
-          {!isListening ? (
-            <button
-              type="button"
-              disabled={
-                isDownloadingModel ||
-                (engineMode === "offline_ai" && !qmlAcknowledged)
-              }
-              onClick={() => void handleStartListening()}
-              className="min-h-12 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-emerald-950/60 active:scale-95 transition"
-            >
-              <Mic className="w-4 h-4" />
-              <span>
-                {engineMode === "offline_ai" && !offlineStatus.isDownloaded
-                  ? "Download & Start Reciting"
-                  : "Start Reciting"}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void stopActiveSession()}
-              className="min-h-12 px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-rose-950/60 active:scale-95 transition"
-            >
-              <Square className="w-4 h-4 fill-white" />
-              <span>Stop Listening</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handlePeekNextWord}
-            disabled={cursorIndex >= allSurahWords.length}
-            className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-700 text-sky-300 font-semibold text-xs flex items-center gap-1.5"
-            title="Reveal just the next hidden word if you are stuck"
-          >
-            <Eye className="w-4 h-4" />
-            <span>Peek Word</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRetryCurrentAyah}
-            className="min-h-11 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5"
-            title="Clear the current Ayah and recite it again"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Retry Ayah</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void resetSessionFromAyah(startAyah)}
-            className="min-h-11 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold text-xs"
-            title="Hide all words and start over"
-          >
-            Reset All
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !hapticEnabled;
-              setHapticEnabled(next);
-              try {
-                localStorage.setItem(HIFDH_HAPTIC_KEY, next ? "1" : "0");
-              } catch {
-                // ignore
-              }
-            }}
-            className={`min-h-11 px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
-              hapticEnabled
-                ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
-                : "bg-slate-800 border-slate-700 text-slate-400"
-            }`}
-            title="Gentle vibration when a mistake is detected"
-          >
-            <Vibrate className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Vibrate</span>
-          </button>
-
-          {sessionStats.flagged.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowMistakeDrawer((v) => !v)}
-              className="min-h-11 px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold text-xs flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Review Mistakes ({sessionStats.flagged.length})</span>
-            </button>
-          )}
-        </div>
-      </div>
 
       {/* Color Legend */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
