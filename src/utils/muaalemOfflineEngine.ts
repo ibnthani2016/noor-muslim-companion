@@ -857,12 +857,7 @@ export async function startOfflineQuranAiSession(callbacks: {
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  let audioCtx: AudioContext;
-  try {
-    audioCtx = new AudioCtx({ sampleRate: TARGET_SAMPLE_RATE });
-  } catch {
-    audioCtx = new AudioCtx();
-  }
+  const audioCtx = new AudioCtx();
   if (audioCtx.state === "suspended") {
     await audioCtx.resume();
   }
@@ -913,9 +908,9 @@ export async function startOfflineQuranAiSession(callbacks: {
         }
       };
       source.connect(workletNode);
-      // Connect via muted gain node so Chrome/WebView keeps the audio graph ticking
+      // Connect via inaudible non-zero gain node so Chromium keeps the audio graph ticking
       muteGain = audioCtx.createGain();
-      muteGain.gain.value = 0;
+      muteGain.gain.value = 0.000001;
       workletNode.connect(muteGain);
       muteGain.connect(audioCtx.destination);
     } else {
@@ -930,7 +925,7 @@ export async function startOfflineQuranAiSession(callbacks: {
     };
     source.connect(scriptNode);
     muteGain = audioCtx.createGain();
-    muteGain.gain.value = 0;
+    muteGain.gain.value = 0.000001;
     scriptNode.connect(muteGain);
     muteGain.connect(audioCtx.destination);
   }

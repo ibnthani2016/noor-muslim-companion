@@ -21,6 +21,7 @@ import {
 } from "@/utils/hifdhAlignment";
 import {
   detectInstantSpeechSupport,
+  InstantSpeechDiagnostics,
   InstantSpeechSessionHandle,
   InstantSpeechSupportInfo,
   startInstantSpeechSession,
@@ -133,6 +134,8 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
   const [audioLevel, setAudioLevel] = useState(0);
   const [liveHeardPreview, setLiveHeardPreview] = useState("");
   const [micStatusText, setMicStatusText] = useState("");
+  const [micDiag, setMicDiag] = useState<InstantSpeechDiagnostics | null>(null);
+  const micDiagRef = useRef<InstantSpeechDiagnostics | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [selectedWordGlobalIdx, setSelectedWordGlobalIdx] = useState<number | null>(null);
   const [showMistakeDrawer, setShowMistakeDrawer] = useState(false);
@@ -209,9 +212,19 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
     setAudioLevel(0);
     const wordsAfterStop = Object.keys(evaluationsRef.current).length;
     if (wasListening && wordsAfterStop === wordsBeforeStop && wordsAfterStop === 0) {
-      setMicStatusText(
-        "No Arabic words heard. Check that your mic is unmuted and watch the green bar move as you speak."
-      );
+      const d = micDiagRef.current;
+      if (d) {
+        const rawNote = d.lastRawText ? ` · Raw: "${d.lastRawText.slice(0, 32)}"` : "";
+        setMicStatusText(
+          `Peak ${d.maxPeakPct}% · Sent ${d.chunksSent} clip(s)${rawNote}${
+            d.maxPeakPct === 0 ? " (Mic is muted in Windows or 0% input)" : ""
+          }`
+        );
+      } else {
+        setMicStatusText(
+          "No Arabic words heard. Check that your mic is unmuted and watch the green bar move as you speak."
+        );
+      }
     } else {
       setMicStatusText("");
     }
@@ -423,6 +436,8 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
 
     // Engine Mode: Instant 0 MB Speech Recognition
     sessionStartIdxRef.current = cursorIndexRef.current;
+    micDiagRef.current = null;
+    setMicDiag(null);
     setMicStatusText("Connecting microphone...");
     try {
       const handle = await startInstantSpeechSession({
@@ -430,11 +445,14 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
           setIsListening(active);
           if (!active) {
             setAudioLevel(0);
-            setMicStatusText("");
           }
         },
         onAudioLevel: (lvl) => setAudioLevel(lvl),
         onStatusText: (txt) => setMicStatusText(txt),
+        onDiagnostics: (diag) => {
+          micDiagRef.current = diag;
+          setMicDiag(diag);
+        },
         onError: (msg) => setStatusError(msg),
         onTranscript: (fullTranscript, isFinalSegment) => {
           setLiveHeardPreview(fullTranscript.slice(-60));
@@ -1052,7 +1070,10 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
                 </p>
               ) : (
                 <p className="text-[11px] text-emerald-300/90 truncate font-medium">
-                  {micStatusText || (isListening ? "Mic active · recite aloud..." : "")}
+                  {micStatusText ||
+                    (isListening
+                      ? `Mic live${micDiag ? ` · Peak ${micDiag.maxPeakPct}% · Sent ${micDiag.chunksSent}` : ""}`
+                      : "")}
                 </p>
               )}
             </div>

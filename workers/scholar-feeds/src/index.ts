@@ -325,7 +325,8 @@ const worker: ExportedHandler<WorkerEnv> = {
           audio: base64Audio,
           task: "transcribe",
           language: "ar",
-          vad_filter: true,
+          // Client already gates silence; disabling server VAD avoids dropping melodic/reverberant Quran recitation
+          vad_filter: false,
           // Generic domain hint ONLY (never pass expected Ayah words so mistakes are never masked)
           initial_prompt: "القرآن الكريم",
         });

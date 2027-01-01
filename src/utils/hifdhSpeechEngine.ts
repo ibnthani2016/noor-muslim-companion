@@ -173,11 +173,20 @@ export function triggerHifdhMistakeHaptic(enabled: boolean): void {
  *   captures live microphone audio with VAD chunking and transcribes via Noor's Cloudflare Workers AI
  *   (`@cf/openai/whisper-large-v3-turbo`) endpoint.
  */
+export interface InstantSpeechDiagnostics {
+  micLabel: string;
+  maxPeakPct: number;
+  chunksSent: number;
+  lastRawText: string;
+  sampleRate: number;
+}
+
 export async function startInstantSpeechSession(callbacks: {
   onTranscript: (fullSessionTranscript: string, isFinalSegment: boolean) => void;
   onListeningChange?: (listening: boolean) => void;
   onAudioLevel?: (level01: number) => void;
   onStatusText?: (status: string) => void;
+  onDiagnostics?: (diag: InstantSpeechDiagnostics) => void;
   onError?: (message: string) => void;
 }): Promise<InstantSpeechSessionHandle> {
   const support = await detectInstantSpeechSupport();
@@ -332,15 +341,12 @@ export async function startInstantSpeechSession(callbacks: {
 
   const micTrackLabel = stream.getAudioTracks()[0]?.label || "Microphone";
 
+  // Always use the OS hardware sample rate (e.g. 48 kHz on Windows Realtek) and resample in JS.
+  // Forcing { sampleRate: 16000 } on Windows WASAPI can deliver silent or corrupted frames.
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  let audioCtx: AudioContext;
-  try {
-    audioCtx = new AudioCtx({ sampleRate: TARGET_SAMPLE_RATE });
-  } catch {
-    audioCtx = new AudioCtx();
-  }
+  const audioCtx = new AudioCtx();
   if (audioCtx.state === "suspended") {
     await audioCtx.resume();
   }
@@ -357,11 +363,25 @@ export async function startInstantSpeechSession(callbacks: {
   let hasSpeechInPhrase = false;
   let trailingSilenceSamples = 0;
   let sessionMaxPeak = 0;
+  let chunksSentCount = 0;
+  let lastRawAsrText = "";
   let uploadQueue: Promise<void> = Promise.resolve();
   let generation = 0;
 
+  const emitDiagnostics = () => {
+    callbacks.onDiagnostics?.({
+      micLabel: micTrackLabel,
+      maxPeakPct: Math.min(100, Math.round(sessionMaxPeak * 100)),
+      chunksSent: chunksSentCount,
+      lastRawText: lastRawAsrText,
+      sampleRate: audioCtx.sampleRate,
+    });
+  };
+  emitDiagnostics();
+
   const muteCheckTimer = setTimeout(() => {
     if (stopped) return;
+    emitDiagnostics();
     if (sessionMaxPeak < MIN_PEAK_TO_UPLOAD) {
       callbacks.onError?.(
         `Your microphone ("${micTrackLabel}") is sending 0% sound (pure silence). Check your laptop's physical Mic Mute button (F6/F8) or Windows Settings -> System -> Sound -> Input volume, then recite again.`
@@ -373,11 +393,13 @@ export async function startInstantSpeechSession(callbacks: {
     const wavBytes = encodeMono16kWav(samples);
     const bodyCopy = new Uint8Array(wavBytes.byteLength);
     bodyCopy.set(wavBytes);
+    chunksSentCount++;
+    emitDiagnostics();
 
     uploadQueue = uploadQueue.then(async () => {
       if (genAtEnqueue !== generation) return;
       if (!stopped) {
-        callbacks.onStatusText?.("Checking your recitation...");
+        callbacks.onStatusText?.(`Checking phrase #${chunksSentCount}...`);
       }
       try {
         const resp = await fetch(CLOUDFLARE_HIFDH_ASR_URL, {
@@ -398,13 +420,19 @@ export async function startInstantSpeechSession(callbacks: {
           throw new Error(data.error);
         }
         if (genAtEnqueue !== generation) return;
-        const cleaned = sanitizeAsrArabicText(data.text || "");
+        lastRawAsrText = (data.text || "").trim();
+        emitDiagnostics();
+        const cleaned = sanitizeAsrArabicText(lastRawAsrText);
         if (cleaned) {
           committedPrefix = committedPrefix ? `${committedPrefix} ${cleaned}` : cleaned;
           callbacks.onTranscript(committedPrefix, true);
         }
         if (!stopped) {
-          callbacks.onStatusText?.("Mic active · recite aloud");
+          callbacks.onStatusText?.(
+            cleaned
+              ? `Heard: ${cleaned.slice(-28)}`
+              : `Mic active (Peak ${Math.min(100, Math.round(sessionMaxPeak * 100))}%) · recite clearly`
+          );
         }
       } catch (err) {
         if (genAtEnqueue !== generation) return;
@@ -421,7 +449,8 @@ export async function startInstantSpeechSession(callbacks: {
   };
 
   const flushCurrentPhrase = (force: boolean) => {
-    if (phraseSamples === 0 || (!hasSpeechInPhrase && phrasePeak < MIN_PEAK_TO_UPLOAD)) {
+    const minPeak = force ? 0.0002 : MIN_PEAK_TO_UPLOAD;
+    if (phraseSamples === 0 || (!hasSpeechInPhrase && phrasePeak < minPeak)) {
       phraseChunks = [];
       phraseSamples = 0;
       phrasePeak = 0;
@@ -459,7 +488,10 @@ export async function startInstantSpeechSession(callbacks: {
       if (a > blockPeak) blockPeak = a;
     }
     const rms = Math.sqrt(sumSq / Math.max(1, rawBlock.length / 2));
-    if (blockPeak > sessionMaxPeak) sessionMaxPeak = blockPeak;
+    if (blockPeak > sessionMaxPeak) {
+      sessionMaxPeak = blockPeak;
+      emitDiagnostics();
+    }
     // Scale meter generously so even quiet laptop mics show visible live movement
     callbacks.onAudioLevel?.(Math.min(1, Math.max(rms * 14, blockPeak * 4)));
 
@@ -468,7 +500,7 @@ export async function startInstantSpeechSession(callbacks: {
         ? rawBlock
         : resampleLinear16k(rawBlock, audioCtx.sampleRate);
 
-    if (rms >= SPEECH_RMS_THRESHOLD || blockPeak >= 0.008) {
+    if (rms >= SPEECH_RMS_THRESHOLD || blockPeak >= 0.004) {
       if (!hasSpeechInPhrase) {
         callbacks.onStatusText?.("Hearing your voice...");
       }
@@ -490,6 +522,11 @@ export async function startInstantSpeechSession(callbacks: {
       ) {
         flushCurrentPhrase(false);
       }
+    } else if (blockPeak > 0.0002 && phraseSamples < MAX_CHUNK_SAMPLES) {
+      // Keep a tiny rolling capture even for very faint mics so Stop still flushes real audio
+      if (blockPeak > phrasePeak) phrasePeak = blockPeak;
+      phraseChunks.push(pcm16k);
+      phraseSamples += pcm16k.length;
     }
   };
 
@@ -505,7 +542,8 @@ export async function startInstantSpeechSession(callbacks: {
       };
       source.connect(workletNode);
       muteGain = audioCtx.createGain();
-      muteGain.gain.value = 0;
+      // Inaudible non-zero gain (-120 dB) prevents Chromium from pruning the audio graph as dead silence
+      muteGain.gain.value = 0.000001;
       workletNode.connect(muteGain);
       muteGain.connect(audioCtx.destination);
     } else {
@@ -518,7 +556,7 @@ export async function startInstantSpeechSession(callbacks: {
     };
     source.connect(scriptNode);
     muteGain = audioCtx.createGain();
-    muteGain.gain.value = 0;
+    muteGain.gain.value = 0.000001;
     scriptNode.connect(muteGain);
     muteGain.connect(audioCtx.destination);
   }
