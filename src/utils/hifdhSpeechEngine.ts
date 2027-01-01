@@ -17,10 +17,11 @@ export const CLOUDFLARE_HIFDH_ASR_URL =
   "https://noor-scholar-feeds.ibnthani2018.workers.dev/hifdh-asr";
 
 const TARGET_SAMPLE_RATE = 16000;
-const SPEECH_RMS_THRESHOLD = 0.011;
+const SPEECH_RMS_THRESHOLD = 0.002; // Sensitive enough for quiet built-in laptop mics (e.g. HP Realtek)
+const MIN_PEAK_TO_UPLOAD = 0.0008; // Ignore pure digital zero silence
 const MIN_UTTERANCE_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.45); // 450 ms minimum speech
-const SILENCE_FLUSH_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.48); // 480 ms pause flushes phrase
-const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 2.6); // 2.6 s max continuous chunk
+const SILENCE_FLUSH_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.55); // 550 ms pause flushes phrase
+const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 2.8); // 2.8 s max continuous chunk
 
 export interface InstantSpeechSupportInfo {
   supported: boolean;
@@ -62,7 +63,9 @@ export function sanitizeAsrArabicText(raw: string): string {
 }
 
 /**
- * Encode mono 16 kHz float32 audio samples (`-1..1`) into a compact 16-bit PCM WAV byte array.
+ * Encode mono 16 kHz float32 audio samples (`-1..1`) into a compact 16-bit PCM WAV byte array,
+ * automatically normalizing quiet laptop microphone signals (up to +26 dB) so soft recitations
+ * arrive at Whisper at clear studio volume without clipping.
  */
 export function encodeMono16kWav(samples: Float32Array): Uint8Array {
   const numSamples = samples.length;
@@ -90,9 +93,18 @@ export function encodeMono16kWav(samples: Float32Array): Uint8Array {
   writeAscii(36, "data");
   view.setUint32(40, dataBytes, true);
 
+  // Compute peak amplitude so quiet laptop mics (-30 dB) get cleanly boosted toward -1.5 dBFS
+  let peak = 0;
+  for (let i = 0; i < numSamples; i++) {
+    const a = Math.abs(samples[i]);
+    if (a > peak) peak = a;
+  }
+  const gain = peak >= MIN_PEAK_TO_UPLOAD ? Math.min(24, 0.85 / peak) : 1;
+
   let offset = 44;
   for (let i = 0; i < numSamples; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const boosted = samples[i] * gain;
+    const clamped = Math.max(-1, Math.min(1, boosted));
     view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
     offset += 2;
   }
@@ -299,11 +311,13 @@ export async function startInstantSpeechSession(callbacks: {
   callbacks.onStatusText?.("Requesting microphone access...");
   let stream: MediaStream;
   try {
+    // Disable WebRTC voice-call echoCancellation/noiseSuppression because they aggressively
+    // cancel melodic Quranic recitation and quiet laptop microphones; keep autoGainControl on.
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
+        echoCancellation: false,
+        noiseSuppression: false,
         autoGainControl: true,
       },
     });
@@ -315,6 +329,8 @@ export async function startInstantSpeechSession(callbacks: {
         : `Could not open microphone: ${msg}`
     );
   }
+
+  const micTrackLabel = stream.getAudioTracks()[0]?.label || "Microphone";
 
   const AudioCtx =
     window.AudioContext ||
@@ -334,13 +350,24 @@ export async function startInstantSpeechSession(callbacks: {
   let scriptNode: ScriptProcessorNode | null = null;
   let muteGain: GainNode | null = null;
 
-  // Phrase accumulator with VAD silence detection
+  // Phrase accumulator with VAD silence detection & zero-signal hardware mute detector
   let phraseChunks: Float32Array[] = [];
   let phraseSamples = 0;
+  let phrasePeak = 0;
   let hasSpeechInPhrase = false;
   let trailingSilenceSamples = 0;
+  let sessionMaxPeak = 0;
   let uploadQueue: Promise<void> = Promise.resolve();
   let generation = 0;
+
+  const muteCheckTimer = setTimeout(() => {
+    if (stopped) return;
+    if (sessionMaxPeak < MIN_PEAK_TO_UPLOAD) {
+      callbacks.onError?.(
+        `Your microphone ("${micTrackLabel}") is sending 0% sound (pure silence). Check your laptop's physical Mic Mute button (F6/F8) or Windows Settings -> System -> Sound -> Input volume, then recite again.`
+      );
+    }
+  }, 3000);
 
   const enqueueChunkUpload = (samples: Float32Array, genAtEnqueue: number) => {
     const wavBytes = encodeMono16kWav(samples);
@@ -394,9 +421,10 @@ export async function startInstantSpeechSession(callbacks: {
   };
 
   const flushCurrentPhrase = (force: boolean) => {
-    if (!hasSpeechInPhrase || phraseSamples === 0) {
+    if (phraseSamples === 0 || (!hasSpeechInPhrase && phrasePeak < MIN_PEAK_TO_UPLOAD)) {
       phraseChunks = [];
       phraseSamples = 0;
+      phrasePeak = 0;
       trailingSilenceSamples = 0;
       hasSpeechInPhrase = false;
       return;
@@ -412,6 +440,7 @@ export async function startInstantSpeechSession(callbacks: {
     }
     phraseChunks = [];
     phraseSamples = 0;
+    phrasePeak = 0;
     trailingSilenceSamples = 0;
     hasSpeechInPhrase = false;
 
@@ -422,30 +451,36 @@ export async function startInstantSpeechSession(callbacks: {
     if (stopped || rawBlock.length === 0) return;
 
     let sumSq = 0;
+    let blockPeak = 0;
     for (let i = 0; i < rawBlock.length; i += 2) {
-      sumSq += rawBlock[i] * rawBlock[i];
+      const s = rawBlock[i];
+      sumSq += s * s;
+      const a = Math.abs(s);
+      if (a > blockPeak) blockPeak = a;
     }
     const rms = Math.sqrt(sumSq / Math.max(1, rawBlock.length / 2));
-    callbacks.onAudioLevel?.(Math.min(1, rms * 8));
+    if (blockPeak > sessionMaxPeak) sessionMaxPeak = blockPeak;
+    // Scale meter generously so even quiet laptop mics show visible live movement
+    callbacks.onAudioLevel?.(Math.min(1, Math.max(rms * 14, blockPeak * 4)));
 
     const pcm16k =
       audioCtx.sampleRate === TARGET_SAMPLE_RATE
         ? rawBlock
         : resampleLinear16k(rawBlock, audioCtx.sampleRate);
 
-    if (rms >= SPEECH_RMS_THRESHOLD) {
+    if (rms >= SPEECH_RMS_THRESHOLD || blockPeak >= 0.008) {
       if (!hasSpeechInPhrase) {
         callbacks.onStatusText?.("Hearing your voice...");
       }
       hasSpeechInPhrase = true;
       trailingSilenceSamples = 0;
+      if (blockPeak > phrasePeak) phrasePeak = blockPeak;
       phraseChunks.push(pcm16k);
       phraseSamples += pcm16k.length;
       if (phraseSamples >= MAX_CHUNK_SAMPLES) {
         flushCurrentPhrase(true);
       }
     } else if (hasSpeechInPhrase) {
-      // Keep short natural breath/tail so final consonants and vowels aren't clipped
       phraseChunks.push(pcm16k);
       phraseSamples += pcm16k.length;
       trailingSilenceSamples += pcm16k.length;
@@ -489,7 +524,7 @@ export async function startInstantSpeechSession(callbacks: {
   }
 
   callbacks.onListeningChange?.(true);
-  callbacks.onStatusText?.("Mic active · recite aloud");
+  callbacks.onStatusText?.(`Mic active (${micTrackLabel.slice(0, 26)}) · recite aloud`);
 
   return {
     resetAccumulated: () => {
@@ -498,12 +533,14 @@ export async function startInstantSpeechSession(callbacks: {
       latestSegment = "";
       phraseChunks = [];
       phraseSamples = 0;
+      phrasePeak = 0;
       trailingSilenceSamples = 0;
       hasSpeechInPhrase = false;
     },
     stop: async () => {
       if (stopped) return;
       stopped = true;
+      clearTimeout(muteCheckTimer);
       try {
         workletNode?.port.postMessage("flush");
       } catch {

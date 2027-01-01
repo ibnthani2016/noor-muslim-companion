@@ -2562,14 +2562,18 @@ describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", (
     assert.ok(noticesMd.includes("بالمشافهة"));
   });
 
-  it("encodes valid 16 kHz mono WAV chunks, filters Whisper silence hallucinations, and wires Cloudflare ASR", () => {
+  it("encodes valid 16 kHz mono WAV chunks, auto-boosts quiet laptop mics, filters Whisper silence hallucinations, and wires Cloudflare ASR", () => {
     const samples = new Float32Array(1600);
-    samples[0] = 0.5;
-    samples[1] = -0.5;
+    samples[0] = 0.02; // Quiet -34 dB laptop mic sample
+    samples[1] = -0.02;
     const wav = encodeMono16kWav(samples);
     assert.equal(wav.byteLength, 44 + 1600 * 2);
     assert.equal(String.fromCharCode(wav[0], wav[1], wav[2], wav[3]), "RIFF");
     assert.equal(String.fromCharCode(wav[8], wav[9], wav[10], wav[11]), "WAVE");
+    // Verify quiet -34 dB peak was auto-normalized upward toward studio loudness (well above raw 655 int16)
+    const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+    const boostedSample0 = view.getInt16(44, true);
+    assert.ok(boostedSample0 > 10000, `Expected auto-boosted sample > 10000, got ${boostedSample0}`);
 
     assert.equal(sanitizeAsrArabicText("اشتركوا في القناة"), "");
     assert.equal(sanitizeAsrArabicText("القرآن الكريم"), "");
