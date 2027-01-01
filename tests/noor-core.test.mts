@@ -22,6 +22,11 @@ import {
   WALKTHROUGH_STEPS,
 } from "@/data/walkthroughSteps";
 import {
+  CLOUDFLARE_HIFDH_ASR_URL,
+  encodeMono16kWav,
+  sanitizeAsrArabicText,
+} from "@/utils/hifdhSpeechEngine";
+import {
   Coordinates,
   CalculationMethod,
   PrayerTimes,
@@ -2555,6 +2560,31 @@ describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", (
     const noticesMd = fs.readFileSync(path.join(process.cwd(), "THIRD_PARTY_NOTICES.md"), "utf8");
     assert.ok(noticesMd.includes("obadx/muaalem-fastconformer-base-v1"));
     assert.ok(noticesMd.includes("بالمشافهة"));
+  });
+
+  it("encodes valid 16 kHz mono WAV chunks, filters Whisper silence hallucinations, and wires Cloudflare ASR", () => {
+    const samples = new Float32Array(1600);
+    samples[0] = 0.5;
+    samples[1] = -0.5;
+    const wav = encodeMono16kWav(samples);
+    assert.equal(wav.byteLength, 44 + 1600 * 2);
+    assert.equal(String.fromCharCode(wav[0], wav[1], wav[2], wav[3]), "RIFF");
+    assert.equal(String.fromCharCode(wav[8], wav[9], wav[10], wav[11]), "WAVE");
+
+    assert.equal(sanitizeAsrArabicText("اشتركوا في القناة"), "");
+    assert.equal(sanitizeAsrArabicText("القرآن الكريم"), "");
+    assert.equal(
+      sanitizeAsrArabicText("  بسم الله الرحمن الرحيم  "),
+      "بسم الله الرحمن الرحيم"
+    );
+
+    assert.ok(CLOUDFLARE_HIFDH_ASR_URL.startsWith("https://"));
+    const workerSrc = fs.readFileSync(
+      path.join(process.cwd(), "workers", "scholar-feeds", "src", "index.ts"),
+      "utf8"
+    );
+    assert.ok(workerSrc.includes('url.pathname === "/hifdh-asr"'));
+    assert.ok(workerSrc.includes("@cf/openai/whisper-large-v3-turbo"));
   });
 });
 

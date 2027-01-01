@@ -3,67 +3,116 @@
  *
  * Bridges:
  * 1. Native Android/iOS via `@capacitor-community/speech-recognition` (`ar-SA`, `partialResults: true`)
- *    with an automatic silence-restart loop so pausing to recall an Ayah never kills the session.
- * 2. Desktop/Mobile Web browsers via `SpeechRecognition` / `webkitSpeechRecognition` (`ar-SA`).
+ *    with automatic silence-restart loop and fallback to Cloudflare Workers AI if native speech is absent.
+ * 2. All Web browsers (Chrome, Edge, Safari, Firefox, Brave) via live microphone PCM capture
+ *    + Voice Activity Detection (VAD) phrase chunking -> Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo`)
+ *    at `https://noor-scholar-feeds.ibnthani2018.workers.dev/hifdh-asr`, eliminating desktop browser
+ *    cloud-speech lock-in (`network` errors in Edge/Brave and silent stalls in paused Chrome).
  */
 
 import { Capacitor } from "@capacitor/core";
 import { SpeechRecognition as CapacitorSpeechRecognition } from "@capacitor-community/speech-recognition";
 
-interface BrowserSpeechRecognitionAlternative {
-  transcript: string;
-  confidence: number;
-}
+export const CLOUDFLARE_HIFDH_ASR_URL =
+  "https://noor-scholar-feeds.ibnthani2018.workers.dev/hifdh-asr";
 
-interface BrowserSpeechRecognitionResult {
-  isFinal: boolean;
-  length: number;
-  [index: number]: BrowserSpeechRecognitionAlternative;
-}
-
-interface BrowserSpeechRecognitionEvent {
-  resultIndex: number;
-  results: {
-    length: number;
-    [index: number]: BrowserSpeechRecognitionResult;
-  };
-}
-
-interface BrowserSpeechRecognitionErrorEvent {
-  error: string;
-  message?: string;
-}
-
-interface BrowserSpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((ev: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((ev: BrowserSpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  onstart: (() => void) | null;
-  onaudiostart?: (() => void) | null;
-  onspeechstart?: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-interface WindowWithSpeechRecognition extends Window {
-  SpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
-  webkitSpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
-}
+const TARGET_SAMPLE_RATE = 16000;
+const SPEECH_RMS_THRESHOLD = 0.011;
+const MIN_UTTERANCE_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.45); // 450 ms minimum speech
+const SILENCE_FLUSH_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 0.48); // 480 ms pause flushes phrase
+const MAX_CHUNK_SAMPLES = Math.round(TARGET_SAMPLE_RATE * 2.6); // 2.6 s max continuous chunk
 
 export interface InstantSpeechSupportInfo {
   supported: boolean;
-  backend: "capacitor-native" | "web-speech-api" | "none";
+  backend: "capacitor-native" | "cloudflare-whisper" | "none";
   reason?: string;
 }
 
 export interface InstantSpeechSessionHandle {
   stop: () => Promise<void>;
   resetAccumulated: () => void;
+}
+
+/** Known Whisper silence-hallucination artifacts that should never be treated as Quran recitation */
+const WHISPER_NOISE_PATTERNS: RegExp[] = [
+  /اشتركوا\s+في\s+القناة/g,
+  /شكراً?\s+للمشاهدة/g,
+  /شكرا\s+على\s+المشاهدة/g,
+  /ترجمة\s+نانسي/g,
+  /لا\s+تنسوا\s+الاشتراك/g,
+  /^[\s.,،؛؟!ـ\-–—]+$/g,
+];
+
+/**
+ * Clean raw Whisper Arabic output by stripping empty punctuation and known
+ * silence hallucinations (including lone echoes of our domain hint).
+ */
+export function sanitizeAsrArabicText(raw: string): string {
+  if (!raw) return "";
+  let text = raw.trim();
+  for (const pat of WHISPER_NOISE_PATTERNS) {
+    text = text.replace(pat, " ");
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  // Drop lone echo of generic domain prompt when room is silent
+  if (text === "القرآن الكريم" || text === "القران الكريم" || text === "القرآن") {
+    return "";
+  }
+  return text;
+}
+
+/**
+ * Encode mono 16 kHz float32 audio samples (`-1..1`) into a compact 16-bit PCM WAV byte array.
+ */
+export function encodeMono16kWav(samples: Float32Array): Uint8Array {
+  const numSamples = samples.length;
+  const dataBytes = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // AudioFormat = PCM
+  view.setUint16(22, 1, true); // NumChannels = 1 (mono)
+  view.setUint32(24, TARGET_SAMPLE_RATE, true);
+  view.setUint32(28, TARGET_SAMPLE_RATE * 2, true); // ByteRate
+  view.setUint16(32, 2, true); // BlockAlign
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+  return new Uint8Array(buffer);
+}
+
+function resampleLinear16k(input: Float32Array, fromRate: number): Float32Array {
+  if (fromRate === TARGET_SAMPLE_RATE || input.length === 0) return input;
+  const ratio = fromRate / TARGET_SAMPLE_RATE;
+  const outLen = Math.max(1, Math.round(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = input[idx] ?? 0;
+    const s1 = input[Math.min(idx + 1, input.length - 1)] ?? s0;
+    out[i] = s0 + (s1 - s0) * frac;
+  }
+  return out;
 }
 
 export async function detectInstantSpeechSupport(): Promise<InstantSpeechSupportInfo> {
@@ -77,31 +126,20 @@ export async function detectInstantSpeechSupport(): Promise<InstantSpeechSupport
       if (available) {
         return { supported: true, backend: "capacitor-native" };
       }
-      return {
-        supported: false,
-        backend: "none",
-        reason:
-          "Device speech service is unavailable on this phone. Switch to Offline Quran AI Mode instead.",
-      };
     } catch {
-      return {
-        supported: false,
-        backend: "none",
-        reason: "Could not reach device speech service. Switch to Offline Quran AI Mode instead.",
-      };
+      // Fall through to Cloudflare Workers AI mic capture
     }
   }
 
-  const win = window as WindowWithSpeechRecognition;
-  if (win.SpeechRecognition || win.webkitSpeechRecognition) {
-    return { supported: true, backend: "web-speech-api" };
+  if (typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia)) {
+    return { supported: true, backend: "cloudflare-whisper" };
   }
 
   return {
     supported: false,
     backend: "none",
     reason:
-      "This browser does not support Web Speech API. Use Chrome/Edge/Safari, the Noor Android app, or Offline Quran AI Mode.",
+      "Microphone capture is unavailable in this browser context (requires HTTPS). Open Noor via https://noor.ibnthani2018.workers.dev or the Android app.",
   };
 }
 
@@ -117,8 +155,11 @@ export function triggerHifdhMistakeHaptic(enabled: boolean): void {
 }
 
 /**
- * Start a continuous Instant 0 MB Arabic (`ar-SA`) speech session that emits
- * live partial & finalized transcripts for real-time word-by-word Hifdh reveal.
+ * Start a continuous Instant 0 MB Arabic Hifdh session.
+ * - On Android/iOS native: uses native `SpeechRecognizer` / `SFSpeechRecognizer` (`ar-SA`) if available.
+ * - On Web browsers (Chrome, Edge, Safari, Firefox) or phones without native speech services:
+ *   captures live microphone audio with VAD chunking and transcribes via Noor's Cloudflare Workers AI
+ *   (`@cf/openai/whisper-large-v3-turbo`) endpoint.
  */
 export async function startInstantSpeechSession(callbacks: {
   onTranscript: (fullSessionTranscript: string, isFinalSegment: boolean) => void;
@@ -127,16 +168,17 @@ export async function startInstantSpeechSession(callbacks: {
   onStatusText?: (status: string) => void;
   onError?: (message: string) => void;
 }): Promise<InstantSpeechSessionHandle> {
+  const support = await detectInstantSpeechSupport();
+  if (!support.supported) {
+    throw new Error(support.reason || "Instant Speech Mode is not supported on this device.");
+  }
+
   let stopped = false;
   let committedPrefix = "";
   let latestSegment = "";
 
-  // --------------------------- Path A: Capacitor Native Android / iOS
-  if (Capacitor.isNativePlatform()) {
-    const support = await detectInstantSpeechSupport();
-    if (!support.supported) {
-      throw new Error(support.reason || "Instant Speech Mode is not supported on this device.");
-    }
+  // --------------------------- Path A: Capacitor Native Android / iOS SpeechRecognizer
+  if (support.backend === "capacitor-native") {
     const perms = await CapacitorSpeechRecognition.checkPermissions();
     if (perms.speechRecognition !== "granted") {
       const requested = await CapacitorSpeechRecognition.requestPermissions();
@@ -161,6 +203,7 @@ export async function startInstantSpeechSession(callbacks: {
           ? `${committedPrefix} ${latestSegment}`
           : latestSegment;
         callbacks.onStatusText?.("Hearing Arabic recitation...");
+        callbacks.onAudioLevel?.(0.65);
         callbacks.onTranscript(combined, false);
       }
     );
@@ -181,7 +224,6 @@ export async function startInstantSpeechSession(callbacks: {
       } catch (err) {
         if (!stopped) {
           const msg = err instanceof Error ? err.message : String(err);
-          // Android throws brief "No match" / "Speech timeout" when learner pauses to recall
           if (!/no match|timeout|busy|client/i.test(msg)) {
             callbacks.onError?.(msg);
           }
@@ -198,7 +240,6 @@ export async function startInstantSpeechSession(callbacks: {
         if (data.status === "started") {
           callbacks.onListeningChange?.(true);
         } else if (data.status === "stopped") {
-          // Commit the finished utterance segment so alignment settles before restarting
           if (latestSegment) {
             committedPrefix = committedPrefix
               ? `${committedPrefix} ${latestSegment}`
@@ -206,7 +247,6 @@ export async function startInstantSpeechSession(callbacks: {
             latestSegment = "";
             callbacks.onTranscript(committedPrefix, true);
           }
-          // Auto-restart after short breath so learner can pause to recall without losing session
           if (restartTimer) clearTimeout(restartTimer);
           restartTimer = setTimeout(() => {
             if (!stopped) {
@@ -255,288 +295,239 @@ export async function startInstantSpeechSession(callbacks: {
     };
   }
 
-  // --------------------------- Path B: Web Speech API (Synchronous user-gesture start!)
-  if (typeof window === "undefined") {
-    throw new Error("Instant Speech Mode is only available in a browser or mobile app.");
-  }
-  const win = window as WindowWithSpeechRecognition;
-  const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-  if (!SpeechCtor) {
+  // --------------------------- Path B: Universal Web / Cross-Browser Cloudflare Workers AI ASR
+  callbacks.onStatusText?.("Requesting microphone access...");
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     throw new Error(
-      "This browser does not support Web Speech API. Switch to Offline Quran AI Mode, which runs locally inside this browser."
+      /denied|notallowed/i.test(msg)
+        ? "Microphone access was blocked. Click the site settings icon next to the address bar, allow Microphone, and try again."
+        : `Could not open microphone: ${msg}`
     );
   }
 
-  let recognition: BrowserSpeechRecognitionInstance | null = null;
-  let restartTimer: ReturnType<typeof setTimeout> | null = null;
-  let stallCheckTimer: ReturnType<typeof setTimeout> | null = null;
-  let receivedAnyResult = false;
-  let sawVoiceEnergy = false;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  let audioCtx: AudioContext;
+  try {
+    audioCtx = new AudioCtx({ sampleRate: TARGET_SAMPLE_RATE });
+  } catch {
+    audioCtx = new AudioCtx();
+  }
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume();
+  }
 
-  // Optional parallel live microphone volume meter so the user immediately sees
-  // whether their PC/phone microphone is unmuted and capturing their voice.
-  let meterStream: MediaStream | null = null;
-  let meterAudioCtx: AudioContext | null = null;
-  let meterRafId: number | null = null;
+  const source = audioCtx.createMediaStreamSource(stream);
+  let workletNode: AudioWorkletNode | null = null;
+  let scriptNode: ScriptProcessorNode | null = null;
+  let muteGain: GainNode | null = null;
 
-  const stopMicMeter = () => {
-    if (meterRafId !== null) {
-      cancelAnimationFrame(meterRafId);
-      meterRafId = null;
-    }
-    if (meterStream) {
-      meterStream.getTracks().forEach((t) => t.stop());
-      meterStream = null;
-    }
-    if (meterAudioCtx) {
-      void meterAudioCtx.close().catch(() => {});
-      meterAudioCtx = null;
-    }
-    callbacks.onAudioLevel?.(0);
-  };
+  // Phrase accumulator with VAD silence detection
+  let phraseChunks: Float32Array[] = [];
+  let phraseSamples = 0;
+  let hasSpeechInPhrase = false;
+  let trailingSilenceSamples = 0;
+  let uploadQueue: Promise<void> = Promise.resolve();
+  let generation = 0;
 
-  const startMicMeter = () => {
-    if (!callbacks.onAudioLevel || !navigator.mediaDevices?.getUserMedia) return;
-    navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .then((stream) => {
-        if (stopped) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
+  const enqueueChunkUpload = (samples: Float32Array, genAtEnqueue: number) => {
+    const wavBytes = encodeMono16kWav(samples);
+    const bodyCopy = new Uint8Array(wavBytes.byteLength);
+    bodyCopy.set(wavBytes);
+
+    uploadQueue = uploadQueue.then(async () => {
+      if (genAtEnqueue !== generation) return;
+      if (!stopped) {
+        callbacks.onStatusText?.("Checking your recitation...");
+      }
+      try {
+        const resp = await fetch(CLOUDFLARE_HIFDH_ASR_URL, {
+          method: "POST",
+          headers: { "Content-Type": "audio/wav" },
+          body: bodyCopy,
+        });
+        if (!resp.ok) {
+          if (resp.status === 429) {
+            throw new Error(
+              "Free daily cloud speech limit reached. Switch to Offline Quran AI to continue with unlimited offline checking."
+            );
+          }
+          throw new Error(`Speech service returned HTTP ${resp.status}`);
         }
-        meterStream = stream;
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        meterAudioCtx = ctx;
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        const buf = new Float32Array(analyser.fftSize);
-        const tick = () => {
-          if (stopped) return;
-          analyser.getFloatTimeDomainData(buf);
-          let sum = 0;
-          for (let i = 0; i < buf.length; i += 2) sum += buf[i] * buf[i];
-          const rms = Math.sqrt(sum / (buf.length / 2));
-          const lvl = Math.min(1, rms * 7);
-          if (lvl > 0.08) sawVoiceEnergy = true;
-          callbacks.onAudioLevel?.(lvl);
-          meterRafId = requestAnimationFrame(tick);
-        };
-        meterRafId = requestAnimationFrame(tick);
-      })
-      .catch(() => {
-        // Ignore meter permission failures; SpeechRecognition handles its own mic prompt
-      });
+        const data = (await resp.json()) as { text?: string; error?: string };
+        if (data.error) {
+          throw new Error(data.error);
+        }
+        if (genAtEnqueue !== generation) return;
+        const cleaned = sanitizeAsrArabicText(data.text || "");
+        if (cleaned) {
+          committedPrefix = committedPrefix ? `${committedPrefix} ${cleaned}` : cleaned;
+          callbacks.onTranscript(committedPrefix, true);
+        }
+        if (!stopped) {
+          callbacks.onStatusText?.("Mic active · recite aloud");
+        }
+      } catch (err) {
+        if (genAtEnqueue !== generation) return;
+        const msg = err instanceof Error ? err.message : "Could not reach speech service";
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          callbacks.onError?.(
+            "You are offline. Switch to Offline Quran AI to recite with no internet connection."
+          );
+        } else {
+          callbacks.onError?.(msg);
+        }
+      }
+    });
   };
 
-  const clearStallTimer = () => {
-    if (stallCheckTimer) {
-      clearTimeout(stallCheckTimer);
-      stallCheckTimer = null;
+  const flushCurrentPhrase = (force: boolean) => {
+    if (!hasSpeechInPhrase || phraseSamples === 0) {
+      phraseChunks = [];
+      phraseSamples = 0;
+      trailingSilenceSamples = 0;
+      hasSpeechInPhrase = false;
+      return;
     }
+    if (!force && phraseSamples < MIN_UTTERANCE_SAMPLES) {
+      return;
+    }
+    const merged = new Float32Array(phraseSamples);
+    let offset = 0;
+    for (const c of phraseChunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+    phraseChunks = [];
+    phraseSamples = 0;
+    trailingSilenceSamples = 0;
+    hasSpeechInPhrase = false;
+
+    enqueueChunkUpload(merged, generation);
   };
 
-  const scheduleStallCheck = () => {
-    clearStallTimer();
-    stallCheckTimer = setTimeout(() => {
-      if (stopped || receivedAnyResult) return;
-      if (sawVoiceEnergy) {
-        callbacks.onError?.(
-          "Your microphone is picking up sound, but your browser's cloud speech server did not return Arabic text (common when Chrome sync is paused or blocked). Tap Switch to Offline Quran AI to run recognition locally right here."
-        );
-      } else {
-        callbacks.onStatusText?.(
-          "Mic is listening, but no voice detected yet. Check your microphone input or speak closer."
-        );
-      }
-    }, 6500);
-  };
+  const handlePcmBlock = (rawBlock: Float32Array) => {
+    if (stopped || rawBlock.length === 0) return;
 
-  const launchWebRecognizer = () => {
-    if (stopped) return;
-    const rec = new SpeechCtor();
-    rec.lang = "ar-SA";
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    let sumSq = 0;
+    for (let i = 0; i < rawBlock.length; i += 2) {
+      sumSq += rawBlock[i] * rawBlock[i];
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, rawBlock.length / 2));
+    callbacks.onAudioLevel?.(Math.min(1, rms * 8));
 
-    rec.onstart = () => {
-      if (!stopped) {
-        callbacks.onListeningChange?.(true);
-        callbacks.onStatusText?.("Mic active · recite aloud in Arabic");
-        scheduleStallCheck();
-      }
-    };
+    const pcm16k =
+      audioCtx.sampleRate === TARGET_SAMPLE_RATE
+        ? rawBlock
+        : resampleLinear16k(rawBlock, audioCtx.sampleRate);
 
-    rec.onaudiostart = () => {
-      if (!stopped) {
-        callbacks.onStatusText?.("Mic capturing audio · recite aloud");
-      }
-    };
-
-    rec.onspeechstart = () => {
-      if (!stopped) {
-        sawVoiceEnergy = true;
+    if (rms >= SPEECH_RMS_THRESHOLD) {
+      if (!hasSpeechInPhrase) {
         callbacks.onStatusText?.("Hearing your voice...");
       }
-    };
-
-    rec.onresult = (event) => {
-      if (stopped) return;
-      receivedAnyResult = true;
-      clearStallTimer();
-      let interim = "";
-      let newlyFinalized = "";
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const text = (res[0]?.transcript || "").trim();
-        if (!text) continue;
-        if (res.isFinal) {
-          newlyFinalized = newlyFinalized ? `${newlyFinalized} ${text}` : text;
-        } else {
-          interim = interim ? `${interim} ${text}` : text;
-        }
+      hasSpeechInPhrase = true;
+      trailingSilenceSamples = 0;
+      phraseChunks.push(pcm16k);
+      phraseSamples += pcm16k.length;
+      if (phraseSamples >= MAX_CHUNK_SAMPLES) {
+        flushCurrentPhrase(true);
       }
-
-      if (newlyFinalized) {
-        committedPrefix = committedPrefix
-          ? `${committedPrefix} ${newlyFinalized}`
-          : newlyFinalized;
-        latestSegment = "";
-        callbacks.onStatusText?.("Hearing Arabic recitation...");
-        callbacks.onTranscript(committedPrefix, true);
+    } else if (hasSpeechInPhrase) {
+      // Keep short natural breath/tail so final consonants and vowels aren't clipped
+      phraseChunks.push(pcm16k);
+      phraseSamples += pcm16k.length;
+      trailingSilenceSamples += pcm16k.length;
+      if (
+        trailingSilenceSamples >= SILENCE_FLUSH_SAMPLES ||
+        phraseSamples >= MAX_CHUNK_SAMPLES
+      ) {
+        flushCurrentPhrase(false);
       }
-
-      if (interim) {
-        latestSegment = interim;
-        const combined = committedPrefix ? `${committedPrefix} ${interim}` : interim;
-        callbacks.onStatusText?.("Hearing Arabic recitation...");
-        callbacks.onTranscript(combined, false);
-      }
-    };
-
-    rec.onerror = (ev) => {
-      if (stopped) return;
-      clearStallTimer();
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-        stopped = true;
-        if (restartTimer) clearTimeout(restartTimer);
-        stopMicMeter();
-        try {
-          rec.abort();
-        } catch {
-          // ignore
-        }
-        callbacks.onListeningChange?.(false);
-        callbacks.onError?.(
-          "Microphone access was blocked. Click the site settings icon beside the address bar, allow Microphone, and try again."
-        );
-      } else if (ev.error === "network") {
-        stopped = true;
-        if (restartTimer) clearTimeout(restartTimer);
-        stopMicMeter();
-        try {
-          rec.abort();
-        } catch {
-          // ignore
-        }
-        callbacks.onListeningChange?.(false);
-        const isEdgeOrNonChrome =
-          typeof navigator !== "undefined" &&
-          (/Edg\//.test(navigator.userAgent) || !/Chrome\//.test(navigator.userAgent));
-        callbacks.onError?.(
-          isEdgeOrNonChrome
-            ? "Your browser's built-in Arabic speech service could not connect (common in Microsoft Edge and Brave). Switch to Offline Quran AI below, which runs directly in this browser with word and vowel checking, or use the Noor Android app."
-            : "Chrome could not reach Google's online Arabic speech server (check internet or Chrome profile sign-in), or switch to Offline Quran AI below to run 100% locally."
-        );
-      } else if (ev.error === "audio-capture") {
-        stopped = true;
-        if (restartTimer) clearTimeout(restartTimer);
-        stopMicMeter();
-        callbacks.onListeningChange?.(false);
-        callbacks.onError?.(
-          "No working microphone was detected. Check that your PC microphone is plugged in and not held by another tab."
-        );
-      } else if (ev.error === "language-not-supported") {
-        stopped = true;
-        if (restartTimer) clearTimeout(restartTimer);
-        stopMicMeter();
-        callbacks.onListeningChange?.(false);
-        callbacks.onError?.(
-          "Arabic (ar-SA) is not supported by this browser's built-in speech service. Switch to Offline Quran AI below."
-        );
-      } else if (ev.error === "no-speech") {
-        callbacks.onStatusText?.("No speech heard yet · speak closer to the mic");
-      } else if (ev.error !== "aborted") {
-        callbacks.onError?.(`Speech recognition notice: ${ev.error}`);
-      }
-    };
-
-    rec.onend = () => {
-      if (stopped) return;
-      if (latestSegment) {
-        committedPrefix = committedPrefix
-          ? `${committedPrefix} ${latestSegment}`
-          : latestSegment;
-        latestSegment = "";
-        callbacks.onTranscript(committedPrefix, true);
-      }
-      if (restartTimer) clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => {
-        if (!stopped) launchWebRecognizer();
-      }, 400);
-    };
-
-    recognition = rec;
-    try {
-      rec.start();
-    } catch (err) {
-      stopped = true;
-      stopMicMeter();
-      callbacks.onListeningChange?.(false);
-      throw new Error(
-        err instanceof Error
-          ? `Could not start browser microphone: ${err.message}`
-          : "Could not start browser speech recognition."
-      );
     }
   };
 
-  // Start synchronously inside the user click gesture!
-  callbacks.onStatusText?.("Connecting microphone...");
-  launchWebRecognizer();
-  startMicMeter();
+  try {
+    if (audioCtx.audioWorklet) {
+      const workletUrl = new URL("./audio/pcm-worklet.js", window.location.href).href;
+      await audioCtx.audioWorklet.addModule(workletUrl);
+      workletNode = new AudioWorkletNode(audioCtx, "noor-pcm-capture");
+      workletNode.port.onmessage = (event: MessageEvent) => {
+        if (event.data?.type === "chunk" && event.data.buffer) {
+          handlePcmBlock(new Float32Array(event.data.buffer));
+        }
+      };
+      source.connect(workletNode);
+      muteGain = audioCtx.createGain();
+      muteGain.gain.value = 0;
+      workletNode.connect(muteGain);
+      muteGain.connect(audioCtx.destination);
+    } else {
+      throw new Error("AudioWorklet unsupported");
+    }
+  } catch {
+    scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    scriptNode.onaudioprocess = (ev) => {
+      handlePcmBlock(new Float32Array(ev.inputBuffer.getChannelData(0)));
+    };
+    source.connect(scriptNode);
+    muteGain = audioCtx.createGain();
+    muteGain.gain.value = 0;
+    scriptNode.connect(muteGain);
+    muteGain.connect(audioCtx.destination);
+  }
+
+  callbacks.onListeningChange?.(true);
+  callbacks.onStatusText?.("Mic active · recite aloud");
 
   return {
     resetAccumulated: () => {
+      generation++;
       committedPrefix = "";
       latestSegment = "";
+      phraseChunks = [];
+      phraseSamples = 0;
+      trailingSilenceSamples = 0;
+      hasSpeechInPhrase = false;
     },
     stop: async () => {
       if (stopped) return;
       stopped = true;
-      clearStallTimer();
-      stopMicMeter();
-      if (restartTimer) clearTimeout(restartTimer);
-      if (latestSegment) {
-        committedPrefix = committedPrefix
-          ? `${committedPrefix} ${latestSegment}`
-          : latestSegment;
-        latestSegment = "";
-        callbacks.onTranscript(committedPrefix, true);
-      }
       try {
-        recognition?.stop();
+        workletNode?.port.postMessage("flush");
       } catch {
         // ignore
       }
-      recognition = null;
+      // Flush any last spoken phrase right before closing audio graph
+      flushCurrentPhrase(true);
+      try {
+        source.disconnect();
+        workletNode?.disconnect();
+        scriptNode?.disconnect();
+        muteGain?.disconnect();
+      } catch {
+        // ignore
+      }
+      stream.getTracks().forEach((t) => t.stop());
+      try {
+        await audioCtx.close();
+      } catch {
+        // ignore
+      }
+      callbacks.onAudioLevel?.(0);
       callbacks.onListeningChange?.(false);
+      await uploadQueue;
     },
   };
 }

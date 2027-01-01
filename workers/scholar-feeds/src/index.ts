@@ -20,16 +20,36 @@ import {
 
 const MAX_FEED_BYTES = 512 * 1024;
 const MAX_ARCHIVE_META_BYTES = 1024 * 1024;
+const MAX_ASR_AUDIO_BYTES = 1536 * 1024; // 1.5 MB cap (~45s of 16 kHz mono WAV)
 const CACHE_TTL_SECONDS = 1800; // 30 minutes
 const UPSTREAM_TIMEOUT_MS = 3800;
 const ARCHIVE_SEARCH_TIMEOUT_MS = 2800;
 const ARCHIVE_META_TIMEOUT_MS = 2400;
 
+interface WorkerEnv {
+  AI?: {
+    run: (
+      model: string,
+      input: Record<string, unknown>
+    ) => Promise<{ text?: string; word_count?: number }>;
+  };
+}
+
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
 
 function jsonResponse(
   body: unknown,
@@ -264,16 +284,81 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
   return Math.min(max, Math.max(min, parsed));
 }
 
-const worker: ExportedHandler = {
-  async fetch(request, _env, ctx): Promise<Response> {
+const worker: ExportedHandler<WorkerEnv> = {
+  async fetch(request, env, ctx): Promise<Response> {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
+
+    const url = new URL(request.url);
+
+    // Real-time 0 MB Instant Hifdh Arabic ASR via Cloudflare Workers AI (Whisper Large v3 Turbo)
+    if (url.pathname === "/hifdh-asr") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Use POST with raw audio bytes" }, 405, {
+          Allow: "POST, OPTIONS",
+        });
+      }
+      if (!env?.AI) {
+        return jsonResponse({ error: "Workers AI binding is not configured" }, 503);
+      }
+
+      const contentLen = Number.parseInt(request.headers.get("Content-Length") || "0", 10);
+      if (Number.isFinite(contentLen) && contentLen > MAX_ASR_AUDIO_BYTES) {
+        return jsonResponse({ error: "Audio chunk exceeds 1.5 MB limit" }, 413);
+      }
+
+      const rawBuf = await request.arrayBuffer();
+      if (rawBuf.byteLength < 800) {
+        return jsonResponse({ text: "", skipped: "too_short" }, 200, {
+          "Cache-Control": "no-store",
+        });
+      }
+      if (rawBuf.byteLength > MAX_ASR_AUDIO_BYTES) {
+        return jsonResponse({ error: "Audio chunk exceeds 1.5 MB limit" }, 413);
+      }
+
+      const startedAt = Date.now();
+      try {
+        const base64Audio = uint8ToBase64(new Uint8Array(rawBuf));
+        const aiResult = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+          audio: base64Audio,
+          task: "transcribe",
+          language: "ar",
+          vad_filter: true,
+          // Generic domain hint ONLY (never pass expected Ayah words so mistakes are never masked)
+          initial_prompt: "القرآن الكريم",
+        });
+
+        const text = typeof aiResult?.text === "string" ? aiResult.text.trim() : "";
+        console.log(
+          JSON.stringify({
+            event: "hifdh_asr_transcribe",
+            bytes: rawBuf.byteLength,
+            chars: text.length,
+            latencyMs: Date.now() - startedAt,
+          })
+        );
+
+        return jsonResponse(
+          {
+            text,
+            latencyMs: Date.now() - startedAt,
+            model: "whisper-large-v3-turbo",
+          },
+          200,
+          { "Cache-Control": "no-store" }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Transcription error";
+        console.error("hifdh_asr_error:", msg);
+        return jsonResponse({ error: msg }, 502, { "Cache-Control": "no-store" });
+      }
+    }
+
     if (request.method !== "GET") {
       return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, OPTIONS" });
     }
-
-    const url = new URL(request.url);
 
     if (url.pathname === "/health") {
       return jsonResponse({

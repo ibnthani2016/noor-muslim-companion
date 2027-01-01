@@ -177,6 +177,9 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
   }, []);
 
   const stopActiveSession = useCallback(async () => {
+    const wasListening = Boolean(instantHandleRef.current || offlineHandleRef.current);
+    const wordsBeforeStop = Object.keys(evaluationsRef.current).length;
+
     const inst = instantHandleRef.current;
     instantHandleRef.current = null;
     if (inst) {
@@ -204,7 +207,14 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
 
     setIsListening(false);
     setAudioLevel(0);
-    setMicStatusText("");
+    const wordsAfterStop = Object.keys(evaluationsRef.current).length;
+    if (wasListening && wordsAfterStop === wordsBeforeStop && wordsAfterStop === 0) {
+      setMicStatusText(
+        "No Arabic words heard. Check that your mic is unmuted and watch the green bar move as you speak."
+      );
+    } else {
+      setMicStatusText("");
+    }
   }, [allSurahWords]);
 
   // Clean up mic on unmount or Surah switch
@@ -681,7 +691,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
             </span>
           </div>
           <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-            Starts right away with zero download using your device speech service. Checks skipped and wrong words.
+            Starts right away with zero download across Chrome, Edge, Safari, and Android. Checks skipped and wrong words.
           </p>
         </button>
 
@@ -1013,7 +1023,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
             )}
           </div>
 
-          {(isListening || liveHeardPreview || micStatusText) && (
+          {(isListening || liveHeardPreview || micStatusText) ? (
             <div className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[60%]">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -1046,6 +1056,10 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
                 </p>
               )}
             </div>
+          ) : (
+            <span className="text-[11px] text-slate-400">
+              Tap <strong className="text-emerald-300">Start Reciting</strong> to turn on your mic
+            </span>
           )}
         </div>
       </div>
@@ -1069,8 +1083,9 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
 
                 if (!isRevealed) {
                   if (isCursor) {
-                    slotClass +=
-                      "bg-emerald-500/15 border-b-2 border-emerald-400 ring-1 ring-emerald-500/40 animate-pulse";
+                    slotClass += isListening
+                      ? "bg-emerald-500/20 border-b-2 border-emerald-400 ring-1 ring-emerald-400/50 animate-pulse"
+                      : "bg-emerald-500/10 border-b-2 border-emerald-500/50";
                   } else {
                     slotClass += "bg-slate-800/45 border-b-2 border-slate-700/70";
                   }
