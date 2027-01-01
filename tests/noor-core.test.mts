@@ -2431,6 +2431,34 @@ describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", (
     assert.equal(repeated.didRepeatRestart, true);
     assert.equal(repeated.cursorIndex, 4);
     assert.equal(repeated.mistakes.length, 0);
+
+    // 5. Natural opening Isti'adhah before Al-Fatihah must be ignored without false mistakes
+    const withIstiadhah = alignInstantWords({
+      targets: words,
+      startGlobalIndex: 0,
+      spokenTranscript: "اعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم",
+      isFinalSegment: true,
+    });
+    assert.equal(withIstiadhah.cursorIndex, 4);
+    assert.equal(withIstiadhah.mistakes.length, 0);
+
+    // 6. Opening Bismillah before Surah Al-Ikhlas (Surah 112) must be skipped cleanly
+    const ikhlasAyahs = quranCorpus["112"].map(([textArabic, textEnglish, page], idx) => ({
+      number: idx + 1,
+      numberInSurah: idx + 1,
+      textArabic,
+      textEnglish,
+      page,
+    }));
+    const ikhlasWords = buildSurahHifdhWords(112, ikhlasAyahs);
+    const ikhlasRecite = alignInstantWords({
+      targets: ikhlasWords,
+      startGlobalIndex: 0,
+      spokenTranscript: "بسم الله الرحمن الرحيم قل هو الله احد",
+      isFinalSegment: true,
+    });
+    assert.equal(ikhlasRecite.cursorIndex, 4);
+    assert.equal(ikhlasRecite.mistakes.length, 0);
   });
 
   it("normalizes real Muaalem FastConformer phoneme streams cleanly", () => {

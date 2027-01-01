@@ -43,6 +43,8 @@ interface BrowserSpeechRecognitionInstance {
   onerror: ((ev: BrowserSpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
   onstart: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  onspeechstart?: (() => void) | null;
   start: () => void;
   stop: () => void;
   abort: () => void;
@@ -121,19 +123,20 @@ export function triggerHifdhMistakeHaptic(enabled: boolean): void {
 export async function startInstantSpeechSession(callbacks: {
   onTranscript: (fullSessionTranscript: string, isFinalSegment: boolean) => void;
   onListeningChange?: (listening: boolean) => void;
+  onAudioLevel?: (level01: number) => void;
+  onStatusText?: (status: string) => void;
   onError?: (message: string) => void;
 }): Promise<InstantSpeechSessionHandle> {
-  const support = await detectInstantSpeechSupport();
-  if (!support.supported) {
-    throw new Error(support.reason || "Instant Speech Mode is not supported on this device.");
-  }
-
   let stopped = false;
   let committedPrefix = "";
   let latestSegment = "";
 
   // --------------------------- Path A: Capacitor Native Android / iOS
-  if (support.backend === "capacitor-native") {
+  if (Capacitor.isNativePlatform()) {
+    const support = await detectInstantSpeechSupport();
+    if (!support.supported) {
+      throw new Error(support.reason || "Instant Speech Mode is not supported on this device.");
+    }
     const perms = await CapacitorSpeechRecognition.checkPermissions();
     if (perms.speechRecognition !== "granted") {
       const requested = await CapacitorSpeechRecognition.requestPermissions();
@@ -157,6 +160,7 @@ export async function startInstantSpeechSession(callbacks: {
         const combined = committedPrefix
           ? `${committedPrefix} ${latestSegment}`
           : latestSegment;
+        callbacks.onStatusText?.("Hearing Arabic recitation...");
         callbacks.onTranscript(combined, false);
       }
     );
@@ -166,6 +170,7 @@ export async function startInstantSpeechSession(callbacks: {
       isRestarting = true;
       try {
         callbacks.onListeningChange?.(true);
+        callbacks.onStatusText?.("Mic active · recite aloud");
         await CapacitorSpeechRecognition.start({
           language: "ar-SA",
           maxResults: 3,
@@ -250,15 +255,106 @@ export async function startInstantSpeechSession(callbacks: {
     };
   }
 
-  // --------------------------- Path B: Web Speech API (Desktop/Mobile Chrome, Edge, Safari)
+  // --------------------------- Path B: Web Speech API (Synchronous user-gesture start!)
+  if (typeof window === "undefined") {
+    throw new Error("Instant Speech Mode is only available in a browser or mobile app.");
+  }
   const win = window as WindowWithSpeechRecognition;
   const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
   if (!SpeechCtor) {
-    throw new Error("Web Speech API is unavailable in this browser.");
+    throw new Error(
+      "This browser does not support Web Speech API. Switch to Offline Quran AI Mode, which runs locally inside this browser."
+    );
   }
 
   let recognition: BrowserSpeechRecognitionInstance | null = null;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let stallCheckTimer: ReturnType<typeof setTimeout> | null = null;
+  let receivedAnyResult = false;
+  let sawVoiceEnergy = false;
+
+  // Optional parallel live microphone volume meter so the user immediately sees
+  // whether their PC/phone microphone is unmuted and capturing their voice.
+  let meterStream: MediaStream | null = null;
+  let meterAudioCtx: AudioContext | null = null;
+  let meterRafId: number | null = null;
+
+  const stopMicMeter = () => {
+    if (meterRafId !== null) {
+      cancelAnimationFrame(meterRafId);
+      meterRafId = null;
+    }
+    if (meterStream) {
+      meterStream.getTracks().forEach((t) => t.stop());
+      meterStream = null;
+    }
+    if (meterAudioCtx) {
+      void meterAudioCtx.close().catch(() => {});
+      meterAudioCtx = null;
+    }
+    callbacks.onAudioLevel?.(0);
+  };
+
+  const startMicMeter = () => {
+    if (!callbacks.onAudioLevel || !navigator.mediaDevices?.getUserMedia) return;
+    navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        meterStream = stream;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        meterAudioCtx = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        const tick = () => {
+          if (stopped) return;
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i += 2) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / (buf.length / 2));
+          const lvl = Math.min(1, rms * 7);
+          if (lvl > 0.08) sawVoiceEnergy = true;
+          callbacks.onAudioLevel?.(lvl);
+          meterRafId = requestAnimationFrame(tick);
+        };
+        meterRafId = requestAnimationFrame(tick);
+      })
+      .catch(() => {
+        // Ignore meter permission failures; SpeechRecognition handles its own mic prompt
+      });
+  };
+
+  const clearStallTimer = () => {
+    if (stallCheckTimer) {
+      clearTimeout(stallCheckTimer);
+      stallCheckTimer = null;
+    }
+  };
+
+  const scheduleStallCheck = () => {
+    clearStallTimer();
+    stallCheckTimer = setTimeout(() => {
+      if (stopped || receivedAnyResult) return;
+      if (sawVoiceEnergy) {
+        callbacks.onError?.(
+          "Your microphone is picking up sound, but your browser's cloud speech server did not return Arabic text (common when Chrome sync is paused or blocked). Tap Switch to Offline Quran AI to run recognition locally right here."
+        );
+      } else {
+        callbacks.onStatusText?.(
+          "Mic is listening, but no voice detected yet. Check your microphone input or speak closer."
+        );
+      }
+    }, 6500);
+  };
 
   const launchWebRecognizer = () => {
     if (stopped) return;
@@ -269,11 +365,30 @@ export async function startInstantSpeechSession(callbacks: {
     rec.maxAlternatives = 3;
 
     rec.onstart = () => {
-      if (!stopped) callbacks.onListeningChange?.(true);
+      if (!stopped) {
+        callbacks.onListeningChange?.(true);
+        callbacks.onStatusText?.("Mic active · recite aloud in Arabic");
+        scheduleStallCheck();
+      }
+    };
+
+    rec.onaudiostart = () => {
+      if (!stopped) {
+        callbacks.onStatusText?.("Mic capturing audio · recite aloud");
+      }
+    };
+
+    rec.onspeechstart = () => {
+      if (!stopped) {
+        sawVoiceEnergy = true;
+        callbacks.onStatusText?.("Hearing your voice...");
+      }
     };
 
     rec.onresult = (event) => {
       if (stopped) return;
+      receivedAnyResult = true;
+      clearStallTimer();
       let interim = "";
       let newlyFinalized = "";
 
@@ -293,21 +408,25 @@ export async function startInstantSpeechSession(callbacks: {
           ? `${committedPrefix} ${newlyFinalized}`
           : newlyFinalized;
         latestSegment = "";
+        callbacks.onStatusText?.("Hearing Arabic recitation...");
         callbacks.onTranscript(committedPrefix, true);
       }
 
       if (interim) {
         latestSegment = interim;
         const combined = committedPrefix ? `${committedPrefix} ${interim}` : interim;
+        callbacks.onStatusText?.("Hearing Arabic recitation...");
         callbacks.onTranscript(combined, false);
       }
     };
 
     rec.onerror = (ev) => {
       if (stopped) return;
+      clearStallTimer();
       if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
         stopped = true;
         if (restartTimer) clearTimeout(restartTimer);
+        stopMicMeter();
         try {
           rec.abort();
         } catch {
@@ -315,11 +434,12 @@ export async function startInstantSpeechSession(callbacks: {
         }
         callbacks.onListeningChange?.(false);
         callbacks.onError?.(
-          "Microphone access was blocked. Allow microphone permission in your browser settings and try again."
+          "Microphone access was blocked. Click the site settings icon beside the address bar, allow Microphone, and try again."
         );
       } else if (ev.error === "network") {
         stopped = true;
         if (restartTimer) clearTimeout(restartTimer);
+        stopMicMeter();
         try {
           rec.abort();
         } catch {
@@ -331,24 +451,28 @@ export async function startInstantSpeechSession(callbacks: {
           (/Edg\//.test(navigator.userAgent) || !/Chrome\//.test(navigator.userAgent));
         callbacks.onError?.(
           isEdgeOrNonChrome
-            ? "Your browser's built-in Arabic speech service could not connect (common in Microsoft Edge and Brave). Switch to Offline Quran AI below, which runs directly in this browser with word and vowel checking, or use Google Chrome / the Noor Android app."
-            : "Could not reach the browser's online Arabic speech server. Check your internet connection, or switch to Offline Quran AI below to recite 100% offline."
+            ? "Your browser's built-in Arabic speech service could not connect (common in Microsoft Edge and Brave). Switch to Offline Quran AI below, which runs directly in this browser with word and vowel checking, or use the Noor Android app."
+            : "Chrome could not reach Google's online Arabic speech server (check internet or Chrome profile sign-in), or switch to Offline Quran AI below to run 100% locally."
         );
       } else if (ev.error === "audio-capture") {
         stopped = true;
         if (restartTimer) clearTimeout(restartTimer);
+        stopMicMeter();
         callbacks.onListeningChange?.(false);
         callbacks.onError?.(
-          "No working microphone was detected. Check your device microphone input and try again."
+          "No working microphone was detected. Check that your PC microphone is plugged in and not held by another tab."
         );
       } else if (ev.error === "language-not-supported") {
         stopped = true;
         if (restartTimer) clearTimeout(restartTimer);
+        stopMicMeter();
         callbacks.onListeningChange?.(false);
         callbacks.onError?.(
           "Arabic (ar-SA) is not supported by this browser's built-in speech service. Switch to Offline Quran AI below."
         );
-      } else if (ev.error !== "no-speech" && ev.error !== "aborted") {
+      } else if (ev.error === "no-speech") {
+        callbacks.onStatusText?.("No speech heard yet · speak closer to the mic");
+      } else if (ev.error !== "aborted") {
         callbacks.onError?.(`Speech recognition notice: ${ev.error}`);
       }
     };
@@ -371,12 +495,22 @@ export async function startInstantSpeechSession(callbacks: {
     recognition = rec;
     try {
       rec.start();
-    } catch {
-      // ignore double-start race
+    } catch (err) {
+      stopped = true;
+      stopMicMeter();
+      callbacks.onListeningChange?.(false);
+      throw new Error(
+        err instanceof Error
+          ? `Could not start browser microphone: ${err.message}`
+          : "Could not start browser speech recognition."
+      );
     }
   };
 
+  // Start synchronously inside the user click gesture!
+  callbacks.onStatusText?.("Connecting microphone...");
   launchWebRecognizer();
+  startMicMeter();
 
   return {
     resetAccumulated: () => {
@@ -386,6 +520,8 @@ export async function startInstantSpeechSession(callbacks: {
     stop: async () => {
       if (stopped) return;
       stopped = true;
+      clearStallTimer();
+      stopMicMeter();
       if (restartTimer) clearTimeout(restartTimer);
       if (latestSegment) {
         committedPrefix = committedPrefix

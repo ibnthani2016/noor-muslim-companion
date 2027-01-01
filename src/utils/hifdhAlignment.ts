@@ -567,12 +567,76 @@ export function doesSimpleWordMatch(spokenRaw: string, target: HifdhWordTarget):
   return false;
 }
 
+const ISTIADHAH_SIMPLE = ["اعوذ", "بالله", "من", "الشيطان", "الرجيم"];
+const BISMILLAH_SIMPLE = ["بسم", "الله", "الرحمن", "الرحيم"];
+
+/**
+ * Strip natural opening Isti'adhah ("أعوذ بالله من الشيطان الرجيم") and, when reciting
+ * from Ayah 1 of Surahs 2-114 where Bismillah is not Ayah 1, opening Bismillah so
+ * natural Muslim recitation openings never cause false mistakes on word 1.
+ */
+export function stripLeadingRecitationOpenings(
+  rawWords: string[],
+  firstTarget: HifdhWordTarget | undefined
+): string[] {
+  if (!firstTarget || rawWords.length === 0) return rawWords;
+  let idx = 0;
+
+  // 1. Strip Isti'adhah prefix if the learner began with أعوذ بالله من الشيطان الرجيم
+  const firstNorm = normalizeSimpleArabicWord(rawWords[0], false);
+  if (firstNorm === "اعوذ" && firstTarget.simpleKey !== "اعوذ") {
+    let matched = 0;
+    while (
+      idx < rawWords.length &&
+      matched < ISTIADHAH_SIMPLE.length &&
+      levenshteinDistance(
+        normalizeSimpleArabicWord(rawWords[idx], false),
+        ISTIADHAH_SIMPLE[matched]
+      ) <= 1
+    ) {
+      idx++;
+      matched++;
+    }
+  }
+
+  // 2. Strip opening Bismillah when the target Ayah itself does NOT start with بسم
+  if (
+    idx < rawWords.length &&
+    firstTarget.ayahNumber === 1 &&
+    firstTarget.wordIndex === 0 &&
+    firstTarget.simpleKey !== "بسم"
+  ) {
+    const nextNorm = normalizeSimpleArabicWord(rawWords[idx], false);
+    if (nextNorm === "بسم") {
+      let matched = 0;
+      let scan = idx;
+      while (
+        scan < rawWords.length &&
+        matched < BISMILLAH_SIMPLE.length &&
+        levenshteinDistance(
+          normalizeSimpleArabicWord(rawWords[scan], false),
+          BISMILLAH_SIMPLE[matched]
+        ) <= 1
+      ) {
+        scan++;
+        matched++;
+      }
+      if (matched >= 2) {
+        idx = scan;
+      }
+    }
+  }
+
+  return idx > 0 ? rawWords.slice(idx) : rawWords;
+}
+
 /**
  * MODE 1 ALIGNER (Instant 0 MB Speech Mode):
  * Aligns a sequence of live spoken Arabic words from Android/iOS/Web SpeechRecognition
  * against the target Hifdh words starting at `startGlobalIndex`.
  *
  * Supports:
+ * - Automatic skipping of opening Isti'adhah & Surah 2-114 opening Bismillah
  * - Immediate word-by-word reveal on match
  * - Lookahead skip detection (up to 3 words ahead)
  * - Wrong-word detection (only once confirmed by a subsequent token or final flush)
@@ -600,11 +664,13 @@ export function alignInstantWords(params: {
     };
   }
 
-  const rawWords = spokenTranscript
+  const parsedWords = spokenTranscript
     .trim()
     .split(/\s+/)
     .map((w) => w.trim())
     .filter((w) => normalizeSimpleArabicWord(w, false).length > 0);
+
+  const rawWords = stripLeadingRecitationOpenings(parsedWords, targets[startGlobalIndex]);
 
   let cursor = startGlobalIndex;
   let didRepeatRestart = false;

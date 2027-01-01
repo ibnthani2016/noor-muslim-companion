@@ -132,6 +132,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [liveHeardPreview, setLiveHeardPreview] = useState("");
+  const [micStatusText, setMicStatusText] = useState("");
   const [statusError, setStatusError] = useState<string | null>(null);
   const [selectedWordGlobalIdx, setSelectedWordGlobalIdx] = useState<number | null>(null);
   const [showMistakeDrawer, setShowMistakeDrawer] = useState(false);
@@ -203,6 +204,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
 
     setIsListening(false);
     setAudioLevel(0);
+    setMicStatusText("");
   }, [allSurahWords]);
 
   // Clean up mic on unmount or Surah switch
@@ -370,6 +372,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
       }
 
       sessionStartIdxRef.current = cursorIndexRef.current;
+      setMicStatusText("Starting Offline Quran AI microphone...");
 
       try {
         const handle = await startOfflineQuranAiSession({
@@ -396,7 +399,9 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
         });
         offlineHandleRef.current = handle;
         setIsListening(true);
+        setMicStatusText("Offline Quran AI active · recite aloud");
       } catch (err) {
+        setMicStatusText("");
         setStatusError(
           err instanceof Error
             ? err.message
@@ -408,16 +413,21 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
 
     // Engine Mode: Instant 0 MB Speech Recognition
     sessionStartIdxRef.current = cursorIndexRef.current;
+    setMicStatusText("Connecting microphone...");
     try {
       const handle = await startInstantSpeechSession({
         onListeningChange: (active) => {
           setIsListening(active);
-          if (!active) setAudioLevel(0);
+          if (!active) {
+            setAudioLevel(0);
+            setMicStatusText("");
+          }
         },
+        onAudioLevel: (lvl) => setAudioLevel(lvl),
+        onStatusText: (txt) => setMicStatusText(txt),
         onError: (msg) => setStatusError(msg),
         onTranscript: (fullTranscript, isFinalSegment) => {
           setLiveHeardPreview(fullTranscript.slice(-60));
-          setAudioLevel(isFinalSegment ? 0.15 : 0.65);
 
           const res = alignInstantWords({
             targets: allSurahWords,
@@ -437,6 +447,7 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
       instantHandleRef.current = handle;
       setIsListening(true);
     } catch (err) {
+      setMicStatusText("");
       setStatusError(
         err instanceof Error ? err.message : "Could not start Instant Speech Mode."
       );
@@ -837,43 +848,45 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
         </div>
       )}
 
-      {/* Error Banner with 1-Tap Recovery to Offline Quran AI */}
-      {statusError && (
-        <div className="rounded-xl bg-rose-950/50 border border-rose-500/50 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-rose-100">
-          <div className="flex items-start gap-2 flex-1 min-w-[220px]">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-            <span className="leading-relaxed">{statusError}</span>
+      {/* Sticky Primary Action Controls, Live Status & Error Dock (stays visible while scrolling verses) */}
+      <div className="sticky top-0 z-20 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-700/80 p-3 shadow-xl space-y-2.5">
+        {statusError && (
+          <div className="rounded-xl bg-rose-950/60 border border-rose-500/50 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-100">
+            <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <span className="leading-relaxed">{statusError}</span>
+            </div>
+            {engineMode === "instant" && (
+              <button
+                type="button"
+                onClick={() => void handleSwitchEngine("offline_ai")}
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 flex items-center gap-1.5 transition"
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                <span>Switch to Offline Quran AI</span>
+              </button>
+            )}
           </div>
-          {engineMode === "instant" && (
-            <button
-              type="button"
-              onClick={() => void handleSwitchEngine("offline_ai")}
-              className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 flex items-center gap-1.5 transition"
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>Switch to Offline Quran AI</span>
-            </button>
-          )}
-        </div>
-      )}
+        )}
 
-      {/* Primary Action Controls & Start Ayah Dock (Kept above the Mushaf so controls & verses stay visible together) */}
-      <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {!isListening ? (
               <button
                 type="button"
-                disabled={
-                  isDownloadingModel ||
-                  (engineMode === "offline_ai" && !qmlAcknowledged)
-                }
+                disabled={isDownloadingModel}
                 onClick={() => void handleStartListening()}
                 className="min-h-11 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-950/60 active:scale-95 transition"
               >
-                <Mic className="w-4 h-4" />
+                {isDownloadingModel ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
                 <span>
-                  {engineMode === "offline_ai" && !offlineStatus.isDownloaded
+                  {isDownloadingModel
+                    ? "Preparing Offline AI..."
+                    : engineMode === "offline_ai" && !offlineStatus.isDownloaded
                     ? "Download & Start Reciting"
                     : "Start Reciting"}
                 </span>
@@ -1000,27 +1013,38 @@ export const QuranHifdhRecitePanel: React.FC<QuranHifdhRecitePanelProps> = ({
             )}
           </div>
 
-          {(isListening || liveHeardPreview) && (
-            <div className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[55%]">
+          {(isListening || liveHeardPreview || micStatusText) && (
+            <div className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[60%]">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   isListening ? "bg-emerald-400 animate-pulse" : "bg-slate-600"
                 }`}
               />
               {isListening && (
-                <div className="w-10 h-1.5 rounded-full bg-slate-800 overflow-hidden shrink-0">
+                <div
+                  className="w-14 h-2 rounded-full bg-slate-800 overflow-hidden shrink-0 border border-slate-700"
+                  title="Live microphone input level"
+                >
                   <div
-                    className="h-full bg-emerald-400 transition-all duration-100"
-                    style={{ width: `${Math.max(12, Math.round(audioLevel * 100))}%` }}
+                    className={`h-full transition-all duration-75 ${
+                      audioLevel > 0.08 ? "bg-emerald-400" : "bg-slate-600"
+                    }`}
+                    style={{ width: `${Math.max(8, Math.round(audioLevel * 100))}%` }}
                   />
                 </div>
               )}
-              <p
-                dir="rtl"
-                className="font-arabic text-sm text-emerald-200/90 truncate"
-              >
-                {liveHeardPreview || (isListening ? "Listening..." : "")}
-              </p>
+              {liveHeardPreview ? (
+                <p
+                  dir="rtl"
+                  className="font-arabic text-sm text-emerald-200/95 truncate"
+                >
+                  {liveHeardPreview}
+                </p>
+              ) : (
+                <p className="text-[11px] text-emerald-300/90 truncate font-medium">
+                  {micStatusText || (isListening ? "Mic active · recite aloud..." : "")}
+                </p>
+              )}
             </div>
           )}
         </div>
