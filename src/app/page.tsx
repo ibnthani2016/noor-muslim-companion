@@ -40,6 +40,7 @@ import {
 } from "@/i18n/translations";
 import { getAndroidSystemFontScale } from "@/utils/backgroundAudio";
 import { computeEffectiveSystemScale } from "@/utils/systemFontScale";
+import { APP_WALKTHROUGH_DONE_KEY } from "@/data/walkthroughSteps";
 
 const TabLoadingSkeleton = () => (
   <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
@@ -92,6 +93,10 @@ const AppGuideSheet = dynamic(
   () => import("@/components/AppGuideSheet").then((m) => m.AppGuideSheet),
   { ssr: false }
 );
+const AppWalkthroughTour = dynamic(
+  () => import("@/components/AppWalkthroughTour").then((m) => m.AppWalkthroughTour),
+  { ssr: false }
+);
 
 const THEME_CYCLE: AppTheme[] = [
   "emerald-dark",
@@ -136,6 +141,7 @@ export default function Home() {
   const [hasLoadedMediaModule, setHasLoadedMediaModule] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
   const [showSetupPrompt, setShowSetupPrompt] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
@@ -653,7 +659,7 @@ export default function Home() {
       {/* Offline Indicator & Mobile Home-Screen Install Helper */}
       <PwaManager
         hasMiniPlayer={showMiniPlayer}
-        suppressInstallPill={showSetupPrompt || isOnboardingOpen}
+        suppressInstallPill={showSetupPrompt || isOnboardingOpen || isWalkthroughOpen}
       />
 
       {/* Main Container */}
@@ -768,6 +774,15 @@ export default function Home() {
               <button
                 onClick={() => {
                   setShowSetupPrompt(false);
+                  setIsWalkthroughOpen(true);
+                }}
+                className="min-h-9 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-xs font-bold text-emerald-300 transition"
+              >
+                Tour
+              </button>
+              <button
+                onClick={() => {
+                  setShowSetupPrompt(false);
                   if (typeof window !== "undefined") {
                     localStorage.setItem("noor_onboarding_v1_done", "true");
                   }
@@ -785,7 +800,16 @@ export default function Home() {
       {isOnboardingOpen && (
         <OnboardingSheet
           isOpen={isOnboardingOpen}
-          onClose={() => setIsOnboardingOpen(false)}
+          onClose={() => {
+            setIsOnboardingOpen(false);
+            try {
+              if (localStorage.getItem(APP_WALKTHROUGH_DONE_KEY) !== "true") {
+                setIsWalkthroughOpen(true);
+              }
+            } catch {
+              // ignore storage read errors
+            }
+          }}
           location={location}
           onSelectCity={handleSelectCity}
           onRefreshLocation={refreshLocation}
@@ -797,6 +821,17 @@ export default function Home() {
         />
       )}
 
+      {/* Interactive 6-Step Guided Spotlight Walkthrough */}
+      {isWalkthroughOpen && (
+        <AppWalkthroughTour
+          isOpen={isWalkthroughOpen}
+          onClose={() => setIsWalkthroughOpen(false)}
+          onNavigateTab={handleChangeTab}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenGuide={() => setIsGuideOpen(true)}
+        />
+      )}
+
       {/* App Guide Bottom Sheet / Modal */}
       {isGuideOpen && (
         <AppGuideSheet
@@ -805,6 +840,7 @@ export default function Home() {
           activeTab={activeTab}
           onNavigateTab={handleChangeTab}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          onStartWalkthrough={() => setIsWalkthroughOpen(true)}
         />
       )}
 
@@ -813,6 +849,7 @@ export default function Home() {
         <SettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
+          onStartWalkthrough={() => setIsWalkthroughOpen(true)}
           method={method}
           onChangeMethod={setMethod}
           madhab={madhab}

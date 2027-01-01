@@ -139,6 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* App Guide / Help button */}
           {onOpenGuide && (
             <button
+              data-tour-id="tour-guide"
               onClick={onOpenGuide}
               aria-label="Open App Guide"
               className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"
@@ -150,6 +151,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Settings button */}
           <button
+            data-tour-id="tour-settings"
             onClick={onOpenSettings}
             aria-label="Open Settings"
             className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/50 active:scale-95 transition flex items-center justify-center"

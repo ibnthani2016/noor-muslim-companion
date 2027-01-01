@@ -4,7 +4,7 @@
  * Leaves `noor-quran-audio-v1` and `noor-athan-audio-v3` untouched so user-downloaded audio persists across app updates.
  */
 
-const SHELL_CACHE = "noor-app-shell-v44";
+const SHELL_CACHE = "noor-app-shell-v45";
 const ATHAN_CACHE = "noor-athan-audio-v3";
 const PROTECTED_CACHES = new Set([
   SHELL_CACHE,

@@ -93,6 +93,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             return (
               <button
                 key={item.id}
+                data-tour-id={`tour-nav-${item.id}`}
                 onClick={() => {
                   setIsMoreSheetOpen(false);
                   onChangeTab(item.id);
@@ -115,6 +116,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
           {/* 5th Mobile Anchor: More Button */}
           <button
+            data-tour-id="tour-nav-more"
             onClick={() => setIsMoreSheetOpen(!isMoreSheetOpen)}
             aria-expanded={isMoreSheetOpen}
             className={`flex flex-col items-center justify-center py-1 min-h-[48px] transition-all active:scale-95 duration-150 ${
@@ -220,6 +222,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             return (
               <button
                 key={item.id}
+                data-tour-id={`tour-nav-${item.id}`}
                 onClick={() => onChangeTab(item.id)}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all duration-200 active:scale-95 ${
                   isActive

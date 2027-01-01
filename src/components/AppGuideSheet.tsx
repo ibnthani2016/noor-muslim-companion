@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Info,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { APP_GUIDE_SECTIONS, filterGuideSections } from "@/data/appGuideData";
 import type { NavTab } from "@/components/BottomNav";
@@ -20,6 +21,7 @@ interface AppGuideSheetProps {
   activeTab: NavTab;
   onNavigateTab: (tab: NavTab) => void;
   onOpenSettings: () => void;
+  onStartWalkthrough?: () => void;
 }
 
 export const AppGuideSheet: React.FC<AppGuideSheetProps> = ({
@@ -28,6 +30,7 @@ export const AppGuideSheet: React.FC<AppGuideSheetProps> = ({
   activeTab,
   onNavigateTab,
   onOpenSettings,
+  onStartWalkthrough,
 }) => {
   const [query, setQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({
@@ -133,6 +136,30 @@ export const AppGuideSheet: React.FC<AppGuideSheetProps> = ({
 
         {/* Search & Quick Controls */}
         <div className="px-4 sm:px-6 py-3 border-b border-slate-800/80 bg-slate-900/95 space-y-2.5 shrink-0">
+          {onStartWalkthrough && (
+            <div className="rounded-2xl bg-emerald-950/50 border border-emerald-500/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Interactive 30-Second App Walkthrough</span>
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  Step through Prayer Times, Offline Quran &amp; Hifdh, Adhkar voices, Qibla, and Settings on screen.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onStartWalkthrough();
+                }}
+                className="min-h-9 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+              >
+                Start Walkthrough
+              </button>
+            </div>
+          )}
+
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
             <input

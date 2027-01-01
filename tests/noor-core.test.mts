@@ -17,6 +17,11 @@ import {
   uthmaniWordToPhonemeKey,
 } from "@/utils/hifdhAlignment";
 import {
+  computeSpotlightCardPosition,
+  HIFDH_MINI_GUIDE_STEPS,
+  WALKTHROUGH_STEPS,
+} from "@/data/walkthroughSteps";
+import {
   Coordinates,
   CalculationMethod,
   PrayerTimes,
@@ -2522,5 +2527,65 @@ describe("Hifdh Recite & Reveal — Uthmani Alignment & Vowel-Ending Checker", (
     const noticesMd = fs.readFileSync(path.join(process.cwd(), "THIRD_PARTY_NOTICES.md"), "utf8");
     assert.ok(noticesMd.includes("obadx/muaalem-fastconformer-base-v1"));
     assert.ok(noticesMd.includes("بالمشافهة"));
+  });
+});
+
+describe("Guided Spotlight App Walkthrough & Hifdh Mini-Guide ([DEC-067])", () => {
+  it("defines 6 unique walkthrough steps and 3 Hifdh mini-guide steps with wired DOM tour anchors", () => {
+    assert.equal(WALKTHROUGH_STEPS.length, 6);
+    const ids = new Set(WALKTHROUGH_STEPS.map((s) => s.id));
+    assert.equal(ids.size, 6);
+    assert.equal(HIFDH_MINI_GUIDE_STEPS.length, 3);
+
+    const bottomNavSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "BottomNav.tsx"),
+      "utf8"
+    );
+    const navbarSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "Navbar.tsx"),
+      "utf8"
+    );
+    assert.ok(bottomNavSrc.includes('data-tour-id={`tour-nav-${item.id}`}'));
+    assert.ok(bottomNavSrc.includes('data-tour-id="tour-nav-more"'));
+    assert.ok(navbarSrc.includes('data-tour-id="tour-settings"'));
+    assert.ok(navbarSrc.includes('data-tour-id="tour-guide"'));
+  });
+
+  it("places spotlight cards above bottom-nav mobile buttons, below top-bar buttons, and centered when missing", () => {
+    // 1. Mobile 360x740 bottom nav target -> must place ABOVE and stay inside margins
+    const mobileBottom = computeSpotlightCardPosition({
+      targetRect: { top: 684, left: 290, width: 64, height: 50 },
+      viewportWidth: 360,
+      viewportHeight: 740,
+      cardWidth: 336,
+      cardHeight: 280,
+    });
+    assert.equal(mobileBottom.placement, "above");
+    assert.ok(mobileBottom.left >= 12 && mobileBottom.left + 336 <= 348);
+    assert.ok(mobileBottom.top >= 12 && mobileBottom.top + 280 < 684);
+
+    // 2. Desktop top-bar settings button -> must place BELOW
+    const desktopTop = computeSpotlightCardPosition({
+      targetRect: { top: 10, left: 1320, width: 40, height: 40 },
+      viewportWidth: 1400,
+      viewportHeight: 900,
+      cardWidth: 390,
+      cardHeight: 280,
+    });
+    assert.equal(desktopTop.placement, "below");
+    assert.ok(desktopTop.top >= 60);
+    assert.ok(desktopTop.left + 390 <= 1388);
+
+    // 3. No visible target -> centered fallback
+    const centered = computeSpotlightCardPosition({
+      targetRect: null,
+      viewportWidth: 400,
+      viewportHeight: 800,
+      cardWidth: 320,
+      cardHeight: 260,
+    });
+    assert.equal(centered.placement, "center");
+    assert.equal(centered.left, 40);
+    assert.equal(centered.top, 270);
   });
 });

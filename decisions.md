@@ -1338,3 +1338,17 @@ The user chose Option 3 so Direct Quran Audio Radio lets users choose from all a
 - **Consequences & Trade-offs:**
   - **Positive:** Base APK stays lean (~20 MB), users can test live word-by-word Hifdh immediately with 0 MB download OR download the 100% private offline Quran AI engine for word + vowel-ending checking inside mosques with no signal, zero server bills, and 1-tap mistake-to-Ayah-loop integration.
   - **Negative / Risks:** Instant 0 MB Mode uses general device Arabic ASR and only validates words (not vowel endings), and may pause briefly during long silent gaps on Android; Offline Quran AI requires ~126 MB one-time download and runs single-threaded WASM on standard origins (taking ~0.3-0.7s per 535ms speech window depending on phone CPU speed).
+
+---
+
+### [DEC-067] Guided Spotlight App Walkthrough & 3-Step Hifdh Recite Mini-Guide (2027-01-01)
+- **Status:** Accepted
+- **Tags:** #onboarding #walkthrough #ux #hifdh #accessibility
+- **Context:** As Noor expanded across 9 navigation tabs plus live Hifdh Recite & Reveal, 11 Muezzin voices with per-prayer rules, 8 Sheikh Adhkar voices, and Ibadah Focus, first-time users and testers needed a short, visual tour highlighting real controls on screen without blocking returning users.
+- **Decision:**
+  - Create [`src/data/walkthroughSteps.ts`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/data/walkthroughSteps.ts) and [`src/components/AppWalkthroughTour.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AppWalkthroughTour.tsx): a lazy-loaded 6-step guided spotlight tour (`Prayer Times`, `Offline Quran & Live Hifdh`, `Daily Adhkar & Sheikhs`, `Qibla`, `Ibadah Focus & Tools`, `Settings & Backups`) that highlights live `data-tour-id` anchors on both mobile bottom navigation and desktop top navigation, switches tabs smoothly behind the spotlight, and clamps card placement safely inside 360px+ viewports.
+  - Trigger automatically once for brand-new users right after finishing the 2-step city setup in `OnboardingSheet` (persisted in `noor_walkthrough_v1_done`), add a `Tour` shortcut in the first-visit setup pill, and expose 1-tap `Start Walkthrough` / `Replay Tour` controls in [`AppGuideSheet.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/AppGuideSheet.tsx) and [`SettingsModal.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/SettingsModal.tsx).
+  - Add a dismissible, replayable 3-step Hifdh mini-guide (`noor_hifdh_mini_tour_v1_done` + `How it works` toggle) inside [`QuranHifdhRecitePanel.tsx`](file:///C:/Users/HP/.gemini/antigravity/scratch/muslim-companion/src/components/quran/QuranHifdhRecitePanel.tsx).
+- **Consequences & Trade-offs:**
+  - **Positive:** New users and family testers discover Noor's core and advanced features in ~30 seconds without hunting through menus; returning users are never interrupted and can replay anytime.
+  - **Negative / Risks:** Spotlight steps depend on `data-tour-id` attributes staying attached to navigation and top-bar buttons; unit tests verify every step's `targetId` exists in component sources and guard viewport positioning math.

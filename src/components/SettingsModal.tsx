@@ -128,6 +128,7 @@ interface SettingsModalProps {
   wakeLockEnabled?: boolean;
   wakeLockActive?: boolean;
   onToggleWakeLock?: () => void;
+  onStartWalkthrough?: () => void;
 }
 
 const METHODS: { key: CalculationMethodKey; name: string; region: string }[] = [
@@ -192,6 +193,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   wakeLockEnabled = true,
   wakeLockActive = false,
   onToggleWakeLock,
+  onStartWalkthrough,
 }) => {
   const dict = getTranslations(uiLang);
   const [citySearch, setCitySearch] = useState("");
@@ -1572,6 +1574,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Protect
                 </button>
               </div>
+
+              {onStartWalkthrough && (
+                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Interactive App Walkthrough</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Replay the 6-step guided on-screen tour of Noor&apos;s features anytime
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onStartWalkthrough();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+                  >
+                    Replay Tour
+                  </button>
+                </div>
+              )}
 
               {/* App Version & GitHub Release Update Checker */}
               <div className="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-3">
